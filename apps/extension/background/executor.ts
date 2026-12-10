@@ -1,0 +1,139 @@
+// 执行状态机（架构 §9）：广播前已持久化；超时进入 unknown，先查链再决定重播同一笔交易；
+// 不因重试创建新付款（只会重播同一份已签字节）。
+import { STORES, audit, get, getAll, put } from '../lib/db';
+import { quantity, type Hex } from '../lib/hex';
+import * as rpc from '../lib/rpc';
+import type { Execution } from '../lib/types';
+import { buildReport } from './report';
+import { pollBtcExecutions } from './btc';
+import { maybeNarrate } from './ai';
+import { getNetwork } from './settings';
+
+const CONFIRMATIONS = 2n;
+const inflight = new Set<string>();
+
+function notify(planId: string) {
+  chrome.runtime.sendMessage({ type: 'event', event: 'execution', planId }).catch(() => {});
+}
+
+async function save(e: Execution, patch: Partial<Execution>) {
+  Object.assign(e, patch, { updatedAt: Date.now() });
+  await put(STORES.executions, e);
+  notify(e.planId);
+}
+
+/** 广播（或重播）已签交易。 */
+export async function submitExecution(planId: string): Promise<void> {
+  if (inflight.has(planId)) return;
+  inflight.add(planId);
+  try {
+    const e = await get<Execution>(STORES.executions, planId);
+    if (!e || !['signed', 'unknown', 'submitted'].includes(e.status)) return;
+    const net = await getNetwork(e.networkId);
+    if (!net) return;
+    try {
+      const h = await rpc.sendRawTransaction(net, e.raw);
+      if (typeof h === 'string' && h.toLowerCase() !== e.txHash.toLowerCase()) {
+        // 节点返回的哈希与本地计算不一致：记录但以本地为准（哈希由已签字节确定）
+        await audit('executor', 'hashMismatch', `${planId} ${h}`);
+      }
+      await save(e, { status: 'submitted', attempts: e.attempts + 1, lastError: undefined });
+      followUp(planId);
+    } catch (err) {
+      const msg = String((err as Error).message ?? err);
+      if (err instanceof rpc.RpcError && err.code === 'RPC_ERROR') {
+        // 节点明确拒绝：可能已经在池中或已上链，查链确认
+        const known = /already known|known transaction|already imported|nonce too low/i.test(msg);
+        if (known) {
+          await save(e, { status: 'submitted', attempts: e.attempts + 1, lastError: msg.slice(0, 200) });
+          await pollOne(e);
+        } else {
+          await save(e, { status: 'unknown', attempts: e.attempts + 1, lastError: msg.slice(0, 200) });
+        }
+      } else {
+        // 超时或网络错误：状态未知，等待下次轮询先查链
+        await save(e, { status: 'unknown', attempts: e.attempts + 1, lastError: msg.slice(0, 200) });
+      }
+    }
+  } finally {
+    inflight.delete(planId);
+  }
+}
+
+async function pollOne(e: Execution): Promise<void> {
+  const net = await getNetwork(e.networkId);
+  if (!net) return;
+  const r = await rpc.getReceipt(net, e.txHash);
+  if (r) {
+    const bn = quantity(r.blockNumber);
+    const head = await rpc.blockNumber(net);
+    const status = r.status === '0x1' ? (head - bn >= CONFIRMATIONS ? 'finalized' : 'included') : 'failed';
+    const changed = status !== e.status;
+    await save(e, { status, blockNumber: Number(bn), gasUsed: quantity(r.gasUsed).toString(), effectiveGasPrice: quantity(r.effectiveGasPrice).toString() });
+    if (changed && !e.report) {
+      try {
+        await save(e, { report: await maybeNarrate(await buildReport(e, net, r)) });
+      } catch (err) {
+        await audit('executor', 'reportFailed', `${e.planId} ${(err as Error).message}`); // 总结失败不影响交易状态（架构 §9）
+      }
+    }
+    return;
+  }
+  if (e.status === 'included') {
+    await save(e, { status: 'unknown', blockNumber: undefined, gasUsed: undefined, effectiveGasPrice: undefined, report: undefined });
+  }
+  const tx = await rpc.getTransaction(net, e.txHash);
+  if (tx) return; // 仍在内存池
+  // 不在链上也不在池中：若该 nonce 已被其他交易占用，则本交易已作废；否则重播同一份字节
+  const latest = await rpc.getLatestNonce(net, e.from);
+  if (latest > BigInt(e.nonce)) {
+    await save(e, { status: 'dropped', lastError: 'NONCE_USED_BY_OTHER_TX' });
+    await audit('executor', 'dropped', e.planId);
+    return;
+  }
+  await submitExecution(e.planId);
+}
+
+const TERMINAL = new Set(['finalized', 'failed', 'dropped']);
+
+/** 广播后的短间隔跟踪（Service Worker 存活期间每 3 秒一次，最多 3 分钟）；之后由 alarm 接管。 */
+const following = new Set<string>();
+function followUp(planId: string, n = 0) {
+  if (n === 0) {
+    if (following.has(planId)) return;
+    following.add(planId);
+  }
+  if (n >= 60) return void following.delete(planId);
+  setTimeout(async () => {
+    const e = await get<Execution>(STORES.executions, planId);
+    if (!e || TERMINAL.has(e.status)) return void following.delete(planId);
+    try {
+      if (e.status !== 'signed') await pollOne(e);
+    } catch {
+      /* 下次再试 */
+    }
+    followUp(planId, n + 1);
+  }, 3000);
+}
+
+/** 轮询未完成的执行（由 alarm 与启动时触发）。 */
+export async function pollExecutions(): Promise<void> {
+  const all = await getAll<Execution>(STORES.executions);
+  await pollBtcExecutions().catch(() => {});
+  for (const e of all) {
+    if (e.chain === 'btc') continue;
+    try {
+      if (e.status === 'signed') await submitExecution(e.planId);
+      else if (e.status === 'submitted' || e.status === 'unknown' || e.status === 'included') await pollOne(e);
+    } catch (err) {
+      await save(e, { lastError: String((err as Error).message).slice(0, 200) });
+    }
+  }
+}
+
+export async function history(): Promise<Execution[]> {
+  const all = await getAll<Execution>(STORES.executions);
+  return all.sort((a, b) => b.createdAt - a.createdAt).slice(0, 200);
+}
+
+export type { Hex };

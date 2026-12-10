@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.pqw.invalid/core/0.1.0/prepared-plan.schema.json",
+  "title": "PreparedPlan",
+  "description": "已构建、待评估与确认的执行计划。planDigest 按规范编码 v1 计算，计算时移除 planDigest 字段。见架构 §6.5、ADR-003。",
+  "type": "object",
+  "additionalProperties": false,
+  "x-max-encoded-bytes": 262144,
+  "x-digest-field": "planDigest",
+  "required": [
+    "schemaVersion",
+    "planId",
+    "revision",
+    "chainId",
+    "bindingId",
+    "requestedBy",
+    "intent",
+    "unsignedTransaction",
+    "signingPlan",
+    "feeLimits",
+    "policyVersion",
+    "stateReference",
+    "createdAt",
+    "expiresAt",
+    "planDigest"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "0.1.0"
+    },
+    "planId": {
+      "$ref": "common.schema.json#/$defs/Identifier"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "chainId": {
+      "$ref": "common.schema.json#/$defs/ChainId"
+    },
+    "bindingId": {
+      "$ref": "common.schema.json#/$defs/Identifier"
+    },
+    "requestedBy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "callerId",
+        "kind"
+      ],
+      "description": "由宿主确认的调用方，不取请求自报值",
+      "properties": {
+        "callerId": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "kind": {
+          "$ref": "common.schema.json#/$defs/CallerKind"
+        }
+      }
+    },
+    "intent": {
+      "$ref": "common.schema.json#/$defs/VersionedPayload"
+    },
+    "unsignedTransaction": {
+      "$ref": "common.schema.json#/$defs/VersionedPayload"
+    },
+    "signingPlan": {
+      "$ref": "signing-plan.schema.json"
+    },
+    "feeLimits": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "common.schema.json#/$defs/AssetAmount"
+      }
+    },
+    "policyVersion": {
+      "$ref": "common.schema.json#/$defs/SchemaVersion"
+    },
+    "stateReference": {
+      "type": "string",
+      "maxLength": 256,
+      "description": "构建时依据的链状态，如区块号与哈希"
+    },
+    "createdAt": {
+      "$ref": "common.schema.json#/$defs/Timestamp"
+    },
+    "expiresAt": {
+      "$ref": "common.schema.json#/$defs/Timestamp"
+    },
+    "planDigest": {
+      "$ref": "common.schema.json#/$defs/Digest"
+    }
+  }
+}

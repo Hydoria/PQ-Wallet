@@ -1,0 +1,80 @@
+{
+  "schemaVersion": "0.1.0",
+  "planId": "plan-0001",
+  "revision": 1,
+  "chainId": "eip155:11155111",
+  "bindingId": "bind-evm-01",
+  "requestedBy": {
+    "callerId": "chat-main",
+    "kind": "chat"
+  },
+  "intent": {
+    "schemaId": "https://schemas.pqw.invalid/intent/0.1.0/transfer.schema.json",
+    "schemaVersion": "0.1.0",
+    "payload": {
+      "to": "0x0000000000000000000000000000000000000001",
+      "amountAtomic": "1000000000000000"
+    }
+  },
+  "unsignedTransaction": {
+    "schemaId": "https://schemas.pqw.invalid/evm/0.1.0/user-operation.schema.json",
+    "schemaVersion": "0.1.0",
+    "payload": {}
+  },
+  "signingPlan": {
+    "schemaVersion": "0.1.0",
+    "planId": "plan-0001",
+    "transactionDigest": {
+      "encodingVersion": 1,
+      "value": "AgYfDgMcwMs6PH7a1RRGSpBIJ2U61HSchLFz84c7LIg"
+    },
+    "policyVersion": "1.0.0",
+    "requests": [
+      {
+        "requestId": "r1",
+        "credentialId": "cred-pq-01",
+        "suiteId": "sig/ml-dsa-44/fips204/pure-hedged/v1",
+        "input": {
+          "suiteId": "sig/ml-dsa-44/fips204/pure-hedged/v1",
+          "mode": "pure",
+          "message": "XgbVUVKpxxsoI2rSlu7YEEEiBiZo02pQpx0H1x4jtXk",
+          "context": "BoQA_F_2_Ho"
+        },
+        "placement": {
+          "schemaId": "https://schemas.pqw.invalid/evm/0.1.0/user-op-signature.schema.json",
+          "schemaVersion": "0.1.0",
+          "payload": {
+            "field": "signature"
+          }
+        }
+      }
+    ],
+    "combinationRule": {
+      "schemaId": "https://schemas.pqw.invalid/core/0.1.0/combination-and.schema.json",
+      "schemaVersion": "0.1.0",
+      "payload": {
+        "all": [
+          "r1"
+        ]
+      }
+    },
+    "signingPlanDigest": {
+      "encodingVersion": 1,
+      "value": "xt2XfdWrTi2NJhyECK552PAuuQ5AXJ111nQtlFXulP0"
+    }
+  },
+  "feeLimits": [
+    {
+      "assetId": "eip155:11155111/slip44:60",
+      "amountAtomic": "300000000000000"
+    }
+  ],
+  "policyVersion": "1.0.0",
+  "stateReference": "block:7000000",
+  "createdAt": "2026-12-06T10:00:00Z",
+  "expiresAt": "2026-12-06T10:10:00Z",
+  "planDigest": {
+    "encodingVersion": 1,
+    "value": "YXqfRkp4VNR7v1S15RrMbkg8W1upbtQWFwIV4H7zSj4"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": "0.1.0",
+  "scope": "provider",
+  "suiteId": "sig/ml-dsa-44/fips204/pure-hedged/v1",
+  "providerId": "example-provider",
+  "status": "blocked",
+  "generationAllowed": false,
+  "signingAllowed": false,
+  "historicalVerificationAllowed": false,
+  "reason": "验签会接受无效签名，由备用实现接管历史验证",
+  "policyVersion": "1.0.0"
+}

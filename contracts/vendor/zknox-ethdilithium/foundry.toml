@@ -1,0 +1,16 @@
+# 锁定副本的编译配置：与上游 ZKNoxHQ/ETHDILITHIUM@f85ca80 完全一致（remappings 会写进元数据，必须逐字相同）
+[profile.default]
+src = "src"
+out = "out"
+libs = ["lib"]
+optimizer = true
+optimizer_runs = 1000000
+via_ir = true
+solc_version = "0.8.30"
+evm_version = "osaka"
+auto_detect_remappings = false
+remappings = [
+  "InterfaceVerifier/=lib/InterfaceVerifier/src/",
+  "forge-std/=lib/forge-std/src/",
+  "sstore2/=lib/sstore2/contracts/",
+]

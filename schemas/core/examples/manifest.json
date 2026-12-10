@@ -1,0 +1,72 @@
+[
+  {
+    "file": "credential.ml-dsa-44.valid.json",
+    "schema": "credential.schema.json",
+    "expect": "valid"
+  },
+  {
+    "file": "crypto-suite.ml-dsa-44.valid.json",
+    "schema": "crypto-suite.schema.json",
+    "expect": "valid"
+  },
+  {
+    "file": "suite-lifecycle.provider-blocked.valid.json",
+    "schema": "suite-lifecycle.schema.json",
+    "expect": "valid"
+  },
+  {
+    "file": "prepared-plan.evm-transfer.valid.json",
+    "schema": "prepared-plan.schema.json",
+    "expect": "valid"
+  },
+  {
+    "file": "approval-record.high-risk.valid.json",
+    "schema": "approval-record.schema.json",
+    "expect": "valid"
+  },
+  {
+    "file": "approval-record.high-risk-button.invalid.json",
+    "schema": "approval-record.schema.json",
+    "expect": "invalid"
+  },
+  {
+    "file": "approval-record.high-risk-no-ack.invalid.json",
+    "schema": "approval-record.schema.json",
+    "expect": "invalid"
+  },
+  {
+    "file": "prepared-plan.unknown-field.invalid.json",
+    "schema": "prepared-plan.schema.json",
+    "expect": "invalid"
+  },
+  {
+    "file": "prepared-plan.leading-zero-amount.invalid.json",
+    "schema": "prepared-plan.schema.json",
+    "expect": "invalid"
+  },
+  {
+    "file": "prepared-plan.bad-suite-id.invalid.json",
+    "schema": "prepared-plan.schema.json",
+    "expect": "invalid"
+  },
+  {
+    "file": "suite-lifecycle.blocked-but-signing.invalid.json",
+    "schema": "suite-lifecycle.schema.json",
+    "expect": "invalid"
+  },
+  {
+    "file": "suite-lifecycle.sign-without-verify.invalid.json",
+    "schema": "suite-lifecycle.schema.json",
+    "expect": "invalid"
+  },
+  {
+    "file": "crypto-suite.fixed-without-context.invalid.json",
+    "schema": "crypto-suite.schema.json",
+    "expect": "invalid"
+  },
+  {
+    "file": "prepared-plan.fractional-time.invalid.json",
+    "schema": "prepared-plan.schema.json",
+    "expect": "invalid"
+  }
+]

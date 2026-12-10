@@ -1,0 +1,41 @@
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import * as core from '../../wasm-pkg/bindings_wasm.js';
+
+vi.mock('../../lib/core', async () => {
+  const core = await import('../../wasm-pkg/bindings_wasm.js');
+  return { loadCore: async () => core, coreError: (e: Error) => e.message };
+});
+const worker = { onmessage: null as any, postMessage: vi.fn() };
+const PW = 'old-test-password';
+let vault: string;
+let seq = 0;
+async function send(op: string, args: object = {}) {
+  const id = ++seq;
+  await worker.onmessage({ data: { id, op, ...args } });
+  return worker.postMessage.mock.calls.find(([m]) => m.id === id)![0];
+}
+beforeAll(async () => {
+  core.initSync({ module: readFileSync(new URL('../../public/core.wasm', import.meta.url)) });
+  vault = Buffer.from(core.vault_import('test test test test test test test test test test test junk', PW, crypto.getRandomValues(new Uint8Array(28)), 19456, 2, 1)).toString('base64');
+  vi.stubGlobal('self', worker);
+  await import('../../workers/signer.worker');
+});
+afterEach(async () => { await send('lock'); });
+it('审计 1：改密后真实 WASM 会话销毁，旧密码不能签名或导出，重新解锁只接受新密码', async () => {
+  await send('unlock', { vault, password: PW });
+  const changed = await send('changePassword', { vault, oldPassword: PW, newPassword: 'new-test-password' });
+  expect(changed.error).toBeUndefined();
+  expect((await send('status')).unlocked).toBe(false);
+  expect((await send('exportMnemonic', { password: PW })).error).toBe('LOCKED');
+  expect((await send('signTx', { plan: {}, approval: {}, now: 0 })).error).toBe('LOCKED');
+  expect((await send('unlock', { vault: changed.vault, password: PW })).error).toBe('WRONG_PASSWORD');
+  expect((await send('unlock', { vault: changed.vault, password: 'new-test-password' })).unlocked).toBe(true);
+  expect((await send('exportMnemonic', { password: 'new-test-password' })).mnemonic.split(' ')).toHaveLength(12);
+});
+it('审计 1：错误旧密码不会改密，也不会误销毁原会话', async () => {
+  await send('unlock', { vault, password: PW });
+  expect((await send('changePassword', { vault, oldPassword: 'wrong-password', newPassword: 'new-test-password' })).error).toBeTruthy();
+  expect((await send('status')).unlocked).toBe(true);
+  expect((await send('exportMnemonic', { password: PW })).mnemonic).toBeTruthy();
+});

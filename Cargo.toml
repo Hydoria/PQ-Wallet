@@ -1,0 +1,66 @@
+[workspace]
+resolver = "3"
+exclude = ["internal"]
+members = [
+    "crates/wallet-encoding",
+    "crates/crypto-api",
+    "crates/crypto-pq",
+    "crates/crypto-classic",
+    "crates/chain-api",
+    "crates/crypto-registry",
+    "crates/key-vault",
+    "crates/chain-evm",
+    "crates/chain-bitcoin",
+    "crates/signer",
+    "crates/bindings-wasm",
+    "crates/pq-ffi",
+]
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+rust-version = "1.94"
+
+# 依赖精确锁定（技术选型评测 §1.2）；升级须走 ADR-001 §7 替换流程或常规依赖评审。
+[workspace.dependencies]
+ml-dsa = { version = "=0.1.2", default-features = false, features = ["zeroize"] }
+fips204 = { version = "=0.5.0", default-features = false, features = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"] }
+slh-dsa = { version = "=0.2.0", features = ["zeroize"] }
+fips205 = { version = "=0.5.0", default-features = false, features = ["slh-dsa-sha2-128s", "slh-dsa-sha2-128f", "slh-dsa-sha2-192s", "slh-dsa-sha2-192f", "slh-dsa-sha2-256s", "slh-dsa-sha2-256f", "slh-dsa-shake-128s", "slh-dsa-shake-128f", "slh-dsa-shake-192s", "slh-dsa-shake-192f", "slh-dsa-shake-256s", "slh-dsa-shake-256f"] }
+fn-dsa = { version = "=0.4.0", default-features = false }
+ml-kem = { version = "=0.3.4", default-features = false, features = ["zeroize"] }
+fips203 = { version = "=0.5.0", default-features = false, features = ["ml-kem-512", "ml-kem-768", "ml-kem-1024"] }
+# fips203/fips205/fn-dsa 的随机数接口（不启用 getrandom：随机数一律由宿主提供）
+rand_core = { version = "=0.6.4", default-features = false }
+sha3 = { version = "=0.10.9", default-features = false }
+zeroize = { version = "=1.8.2", default-features = false, features = ["derive"] }
+serde_json = "1"
+hex = "0.4"
+
+wallet-encoding = { path = "crates/wallet-encoding" }
+crypto-api = { path = "crates/crypto-api" }
+crypto-pq = { path = "crates/crypto-pq" }
+crypto-classic = { path = "crates/crypto-classic" }
+chain-api = { path = "crates/chain-api" }
+crypto-registry = { path = "crates/crypto-registry" }
+key-vault = { path = "crates/key-vault" }
+chain-evm = { path = "crates/chain-evm" }
+chain-bitcoin = { path = "crates/chain-bitcoin" }
+signer = { path = "crates/signer" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+panic = "warn"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+
+# 测试与开发构建也优化依赖库：SLH-DSA、ML-DSA 的未优化构建慢百倍，向量测试跑不完
+[profile.dev.package."*"]
+opt-level = 3

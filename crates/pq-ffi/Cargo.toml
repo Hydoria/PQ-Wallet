@@ -1,0 +1,24 @@
+[package]
+name = "pq-ffi"
+version = "0.1.0"
+description = "Foundry ffi 测试工具：用钱包同一套 ML-DSA 实现生成公钥、公钥块与签名（只用于合约测试，不进入产品）"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "pq-ffi"
+path = "src/main.rs"
+
+[dependencies]
+crypto-api.workspace = true
+crypto-registry.workspace = true
+chain-evm.workspace = true
+hex.workspace = true
+sha3.workspace = true
+alloy-sol-types = { version = "=1.7.3", default-features = false }
+alloy-primitives = { version = "=1.7.3", default-features = false }
+
+[lints]
+workspace = true

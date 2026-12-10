@@ -1,0 +1,38 @@
+target/
+node_modules/
+.output/
+.wxt/
+dist/
+*.log
+results-*.txt
+tests/vectors/acvp/
+results/
+.DS_Store
+apps/extension/wasm-pkg/
+apps/extension/public/core.wasm
+contracts/lib/
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+
+# 本机私有配置（AI key 等），不入库
+.env.local
+*.env.local
+contracts/audit-harness/out/
+contracts/audit-harness/cache/
+
+# ---- 不公开的本地资料 ----
+# 开发文档（架构、任务编排、ADR、审计与验收报告、技术验证）：只在本机，自成一个本地 git 仓库
+internal/
+# 商店上架资料、上传包
+store/
+# 发布产物（安装包、校验文件）
+release/
+*.zip
+*.crx
+*.pem
+# 本机工作区与临时文件
+.worktrees/
+.claude/
+.env
+.env.*

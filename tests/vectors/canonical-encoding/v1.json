@@ -1,0 +1,104 @@
+{
+  "encodingVersion": 1,
+  "hash": "hash/sha3-256/fips202/std/v1",
+  "note": "正向向量已用 cbor2(canonical) + pycryptodome SHA3-256 + 标准库 base32 独立复算",
+  "positive": [
+    {
+      "name": "V1 基本映射与键排序",
+      "objectType": "Test",
+      "schemaVersion": "1.0.0",
+      "payload_cbor": "a261616178616201",
+      "digest_input_cbor": "856a7071772d64696765737401645465737465312e302e30a261616178616201",
+      "sha3_256": "6f3f1a102ef1dbfe8a9f8958d8d05a1b3092b2caa269eab981851280e90d8132",
+      "fingerprint": "DWZH-M41E-Y7DZ-X2MZ"
+    },
+    {
+      "name": "V2 不同长度的键",
+      "objectType": "Test",
+      "schemaVersion": "1.0.0",
+      "payload_cbor": "a261620262616101",
+      "digest_input_cbor": "856a7071772d64696765737401645465737465312e302e30a261620262616101",
+      "sha3_256": "b11de8338ed0c0ee452665c27fba1cb6bda2f3b4dfeaa575b0a61f74b7c75239",
+      "fingerprint": "P4EY-GCWE-T30E-WH96"
+    },
+    {
+      "name": "V3 混合类型",
+      "objectType": "Test",
+      "schemaVersion": "1.0.0",
+      "payload_cbor": "a4637261774300ff1064666c6167f5656974656d73870017181818ff1901002038186c616d6f756e7441746f6d69637331303030303030303030303030303030303030",
+      "digest_input_cbor": "856a7071772d64696765737401645465737465312e302e30a4637261774300ff1064666c6167f5656974656d73870017181818ff1901002038186c616d6f756e7441746f6d69637331303030303030303030303030303030303030",
+      "sha3_256": "e443137983c3013b1f9c3b9cd5a6d59b9975ead17539575310bd78cd865f89e2",
+      "fingerprint": "WH1H-6YC3-RC0K-P7WW"
+    },
+    {
+      "name": "V4 空对象",
+      "objectType": "Test",
+      "schemaVersion": "1.0.0",
+      "payload_cbor": "a0",
+      "digest_input_cbor": "856a7071772d64696765737401645465737465312e302e30a0",
+      "sha3_256": "af575c1e5fbc55933975fc03470da5de27ee716779f25854841c9f6e2e13cf57",
+      "fingerprint": "NXBN-R7JZ-QHAS-6EBN"
+    },
+    {
+      "name": "V5 嵌套对象与 UTF-8",
+      "objectType": "Test",
+      "schemaVersion": "2.1.0",
+      "payload_cbor": "a2656c6162656c6ce6b58be8af95e8b4a6e688b7666e6573746564a36178a1616b6176617980617af4",
+      "digest_input_cbor": "856a7071772d64696765737401645465737465322e312e30a2656c6162656c6ce6b58be8af95e8b4a6e688b7666e6573746564a36178a1616b6176617980617af4",
+      "sha3_256": "e013e335b6c3576b18aa12e39c429c50f9ee4442dd24429acf325ca64ff60b8a",
+      "fingerprint": "W09Y-6DDP-RDBP-P65A"
+    }
+  ],
+  "negative": [
+    {
+      "name": "N1 整数未用最短编码",
+      "cbor": "a161611801",
+      "expect": "reject"
+    },
+    {
+      "name": "N2 键未排序",
+      "cbor": "a2616201616101",
+      "expect": "reject"
+    },
+    {
+      "name": "N3 不定长数组",
+      "cbor": "9f01ff",
+      "expect": "reject"
+    },
+    {
+      "name": "N4 浮点数",
+      "cbor": "a16161f93c00",
+      "expect": "reject"
+    },
+    {
+      "name": "N5 重复键",
+      "cbor": "a2616101616102",
+      "expect": "reject"
+    },
+    {
+      "name": "N6 使用标签",
+      "cbor": "c24101",
+      "expect": "reject"
+    },
+    {
+      "name": "N7 null",
+      "cbor": "a16161f6",
+      "expect": "reject"
+    },
+    {
+      "name": "N8 尾部多余字节",
+      "cbor": "a000",
+      "expect": "reject"
+    },
+    {
+      "name": "N9 非文本键",
+      "cbor": "a10101",
+      "expect": "reject"
+    },
+    {
+      "name": "N10 无效 UTF-8",
+      "cbor": "62c328",
+      "expect": "reject"
+    }
+  ]
+}

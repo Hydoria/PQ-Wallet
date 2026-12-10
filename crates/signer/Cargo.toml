@@ -1,0 +1,39 @@
+[package]
+name = "signer"
+version = "0.1.0"
+description = "签名器（架构 §7.3，ADR-004）：计划摘要、批准核验（含 WebAuthn 用户验证）、策略检查、调用密钥库签名"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+crypto-api.workspace = true
+crypto-registry.workspace = true
+chain-api.workspace = true
+key-vault.workspace = true
+chain-evm.workspace = true
+chain-bitcoin.workspace = true
+p256 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "alloc"] }
+sha2 = { version = "=0.11.3", default-features = false }
+serde = { version = "=1.0.230", default-features = false, features = ["derive", "alloc"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["alloc"] }
+base64 = { version = "=0.23.1", default-features = false, features = ["alloc"] }
+zeroize.workspace = true
+
+[dev-dependencies]
+crypto-registry.workspace = true
+crypto-classic.workspace = true
+crypto-api.workspace = true
+chain-api.workspace = true
+wallet-encoding.workspace = true
+hex.workspace = true
+key-vault.workspace = true
+chain-evm.workspace = true
+chain-bitcoin.workspace = true
+p256 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "alloc"] }
+sha2 = { version = "=0.11.3", default-features = false }
+base64 = { version = "=0.23.1", default-features = false, features = ["alloc"] }
+
+[lints]
+workspace = true

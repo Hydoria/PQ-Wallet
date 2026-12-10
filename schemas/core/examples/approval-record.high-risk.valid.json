@@ -1,0 +1,40 @@
+{
+  "schemaVersion": "0.1.0",
+  "approvalId": "appr-0001",
+  "planId": "plan-0001",
+  "planRevision": 1,
+  "planDigest": {
+    "encodingVersion": 1,
+    "value": "YXqfRkp4VNR7v1S15RrMbkg8W1upbtQWFwIV4H7zSj4"
+  },
+  "accountId": "acct-01",
+  "bindingId": "bind-evm-01",
+  "chainId": "eip155:11155111",
+  "requestedBy": {
+    "callerId": "chat-main",
+    "kind": "chat"
+  },
+  "riskLevel": "high",
+  "confirmationMethod": "system-auth",
+  "acknowledgedRisks": [
+    "unlimited-approval"
+  ],
+  "feeLimits": [
+    {
+      "assetId": "eip155:11155111/slip44:60",
+      "amountAtomic": "300000000000000"
+    }
+  ],
+  "policyVersion": "1.0.0",
+  "approvedAt": "2026-12-06T10:01:00Z",
+  "expiresAt": "2026-12-06T10:10:00Z",
+  "approvalDigest": {
+    "encodingVersion": 1,
+    "value": "YiDI4w8wG0MnZolnuh3AoGNhqFo81RlipAz-eHnby04"
+  },
+  "attestation": {
+    "schemaId": "https://schemas.pqw.invalid/core/0.1.0/attestation-tbd.schema.json",
+    "schemaVersion": "0.1.0",
+    "payload": {}
+  }
+}

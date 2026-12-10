@@ -1,0 +1,199 @@
+// 后台 Service Worker：消息路由、调用方判定、权限检查、任务恢复（架构 §3）。
+// 不持有解锁会话；秘密只在签名 Worker 中。
+import { BUILD_ID } from '@/lib/build';
+import { audit, getAll, STORES } from '@/lib/db';
+import { ALLOWED, classifySender, type Caller } from '@/lib/messages';
+import type { Execution } from '@/lib/types';
+import * as assets from '@/background/assets';
+import * as dapp from '@/background/dapp';
+import { history, pollExecutions } from '@/background/executor';
+import * as plans from '@/background/plans';
+import { resolveLang, setLang } from '@/lib/i18n';
+import { getSettings, setSettings, allNetworks } from '@/background/settings';
+import * as wallet from '@/background/wallet';
+import { routeExtra } from '@/background/extra';
+import { resumeHydoria } from '@/background/hydoria';
+
+export default defineBackground(() => {
+  const extBase = chrome.runtime.getURL('/');
+  const extOrigin = extBase.replace(/\/$/, '');
+
+  /** 通知已打开的钱包页面重新加载（批准、拒绝、连接之后）。 */
+  function changed() {
+    chrome.runtime.sendMessage({ type: 'event', event: 'changed' }).catch(() => {});
+  }
+
+  async function handle(msg: any, caller: Caller): Promise<unknown> {
+    const type = msg?.type;
+    // 后台生成的文字（风险提示、自检项、报错说明）按用户设置的语言
+    setLang(resolveLang((await getSettings()).language));
+    if (typeof type !== 'string' || !ALLOWED[caller.kind].has(type)) {
+      // DApp 以外的未授权请求记录审计，便于发现同源页面被攻破（威胁模型 TM-27）
+      if (caller.kind !== 'dapp') await audit(caller.kind, 'forbidden', String(type).slice(0, 40));
+      throw new Error('FORBIDDEN');
+    }
+    switch (type) {
+      // ---- 钱包状态与生命周期 ----
+      case 'state': {
+        const st = await wallet.walletState();
+        const s = await getSettings();
+        return { ...st, settings: s, networks: await allNetworks(), build: BUILD_ID };
+      }
+      case 'createWallet':
+        return wallet.createWallet(msg.password);
+      case 'importWallet':
+        return wallet.importWallet(msg.phrase, msg.password);
+      case 'confirmBackup': {
+        const { kvSet, KV } = await import('@/lib/db');
+        await kvSet(KV.backupConfirmed, true);
+        return { ok: true };
+      }
+      case 'unlock':
+        await wallet.unlock(msg.password);
+        return { ok: true };
+      case 'lock':
+        await wallet.lock();
+        return { ok: true };
+      case 'registerAuthenticator':
+        await wallet.registerAuthenticator(msg, extOrigin);
+        return { ok: true };
+      case 'authenticatorOptions':
+        return plans.authenticatorOptions();
+      case 'addAccount':
+        return wallet.addAccount();
+      case 'renameAccount':
+        return wallet.renameAccount(msg.index, msg.label);
+      case 'exportMnemonic':
+        return { mnemonic: await wallet.exportMnemonic(msg.password) };
+      case 'changePassword':
+        await wallet.changePassword(msg.oldPassword, msg.newPassword);
+        return { ok: true };
+      case 'resetWallet':
+        if (msg.confirm !== 'RESET') throw new Error('CONFIRM_REQUIRED');
+        await wallet.resetWallet();
+        return { ok: true };
+      case 'settings':
+        return getSettings();
+      case 'setSettings':
+        return setSettings(msg.patch ?? {});
+      // 页面右上角的主题、语言按钮：只能改这两项，别的设置碰不到
+      case 'setUiPrefs':
+        return setSettings({ ...(msg.theme === 'light' || msg.theme === 'dark' ? { theme: msg.theme } : {}), ...(msg.language === 'zh' || msg.language === 'en' ? { language: msg.language } : {}) });
+      // ---- 资产 ----
+      case 'balances':
+        return assets.balances(Number(msg.accountIndex ?? 0));
+      case 'addToken':
+        return assets.addToken(msg.address);
+      case 'removeToken':
+        await assets.removeToken(msg.networkId, msg.address);
+        return { ok: true };
+      case 'setNetwork':
+        try {
+          return await setSettings({ networkId: msg.networkId });
+        } finally {
+          changed();
+        }
+      case 'addNetwork':
+        return assets.addNetwork(msg.network);
+      case 'removeNetwork':
+        await assets.removeNetwork(msg.networkId);
+        return { ok: true };
+      case 'recipients':
+        return assets.recipients();
+      case 'addRecipient':
+        await assets.addRecipient(msg.address, msg.label);
+        return { ok: true };
+      case 'removeRecipient':
+        await assets.removeRecipient(msg.address);
+        return { ok: true };
+      case 'proposeTransfer': {
+        const { planId } = await assets.proposeTransfer(msg, { kind: 'wallet-ui' });
+        return { planId };
+      }
+      case 'history':
+        return history();
+      case 'connections':
+        return dapp.connections();
+      case 'switchConnection':
+        return dapp.switchConnection(msg.origin, msg.accountIndex, msg.vault);
+      case 'revokeConnection':
+        await dapp.revokeConnection(msg.origin);
+        return { ok: true };
+      case 'audit': {
+        const all = await getAll<any>(STORES.audit);
+        return all.slice(-200).reverse();
+      }
+      // ---- 确认窗口 ----
+      case 'getPlan':
+        if (typeof msg.connect === 'string') return { connect: dapp.getConnectRequest(msg.connect) };
+        return { plan: await plans.getPlan(msg.planId) };
+      case 'approve':
+        try {
+          if (typeof msg.connect === 'string') {
+            await dapp.answerConnect(msg.connect, true, msg.accountIndex, msg.vault);
+            return { ok: true };
+          }
+          return await plans.approve(msg.planId, msg.planDigest, msg.proof);
+        } finally {
+          changed();
+        }
+      case 'reject':
+        try {
+          if (typeof msg.connect === 'string') {
+            await dapp.answerConnect(msg.connect, false, null);
+            return { ok: true };
+          }
+          await plans.reject(String(msg.planId));
+          return { ok: true };
+        } finally {
+          changed();
+        }
+      // ---- DApp ----
+      case 'dapp':
+        return dapp.handleDapp(caller, msg.method, msg.params);
+      default:
+        return routeExtra(type, msg, caller);
+    }
+  }
+
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg?.target === 'offscreen' || msg?.type === 'event') return false; // 不是发给后台的
+    const caller = classifySender(sender, extBase, chrome.runtime.id);
+    handle(msg, caller).then(
+      (result) => sendResponse({ result }),
+      (err) => {
+        if (err instanceof dapp.ProviderError) sendResponse({ error: { code: err.code, message: err.message } });
+        else sendResponse({ error: { code: -32603, message: String(err?.message ?? err).slice(0, 300) } });
+      },
+    );
+    return true;
+  });
+
+  chrome.windows.onRemoved.addListener((id) => {
+    plans.onWindowRemoved(id);
+    dapp.onConnectWindowRemoved(id);
+  });
+
+  // 执行恢复：启动时与定时轮询（架构 §9：休眠、重启后恢复，不盲目重复付款）
+  chrome.alarms.create('poll-executions', { periodInMinutes: 0.5 });
+  chrome.alarms.onAlarm.addListener((a) => {
+    if (a.name === 'poll-executions') void pollPending();
+  });
+  async function pollPending() {
+    // 定时器唤醒时没有经过 handle：这里也按设置取语言（交易后总结里的文字）
+    setLang(resolveLang((await getSettings()).language));
+    const pending = (await getAll<Execution>(STORES.executions)).some((e) => ['signed', 'submitted', 'unknown', 'included'].includes(e.status));
+    if (pending) await pollExecutions();
+  }
+  chrome.runtime.onStartup.addListener(() => void pollPending());
+
+  // 旧版本的保险箱额度付款轮询：已移除（用户决定不设额度），清掉遗留的定时器与角标
+  void chrome.alarms.clear('poll-vault-payments');
+  void chrome.action?.setBadgeText({ text: '' });
+  void pollPending();
+  void resumeHydoria().catch(() => undefined);
+
+  chrome.runtime.onInstalled.addListener((d) => {
+    if (d.reason === 'install') void chrome.tabs.create({ url: chrome.runtime.getURL('/wallet.html') });
+  });
+});

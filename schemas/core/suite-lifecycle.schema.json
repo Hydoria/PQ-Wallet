@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.pqw.invalid/core/0.1.0/suite-lifecycle.schema.json",
+  "title": "SuiteLifecycle",
+  "description": "套件或实现当前允许的能力。实际可用 = 套件层与实现层都允许。读取能力永不关闭，故不设字段。见 ADR-001 §6、架构 §11.1。",
+  "type": "object",
+  "additionalProperties": false,
+  "x-max-encoded-bytes": 2048,
+  "required": [
+    "schemaVersion",
+    "scope",
+    "suiteId",
+    "status",
+    "generationAllowed",
+    "signingAllowed",
+    "historicalVerificationAllowed",
+    "policyVersion"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "0.1.0"
+    },
+    "scope": {
+      "enum": [
+        "suite",
+        "provider"
+      ]
+    },
+    "suiteId": {
+      "$ref": "common.schema.json#/$defs/SuiteId"
+    },
+    "providerId": {
+      "$ref": "common.schema.json#/$defs/Identifier",
+      "description": "scope 为 provider 时必填"
+    },
+    "status": {
+      "enum": [
+        "experimental",
+        "active",
+        "deprecated",
+        "blocked"
+      ]
+    },
+    "generationAllowed": {
+      "type": "boolean"
+    },
+    "signingAllowed": {
+      "type": "boolean"
+    },
+    "historicalVerificationAllowed": {
+      "type": "boolean"
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 512
+    },
+    "policyVersion": {
+      "$ref": "common.schema.json#/$defs/SchemaVersion"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "scope": {
+            "const": "provider"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "providerId"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "providerId"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "blocked"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "generationAllowed": {
+            "const": false
+          },
+          "signingAllowed": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "signingAllowed": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "historicalVerificationAllowed": {
+            "const": true
+          }
+        }
+      }
+    }
+  ]
+}

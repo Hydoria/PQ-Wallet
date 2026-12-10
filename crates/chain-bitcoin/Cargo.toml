@@ -1,0 +1,26 @@
+[package]
+name = "chain-bitcoin"
+version = "0.1.0"
+description = "Bitcoin 链适配：BIP-84 P2WPKH 与 BIP-86 P2TR 地址、交易构建、BIP-143/341 签名哈希与签名（架构 §7.4，ADR-009）"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+chain-api.workspace = true
+crypto-api.workspace = true
+wallet-encoding.workspace = true
+k256 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "schnorr", "arithmetic", "alloc"] }
+sha2 = { version = "=0.11.3", default-features = false }
+ripemd = { version = "=0.2.0", default-features = false }
+bech32 = { version = "=0.11.0", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+hex.workspace = true
+key-vault.workspace = true
+# 交叉验证：序列化、txid、签名哈希与 rust-bitcoin（bitcoin-core/secp256k1）逐字节一致
+bitcoin = { version = "=0.32.102", features = ["rand-std"] }
+
+[lints]
+workspace = true

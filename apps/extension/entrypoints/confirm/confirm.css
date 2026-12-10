@@ -1,0 +1,74 @@
+/* 确认窗口专用样式：深色页头，自定义页面组件库中没有类似样式（防仿冒，架构 §10.4）。
+ * 颜色全部取设计变量，亮色暗色共用一套规则。
+ * 警告与核对项是这个窗口的主体：它们的对比度和尺寸不能低于其他内容。 */
+html, body { margin: 0; }
+body { background: var(--bg); }
+.page { max-width: 560px; min-height: 100vh; margin: 0 auto; padding: 0 14px; display: flex; flex-direction: column; box-sizing: border-box; }
+
+/* 页头：深色底，底边颜色随风险级别变化 */
+.confirm-head { display: flex; align-items: center; gap: 10px; background: #0f1629; color: #fff; margin: 0 -14px 14px; padding: 13px 16px; border-bottom: 3px solid var(--ok); position: sticky; top: 0; z-index: 30; }
+.confirm-head::before { content: ''; width: 28px; height: 28px; flex-shrink: 0; border-radius: 9px; background: rgba(255, 255, 255, .1) center / 16px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6l8-3z'/%3E%3Cpath d='M9 12l2 2 4-4'/%3E%3C/svg%3E"); }
+.confirm-head h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: .01em; flex: 1; }
+.level-elevated .confirm-head { border-bottom-color: var(--warn); }
+.level-high .confirm-head, .level-blocked .confirm-head { border-bottom-color: var(--danger); }
+
+.risk { display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px 3px 9px; border-radius: 999px; font-weight: 650; font-size: 12.5px; white-space: nowrap; }
+.risk::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.risk-standard { background: var(--ok-soft); color: var(--ok); }
+.risk-elevated { background: var(--warn-soft); color: var(--warn); }
+.risk-high { background: var(--danger-soft); color: var(--danger); }
+.risk-blocked { background: var(--danger); color: #fff; }
+
+/* 明细：一张卡片，逐行分隔 */
+dl.details { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 4px 16px 14px; box-shadow: var(--shadow-sm); }
+dl.details dt { color: var(--muted); font-size: 11.5px; font-weight: 600; letter-spacing: .03em; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); }
+dl.details dt:first-child { border-top: 0; margin-top: 0; }
+dl.details dd { margin: 3px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
+dl.details dd.big { font-size: 30px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; font-feature-settings: "tnum" 1; }
+dl.details dd .mono { font-size: 13px; }
+.hl { border-radius: 4px; padding: 1px 2px; font-weight: 650; }
+
+/* 交易指纹：两台设备逐字比对用，等宽、加宽字距 */
+dd.fp { display: inline-block; margin-top: 5px !important; padding: 6px 12px; border-radius: 10px; background: var(--surface-2); border: 1px dashed var(--line-strong); font-size: 15px; letter-spacing: .12em; font-weight: 600; }
+
+/* 风险提示与核对项 */
+.findings { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.finding { position: relative; padding: 11px 12px 11px 14px; border-radius: 12px; font-size: 13.5px; line-height: 1.5; border: 1px solid transparent; border-left-width: 4px; }
+.f-standard { background: var(--surface); border-color: var(--line); color: var(--text-2); }
+.f-elevated { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 30%, transparent); border-left-color: var(--warn); color: var(--text); }
+.f-high { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 35%, transparent); border-left-color: var(--danger); color: var(--text); font-weight: 560; }
+.f-blocked { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; }
+.ack { display: flex; gap: 10px; align-items: flex-start; margin: 0; color: inherit; font-size: inherit; font-weight: inherit; cursor: pointer; }
+.ack input { width: 18px; height: 18px; flex-shrink: 0; margin: 1px 0 0; cursor: pointer; }
+.f-elevated .ack input { accent-color: var(--warn); }
+.f-high .ack input { accent-color: var(--danger); }
+
+/* 卡片（尾号核对、密码） */
+.page .card { margin: 14px 0 0; padding: 14px 16px; border-radius: var(--r-lg); }
+.page .card label { margin-top: 0; }
+.page .card input[data-testid="tail-input"] { width: 132px; text-align: center; font-family: var(--mono); font-size: 22px; font-weight: 650; letter-spacing: .32em; padding: 8px 6px 8px 14px; text-transform: none; }
+.page .card input[type=password] { font-size: 15px; }
+.page .card button { margin-top: 10px; }
+
+.note { margin-top: 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.note summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.note p { margin: 8px 0 0; color: var(--text-2); overflow-wrap: anywhere; }
+pre.msg { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; background: var(--surface-2); border: 1px solid var(--line); padding: 10px 12px; border-radius: 10px; margin: 0; font-size: 12.5px; }
+
+/* 结果与错误 */
+.page > p { margin: 12px 0 0; }
+.page > p[data-testid="result"] { padding: 11px 14px; border-radius: 12px; background: var(--ok-soft); color: var(--ok); font-weight: 560; overflow-wrap: anywhere; }
+.page > p[data-testid="error"] { padding: 11px 14px; border-radius: 12px; background: var(--danger-soft); color: var(--danger); font-weight: 560; overflow-wrap: anywhere; }
+
+/* 底部按钮：始终可见 */
+.actions { margin: auto -14px 0; padding: 12px 14px 14px; position: sticky; bottom: 0; z-index: 20; gap: 10px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: saturate(1.4) blur(10px); border-top: 1px solid var(--line); }
+.actions::before { content: ''; display: block; }
+.page > :nth-last-child(2) { margin-bottom: 16px; }
+.actions .spacer { display: none; }
+.actions button { min-height: 44px; padding: 10px 18px; font-size: 14.5px; font-weight: 600; border-radius: 12px; flex: 1; }
+.actions button.primary { flex: 1.6; }
+.actions [data-testid="blocked"] { flex: 1.6; text-align: right; font-weight: 600; font-size: 13.5px; }
+
+/* 连接请求 */
+.page > label { margin-top: 16px; }
+.page > select { font-size: 14px; }

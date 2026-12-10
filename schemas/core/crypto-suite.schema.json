@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.pqw.invalid/core/0.1.0/crypto-suite.schema.json",
+  "title": "CryptoSuite",
+  "description": "密码套件规格（不可变）。见 ADR-001 §1–2。",
+  "type": "object",
+  "additionalProperties": false,
+  "x-max-encoded-bytes": 4096,
+  "required": [
+    "schemaVersion",
+    "suiteId",
+    "specVersion",
+    "primitive",
+    "algorithm",
+    "parameterSet",
+    "mode",
+    "encoding",
+    "contextPolicy",
+    "randomization",
+    "domainSeparationSpec",
+    "specificationDigest"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "0.1.0"
+    },
+    "suiteId": {
+      "$ref": "common.schema.json#/$defs/SuiteId"
+    },
+    "specVersion": {
+      "$ref": "common.schema.json#/$defs/SchemaVersion"
+    },
+    "primitive": {
+      "enum": [
+        "signature",
+        "kem",
+        "aead",
+        "kdf",
+        "hash"
+      ]
+    },
+    "algorithm": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "parameterSet": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "mode": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "encoding": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "contextPolicy": {
+      "enum": [
+        "fixed",
+        "adapter-defined",
+        "empty",
+        "not-applicable"
+      ]
+    },
+    "fixedContext": {
+      "$ref": "common.schema.json#/$defs/Bytes",
+      "description": "contextPolicy 为 fixed 时必填"
+    },
+    "randomization": {
+      "enum": [
+        "hedged",
+        "deterministic",
+        "not-applicable"
+      ]
+    },
+    "domainSeparationSpec": {
+      "type": "string",
+      "maxLength": 256
+    },
+    "specificationDigest": {
+      "$ref": "common.schema.json#/$defs/Digest"
+    }
+  },
+  "if": {
+    "properties": {
+      "contextPolicy": {
+        "const": "fixed"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "fixedContext"
+    ]
+  },
+  "else": {
+    "not": {
+      "required": [
+        "fixedContext"
+      ]
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "extends": "./.wxt/tsconfig.json",
+  "compilerOptions": { "strict": true, "jsx": "react-jsx", "types": ["chrome"] },
+  // 测试在 Node 中运行（Vitest、node:test），不纳入扩展代码的类型检查
+  "exclude": ["node_modules", ".output", "tests", "vitest.config.ts", "wasm-pkg"]
+}

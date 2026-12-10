@@ -1,0 +1,173 @@
+// 模拟 Hydoria 网关（/v3）与 EVM JSON-RPC，用于端到端测试与手动体验。
+// 收到的 NUP7 帧用官方 SDK 完整核对：帧格式、链身份、签名者（从钱包签名恢复）、账本版本与请求序号；
+// 通过后按 GLT4 / HDT3 / HDT4 记账，立即“执行”。不模拟共识，只模拟钱包看得到的接口。
+import http from 'node:http';
+import * as sdk from '../../vendor/hydoria-sdk/index.js';
+
+const u64 = (n) => {
+  const b = Buffer.alloc(8);
+  b.writeBigUInt64BE(BigInt(n));
+  return b;
+};
+
+export function hydoriaPins(seed = 1) {
+  const h = (x) => Buffer.alloc(32, x).toString('hex');
+  return { chainDomain: h(0x10 + seed), protocolDomain: h(0x20 + seed), nativeAsset: h(0x30 + seed), evmChainId: 68796901 };
+}
+
+/**
+ * @param {{ pins?: ReturnType<typeof hydoriaPins>, cors?: boolean, funded?: Record<string, bigint> }} opts
+ *   funded：地址（小写）→ Native 余额（atoms）
+ */
+export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, funded = {}, port = 0 } = {}) {
+  const domain = { evmChainId: BigInt(pins.evmChainId), chainDomain: pins.chainDomain };
+  const state = {
+    height: 100,
+    /** `${domain}:${account}` → bigint */
+    balances: new Map(),
+    revisions: new Map(),
+    nonces: new Map(),
+    actions: new Map(),
+    submissions: [],
+    /** 设为某个拒绝码时，下一次提交被拒绝 */
+    refuseNext: null,
+    /** 网关报告的链身份（可改成别的值，测试钉不一致） */
+    report: { ...pins },
+  };
+  for (const [a, v] of Object.entries(funded)) state.balances.set(`native:${a.toLowerCase()}`, BigInt(v));
+  const bal = (d, a) => state.balances.get(`${d}:${a}`) ?? 0n;
+  const add = (d, a, v) => state.balances.set(`${d}:${a}`, bal(d, a) + v);
+
+  function rules() {
+    return Buffer.concat([Buffer.from('NIR4\0\x01', 'latin1'), Buffer.from(state.report.chainDomain, 'hex'), Buffer.from(state.report.protocolDomain, 'hex'), u64(3), u64(1), u64(1_000_000), u64(state.report.evmChainId), Buffer.from([8])]).toString('hex');
+  }
+
+  function read(keyHex) {
+    const key = Buffer.from(keyHex, 'hex');
+    const tag = key.subarray(0, 4).toString('latin1');
+    if (tag === 'NIR4' && key.length === 4) return rules();
+    if (tag === 'LRV1') {
+      const acct = '0x' + key.subarray(5).toString('hex');
+      const r = state.revisions.get(acct);
+      return r === undefined ? null : u64(r).toString('hex');
+    }
+    if (tag === 'ANW1') {
+      const acct = '0x' + key.subarray(4).toString('hex');
+      const list = state.nonces.get(acct) ?? [];
+      return list.length ? Buffer.concat([Buffer.from('ANW1'), Buffer.from([list.length]), ...list.map(u64)]).toString('hex') : null;
+    }
+    return null;
+  }
+
+  function execute(frameHex) {
+    const i = sdk.inspectSignedNativeIntentV2(frameHex, 2048, domain); // 核对链与签名
+    if (i.body.kind !== 'kernel-control') return { rejected: 5 };
+    const acct = i.account;
+    const rev = state.revisions.get(acct) ?? 0n;
+    if (i.body.expectedRevision !== undefined && i.body.expectedRevision !== rev) return { rejected: 4 };
+    const used = state.nonces.get(acct) ?? [];
+    if (used.includes(i.nonce)) return { refuse: 'nonce_used' };
+    const p = Buffer.from(i.body.payload, 'hex');
+    const tag = p.subarray(0, 4).toString('latin1');
+    let amount;
+    let apply;
+    if (tag === 'GLT4') {
+      if (p.subarray(4, 36).toString('hex') !== pins.nativeAsset) return { rejected: 4 };
+      const to = '0x' + p.subarray(36, 56).toString('hex');
+      amount = BigInt('0x' + p.subarray(56, 72).toString('hex'));
+      apply = () => add('native', to, amount);
+    } else if (tag === 'HDT3') {
+      amount = BigInt('0x' + p.subarray(6, 22).toString('hex'));
+      const d = p[5] === 1 ? 'spot' : 'perp';
+      apply = () => add(d, acct, amount);
+    } else if (tag === 'HDT4') {
+      const dest = '0x' + p.subarray(4, 24).toString('hex');
+      amount = BigInt('0x' + p.subarray(24, 40).toString('hex'));
+      apply = () => add('evm', dest, amount * 1n);
+    } else return { rejected: 5 };
+    if (bal('native', acct) < amount) return { rejected: 4 }; // 与节点一致：REJECT_BUSINESS
+    add('native', acct, -amount);
+    apply();
+    state.revisions.set(acct, rev + 1n);
+    state.nonces.set(acct, [...used, i.nonce].slice(-32));
+    state.height += 1;
+    return { ok: true, inspected: i };
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const send = (status, body) => {
+      res.statusCode = status;
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(body));
+    };
+    if (cors) {
+      res.setHeader('access-control-allow-origin', '*');
+      res.setHeader('access-control-allow-headers', 'content-type');
+      if (req.method === 'OPTIONS') return send(204, {});
+    }
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = Buffer.concat(chunks);
+    const url = new URL(req.url, 'http://x');
+    const p = url.pathname;
+    // EVM JSON-RPC（只实现钱包用到的方法）
+    if (req.method === 'POST' && p === '/evm') {
+      const q = JSON.parse(body.toString());
+      const one = (m) => {
+        if (m.method === 'eth_chainId') return { jsonrpc: '2.0', id: m.id, result: '0x' + pins.evmChainId.toString(16) };
+        if (m.method === 'net_version') return { jsonrpc: '2.0', id: m.id, result: String(pins.evmChainId) };
+        if (m.method === 'eth_blockNumber') return { jsonrpc: '2.0', id: m.id, result: '0x' + state.height.toString(16) };
+        if (m.method === 'eth_getBalance') return { jsonrpc: '2.0', id: m.id, result: '0x' + bal('evm', String(m.params[0]).toLowerCase()).toString(16) };
+        return { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'method not found' } };
+      };
+      return send(200, Array.isArray(q) ? q.map(one) : one(q));
+    }
+    if (req.method === 'GET' && p === '/dapp.html') {
+      res.setHeader('content-type', 'text/html; charset=utf-8');
+      return res.end('<!doctype html><title>Hydoria DApp</title><h1>hydoria test dapp</h1>');
+    }
+    if (req.method === 'GET' && p === '/v3/domains') return send(200, { chain_domain: state.report.chainDomain, protocol_domain: state.report.protocolDomain });
+    if (req.method === 'GET' && p === '/v3/state') return send(200, { height: state.height, time_ms: Date.now() });
+    let m = p.match(/^\/v3\/state\/(native|spot|perp)\/balance\/([0-9a-f]{40})\/([0-9a-f]{64})$/);
+    if (req.method === 'GET' && m) return send(200, { height: state.height, amount: m[3] === pins.nativeAsset ? bal(m[1], '0x' + m[2]).toString() : '0' });
+    m = p.match(/^\/v3\/state\/(native|spot|perp)\/read\/([0-9a-f]+)$/);
+    if (req.method === 'GET' && m) return send(200, { height: state.height, value: m[1] === 'native' ? read(m[2]) : null });
+    m = p.match(/^\/v3\/actions\/([0-9a-f]{64})$/);
+    if (req.method === 'GET' && m) {
+      const a = state.actions.get(m[1]);
+      return a ? send(200, { status: a }) : send(404, { error: 'unknown_action' });
+    }
+    if (req.method === 'POST' && p === '/v3/lanes/native/actions') {
+      const id = sdk.laneActionIdV3(body);
+      if (state.actions.has(id)) return send(409, { error: 'duplicate', status: state.actions.get(id) });
+      if (state.refuseNext) {
+        const code = state.refuseNext;
+        state.refuseNext = null;
+        return send(code === 'rate_limited' ? 429 : 400, { error: code });
+      }
+      let r;
+      try {
+        r = execute(body.toString('hex'));
+      } catch (e) {
+        state.submissions.push({ id, error: e.message });
+        return send(400, { error: e.message.includes('signer') || e.message.includes('proof') ? 'bad_signature' : 'malformed' });
+      }
+      if (r.refuse) return send(400, { error: r.refuse });
+      const status = r.rejected ? { state: 'executed', height: state.height, rejected: r.rejected } : { state: 'executed', height: state.height, applied: '' };
+      state.actions.set(id, status);
+      state.submissions.push({ id, frame: body.toString('hex'), inspected: r.inspected, status });
+      return send(200, { id, status });
+    }
+    return send(404, { error: 'not_found' });
+  });
+  await new Promise((r, j) => server.once('error', j).listen(port, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  return {
+    url,
+    pins,
+    state,
+    balance: bal,
+    config: (over = {}) => ({ name: '模拟 Hydoria', kind: 'local', gateway: url, evmRpc: `${url}/evm`, ...pins, ...over }),
+    stop: () => server.close(),
+  };
+}

@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.pqw.invalid/core/0.1.0/crypto-provider.schema.json",
+  "title": "CryptoProvider",
+  "description": "密码实现描述。见 ADR-001 §3。",
+  "type": "object",
+  "additionalProperties": false,
+  "x-max-encoded-bytes": 8192,
+  "required": [
+    "schemaVersion",
+    "providerId",
+    "implementationVersion",
+    "platform",
+    "suites",
+    "artifactDigest"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "0.1.0"
+    },
+    "providerId": {
+      "$ref": "common.schema.json#/$defs/Identifier"
+    },
+    "implementationVersion": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "platform": {
+      "$ref": "common.schema.json#/$defs/Platform"
+    },
+    "suites": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "suiteId",
+          "canGenerate",
+          "canSign",
+          "canVerify"
+        ],
+        "properties": {
+          "suiteId": {
+            "$ref": "common.schema.json#/$defs/SuiteId"
+          },
+          "canGenerate": {
+            "type": "boolean"
+          },
+          "canSign": {
+            "type": "boolean"
+          },
+          "canVerify": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "artifactDigest": {
+      "$ref": "common.schema.json#/$defs/Digest"
+    }
+  }
+}

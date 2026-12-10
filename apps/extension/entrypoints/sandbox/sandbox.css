@@ -1,0 +1,41 @@
+/* 自定义页面样式：刻意与钱包确认窗口不同（灰色调，无“批准”类按钮样式）。 */
+body { margin: 0; font: 14px/1.5 system-ui, sans-serif; color: #222; background: #fafafa; }
+.banner { position: sticky; top: 0; background: #444; color: #fff; padding: 6px 12px; font-size: 12px; }
+main { padding: 12px; }
+h1 { font-size: 18px; margin: 4px 0 12px; } h2 { font-size: 16px; } h3 { font-size: 14px; margin: 0 0 6px; }
+.text { white-space: pre-wrap; }
+.stat { display: inline-block; border: 1px solid #ddd; border-radius: 6px; padding: 8px 12px; margin: 4px 8px 4px 0; background: #fff; }
+.stat .label { color: #666; font-size: 12px; } .stat .value { font-size: 18px; font-family: ui-monospace, monospace; }
+table { border-collapse: collapse; width: 100%; background: #fff; } th, td { border-bottom: 1px solid #e5e5e5; padding: 4px 6px; text-align: left; font-size: 13px; }
+.chart { margin: 8px 0; } .bar { display: flex; gap: 6px; align-items: center; font-size: 12px; }
+.bl { width: 90px; overflow: hidden; text-overflow: ellipsis; } .bt { flex: 1; background: #eee; height: 10px; } .bf { display: block; height: 10px; background: #888; } .bv { width: 80px; font-family: monospace; }
+.form { border: 1px dashed #bbb; padding: 8px; margin: 8px 0; background: #fff; }
+.form label { display: block; margin: 4px 0; color: #555; font-size: 12px; } .form input { display: block; width: 100%; box-sizing: border-box; padding: 4px 6px; }
+button { margin-top: 6px; padding: 4px 12px; background: #eee; border: 1px solid #bbb; border-radius: 4px; }
+.status { padding: 0 12px; color: #555; font-size: 12px; }
+.cols { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; } .col { flex: 1 1 180px; min-width: 0; }
+.kv { margin: 8px 0; background: #fff; border: 1px solid #e5e5e5; border-radius: 6px; } .kv > div { display: flex; gap: 12px; padding: 4px 8px; border-bottom: 1px solid #eee; } .kv > div:last-child { border-bottom: 0; }
+.kv dt { flex: 0 0 110px; color: #666; font-size: 12px; } .kv dd { margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+td { overflow-wrap: anywhere; }
+
+/* 暗色：沙箱页读不到钱包设置，由父页面在地址里带上 theme 参数（见 main.tsx） */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) body { color: #e6e8ee; background: #181d2a; }
+  :root:not([data-theme="light"]) .stat, table, .form, .kv { background: #131722; border-color: #30384b; }
+  :root:not([data-theme="light"]) .kv > div { border-bottom-color: #30384b; }
+  :root:not([data-theme="light"]) .kv dt { color: #8b93a7; }
+  :root:not([data-theme="light"]) th, td { border-bottom-color: #30384b; }
+  :root:not([data-theme="light"]) .stat .label, .form label, .status { color: #8b93a7; }
+  :root:not([data-theme="light"]) .bt { background: #30384b; } .bf { background: #8b93a7; }
+  :root:not([data-theme="light"]) button { background: #212737; border-color: #30384b; color: #e6e8ee; }
+  :root:not([data-theme="light"]) .form input { background: #0b0d13; color: #e6e8ee; border: 1px solid #30384b; }
+}
+:root[data-theme="dark"] body { color: #e6e8ee; background: #181d2a; }
+:root[data-theme="dark"] .stat, table, .form, .kv { background: #131722; border-color: #30384b; }
+:root[data-theme="dark"] .kv > div { border-bottom-color: #30384b; }
+:root[data-theme="dark"] .kv dt { color: #8b93a7; }
+:root[data-theme="dark"] th, td { border-bottom-color: #30384b; }
+:root[data-theme="dark"] .stat .label, .form label, .status { color: #8b93a7; }
+:root[data-theme="dark"] .bt { background: #30384b; } .bf { background: #8b93a7; }
+:root[data-theme="dark"] button { background: #212737; border-color: #30384b; color: #e6e8ee; }
+:root[data-theme="dark"] .form input { background: #0b0d13; color: #e6e8ee; border: 1px solid #30384b; }

@@ -1,0 +1,29 @@
+# Safe 抗量子保险箱合约（ADR-006 修订 2）。依赖由 ./deps.sh 拉取到 lib/（不入库）。
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+libs = ["lib"]
+optimizer = true
+optimizer_runs = 200
+# 验签合约以 osaka 编译，测试 EVM 同步；旧版 solc（Safe 0.7.6）由 forge 自动降级
+evm_version = "osaka"
+auto_detect_solc = true
+ffi = true
+fs_permissions = [
+  { access = "read", path = "vendor/zknox-ethdilithium/artifact" },
+  { access = "read", path = "out" },
+  { access = "read-write", path = "deployments" },
+]
+gas_reports = ["PqOwnerAdapter", "PqOwnerFactory"]
+# 下面三条已不再使用（4337 与额度模块已删除），但 remappings 会写进编译元数据、影响字节码与 CREATE2 地址，
+# 保留它们，适配器工厂与适配器的地址才能与 Sepolia 已部署的一致。
+remappings = [
+  "forge-std/=lib/forge-std/src/",
+  "@safe-global/safe-contracts/=lib/safe-smart-account/",
+  "@account-abstraction/contracts/=lib/account-abstraction/contracts/",
+  "safe-4337/=lib/safe-modules/modules/4337/contracts/",
+  "safe-allowances/=lib/safe-allowances/modules/allowances/contracts/",
+  "safe/=lib/safe-smart-account/contracts/",
+  "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
+]

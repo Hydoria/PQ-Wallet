@@ -1,0 +1,10 @@
+{
+  "name": "pq-wallet",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "build:ext": "pnpm --filter @pqw/extension build",
+    "test:ext": "pnpm --filter @pqw/extension test:e2e",
+    "typecheck:ext": "pnpm --filter @pqw/extension typecheck"
+  }
+}

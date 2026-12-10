@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.pqw.invalid/core/0.1.0/approval-record.schema.json",
+  "title": "ApprovalRecord",
+  "description": "用户在可信确认窗口作出的批准。只能由确认流程生成；签名域校验后才签名。防伪机制（attestation）由 ADR-004 规定。见架构 §10.3。",
+  "type": "object",
+  "additionalProperties": false,
+  "x-max-encoded-bytes": 8192,
+  "x-digest-field": "approvalDigest",
+  "required": [
+    "schemaVersion",
+    "approvalId",
+    "planId",
+    "planRevision",
+    "planDigest",
+    "accountId",
+    "bindingId",
+    "chainId",
+    "requestedBy",
+    "riskLevel",
+    "confirmationMethod",
+    "feeLimits",
+    "policyVersion",
+    "approvedAt",
+    "expiresAt",
+    "approvalDigest",
+    "attestation"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "0.1.0"
+    },
+    "approvalId": {
+      "$ref": "common.schema.json#/$defs/Identifier"
+    },
+    "planId": {
+      "$ref": "common.schema.json#/$defs/Identifier"
+    },
+    "planRevision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "planDigest": {
+      "$ref": "common.schema.json#/$defs/Digest"
+    },
+    "accountId": {
+      "$ref": "common.schema.json#/$defs/Identifier"
+    },
+    "bindingId": {
+      "$ref": "common.schema.json#/$defs/Identifier"
+    },
+    "chainId": {
+      "$ref": "common.schema.json#/$defs/ChainId"
+    },
+    "requestedBy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "callerId",
+        "kind"
+      ],
+      "properties": {
+        "callerId": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "kind": {
+          "$ref": "common.schema.json#/$defs/CallerKind"
+        }
+      }
+    },
+    "riskLevel": {
+      "enum": [
+        "standard",
+        "elevated",
+        "high"
+      ],
+      "description": "“阻止”级别不会产生批准记录"
+    },
+    "confirmationMethod": {
+      "enum": [
+        "button-delay",
+        "password",
+        "system-auth"
+      ]
+    },
+    "acknowledgedRisks": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "description": "高危确认时逐项勾选的风险标识"
+    },
+    "feeLimits": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "common.schema.json#/$defs/AssetAmount"
+      }
+    },
+    "policyVersion": {
+      "$ref": "common.schema.json#/$defs/SchemaVersion"
+    },
+    "approvedAt": {
+      "$ref": "common.schema.json#/$defs/Timestamp"
+    },
+    "expiresAt": {
+      "$ref": "common.schema.json#/$defs/Timestamp"
+    },
+    "approvalDigest": {
+      "$ref": "common.schema.json#/$defs/Digest"
+    },
+    "attestation": {
+      "$ref": "common.schema.json#/$defs/VersionedPayload",
+      "description": "批准来源证明，格式由 ADR-004 定义"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "riskLevel": {
+            "const": "high"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "acknowledgedRisks"
+        ],
+        "properties": {
+          "confirmationMethod": {
+            "const": "system-auth"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "riskLevel": {
+            "const": "elevated"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "confirmationMethod": {
+            "enum": [
+              "password",
+              "system-auth"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+[package]
+name = "crypto-classic"
+version = "0.1.0"
+description = "经典签名 Provider：secp256k1 ECDSA（预哈希、低 s、可恢复）、BIP-340 Schnorr 与 BIP-341 key-path（RustCrypto k256），ADR-001"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+crypto-api.workspace = true
+k256 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "schnorr", "arithmetic", "alloc"] }
+sha2 = { version = "=0.11.3", default-features = false }
+zeroize.workspace = true
+
+[dev-dependencies]
+hex.workspace = true
+k256 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "arithmetic", "alloc"] }
+
+[lints]
+workspace = true

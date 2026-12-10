@@ -1,0 +1,33 @@
+[package]
+name = "bindings-wasm"
+version = "0.1.0"
+description = "浏览器 WASM 绑定（架构 §4）：密钥库、签名器、EVM 构建/解码、计划摘要；秘密只在 Session 内存中"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+chain-api.workspace = true
+wallet-encoding.workspace = true
+crypto-api.workspace = true
+crypto-registry.workspace = true
+crypto-pq.workspace = true
+key-vault.workspace = true
+chain-evm.workspace = true
+chain-bitcoin.workspace = true
+signer.workspace = true
+zeroize.workspace = true
+hex.workspace = true
+serde = { version = "=1.0.230", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "=1.0.157", features = ["std"] }
+base64 = { version = "=0.23.1", default-features = false, features = ["alloc"] }
+p256 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "alloc"] }
+wasm-bindgen = "=0.2.130"
+aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "alloc"] }
+
+[lints]
+workspace = true

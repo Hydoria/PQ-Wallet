@@ -1,0 +1,461 @@
+// Hydoria 公链（原生接入）。
+// - 钱包账户 = 以太坊地址：Native/Spot/Perp/EVM 四个资金域里是同一个 20 字节账户；
+// - Native 账本控制（转账、把 HYDO 移到 Spot/Perp/EVM）由钱包对 EIP-712 Action 签名，组装成 NUP7 提交网关；
+// - EVM 域走节点的以太坊 JSON-RPC，作为普通 EVM 网络加入（发送、DApp 等现有功能直接可用）；
+// - 每次读写前核对网关的链身份（chainDomain / protocolDomain / NIR4 里的 EVM 链 ID）与网络配置的“钉”一致。
+import {
+  LaneGatewayClientV3,
+  LaneGatewayErrorV3,
+  actionDigestV1,
+  assembleSignedNativeIntentV2,
+  decodeNativeLedgerRevisionV1,
+  decodeNativeSignerNoncesV1,
+  laneActionIdV3,
+  nativeIntentTypedDataV2,
+  nativeLedgerRevisionKeyV1,
+  nativeSignerNoncesKeyV1,
+  nextNativeNonceV1,
+  prepareNativeLedgerRequestV3,
+  walletProofFromSignatureV1,
+  type PreparedNativeIntentV2,
+  type SigningDomainV1,
+} from '../vendor/hydoria-sdk/index.js';
+import { isEvmAddress } from '../lib/address-safety';
+import { loadCore } from '../lib/core';
+import { KV, STORES, audit, kvGet, kvSet, put, update } from '../lib/db';
+import { utf8ToHex, type Hex } from '../lib/hex';
+import { DOMAIN_LABEL, HYDO_DECIMALS, REFUSAL_TEXT, decodeIntent, parseHydoriaNetwork, type HydoriaNetwork } from '../lib/hydoria';
+import { rpcCall } from '../lib/rpc';
+import type { HydoriaAction, HydoriaPlan, RequestSource } from '../lib/types';
+import { formatUnits, parseUnits } from '../lib/units';
+import { addNetwork } from './assets';
+import { PLAN_TTL_SEC, POLICY_VERSION, nowSec, openConfirm, sourceKey, withPendingSlot } from './plans';
+import { accounts } from './settings';
+import { signer } from './signer-host';
+import { tr } from '@/lib/i18n';
+
+// ---------------------------------------------------------------------------
+// 网络
+// ---------------------------------------------------------------------------
+
+export async function networks(): Promise<HydoriaNetwork[]> {
+  return (await kvGet<HydoriaNetwork[]>(KV.hydoriaNetworks)) ?? [];
+}
+
+export async function selected(): Promise<HydoriaNetwork | undefined> {
+  const all = await networks();
+  const id = await kvGet<string>(KV.hydoriaSelected);
+  return all.find((n) => n.id === id) ?? all[0];
+}
+
+export async function select(id: unknown): Promise<void> {
+  if (!(await networks()).some((n) => n.id === id)) throw new Error('HYDORIA_UNKNOWN_NETWORK');
+  await kvSet(KV.hydoriaSelected, id);
+}
+
+function client(n: HydoriaNetwork) {
+  return new LaneGatewayClientV3({ baseUrl: n.gateway });
+}
+
+/** 核对网关的链身份与网络配置一致；返回签名域。 */
+async function verifiedDomain(n: HydoriaNetwork): Promise<SigningDomainV1> {
+  const c = client(n);
+  let d: { chainDomain: string; protocolDomain: string };
+  let sd: SigningDomainV1;
+  try {
+    [d, sd] = await Promise.all([c.domains(), c.signingDomain()]);
+  } catch (e) {
+    throw gatewayError(e);
+  }
+  if (d.chainDomain !== n.chainDomain || d.protocolDomain !== n.protocolDomain || sd.chainDomain !== n.chainDomain) throw new Error('HYDORIA_PIN_MISMATCH');
+  if (sd.evmChainId !== BigInt(n.evmChainId)) throw new Error('HYDORIA_CHAIN_ID_MISMATCH');
+  return sd;
+}
+
+function gatewayError(e: unknown): Error {
+  if (e instanceof LaneGatewayErrorV3) return new Error(`HYDORIA_GATEWAY:${e.code}`);
+  const m = (e as Error)?.message ?? String(e);
+  if (/Failed to fetch|NetworkError|fetch failed/i.test(m)) return new Error('HYDORIA_UNREACHABLE');
+  return e instanceof Error ? e : new Error(m);
+}
+
+/**
+ * 添加（或更新）网络：核对网关身份；配置了 EVM RPC 时核对其链 ID，并把 EVM 域加为普通 EVM 网络。
+ * 调用前钱包页已向用户申请对网关与 RPC 地址的访问权限。
+ */
+export async function addHydoriaNetwork(input: unknown, override?: { gateway?: string }): Promise<HydoriaNetwork> {
+  const n = parseHydoriaNetwork(input, override ?? {});
+  await verifiedDomain(n);
+  if (n.evmRpc) {
+    const id = Number(BigInt(await rpcCall<string>(n.evmRpc, 'eth_chainId')));
+    if (id !== n.evmChainId) throw new Error('HYDORIA_CHAIN_ID_MISMATCH');
+    const evm = await addNetwork({ name: `${n.name} EVM`, rpcUrl: n.evmRpc, chainId: n.evmChainId, nativeSymbol: 'HYDO', testnet: n.kind !== 'mainnet' });
+    n.evmNetworkId = evm.id;
+  }
+  const rest = (await networks()).filter((x) => x.id !== n.id);
+  await kvSet(KV.hydoriaNetworks, [...rest, n]);
+  await kvSet(KV.hydoriaSelected, n.id);
+  await audit('wallet-ui', 'hydoriaAddNetwork', `${n.id} ${n.gateway}`);
+  return n;
+}
+
+export async function removeHydoriaNetwork(id: unknown): Promise<void> {
+  await kvSet(KV.hydoriaNetworks, (await networks()).filter((x) => x.id !== id));
+}
+
+/** 读取网关发布的链身份（用于“从网关读取”：仍需与官方公布的值核对后再保存）。 */
+export async function probeGateway(gateway: unknown): Promise<{ chainDomain: string; protocolDomain: string; evmChainId: number; height: number }> {
+  const g = parseHydoriaNetwork({ gateway, evmChainId: 1, chainDomain: '11'.repeat(32), protocolDomain: '11'.repeat(32), nativeAsset: '11'.repeat(32) }).gateway;
+  const c = new LaneGatewayClientV3({ baseUrl: g });
+  try {
+    const [d, sd, h] = await Promise.all([c.domains(), c.signingDomain(), c.head()]);
+    return { chainDomain: d.chainDomain, protocolDomain: d.protocolDomain, evmChainId: Number(sd.evmChainId), height: h.height };
+  } catch (e) {
+    throw gatewayError(e);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 资产
+// ---------------------------------------------------------------------------
+
+export interface HydoriaOverview {
+  network: HydoriaNetwork;
+  address: string;
+  height: number;
+  timeMs: number;
+  balances: Record<'native' | 'spot' | 'perp' | 'evm', string | null>;
+  errors: Record<string, string>;
+}
+
+/** 按 ID 取 Hydoria 网络（AI 对话绑定的网络）；不给 ID 时取当前选中的。 */
+export async function networkFor(id?: string): Promise<HydoriaNetwork | undefined> {
+  if (!id) return selected();
+  const n = (await networks()).find((x) => x.id === id);
+  if (!n) throw new Error('HYDORIA_UNKNOWN_NETWORK');
+  return n;
+}
+
+export async function overview(accountIndex: unknown, networkId?: string): Promise<HydoriaOverview> {
+  const n = await networkFor(networkId);
+  if (!n) throw new Error('HYDORIA_NO_NETWORK');
+  const acc = (await accounts()).find((a) => a.index === Number(accountIndex ?? 0));
+  if (!acc) throw new Error('UNKNOWN_ACCOUNT');
+  await verifiedDomain(n);
+  const c = client(n);
+  const head = await c.head().catch((e) => { throw gatewayError(e); });
+  const balances: HydoriaOverview['balances'] = { native: null, spot: null, perp: null, evm: null };
+  const errors: Record<string, string> = {};
+  await Promise.all(
+    (['native', 'spot', 'perp'] as const).map(async (d) => {
+      try {
+        balances[d] = (await c.balance(d, acc.address.toLowerCase(), n.nativeAsset)).amount.toString();
+      } catch (e) {
+        errors[d] = gatewayError(e).message;
+      }
+    }),
+  );
+  if (n.evmRpc) {
+    try {
+      balances.evm = BigInt(await rpcCall<string>(n.evmRpc, 'eth_getBalance', [acc.address, 'latest'])).toString();
+    } catch (e) {
+      const m = String((e as Error)?.message ?? e);
+      errors.evm = /node role/i.test(m) ? tr('这个 EVM RPC 是验证者节点，不提供余额查询；请在网络配置里换成 follower 节点的 RPC') : m;
+    }
+  }
+  return { network: n, address: acc.address, height: head.height, timeMs: head.timeMs, balances, errors };
+}
+
+// ---------------------------------------------------------------------------
+// 发起：Native 转账与跨域移动（意图 → 可信确认窗口）
+// ---------------------------------------------------------------------------
+
+export interface HydoriaProposal {
+  accountIndex: number;
+  /** transfer：Native 内转给另一个账户；move：把自己的 HYDO 从 Native 移到 Spot / Perp / EVM */
+  op: 'transfer' | 'move';
+  to?: string;
+  domain?: 'spot' | 'perp' | 'evm';
+  /** HYDO 十进制 */
+  amount: string;
+  source: RequestSource;
+  note?: string;
+  /** 不给时用当前选中的网络 */
+  networkId?: string;
+}
+
+async function freshNonce(c: LaneGatewayClientV3, signerAddr: string): Promise<bigint> {
+  const r = await c.read('native', nativeSignerNoncesKeyV1(signerAddr));
+  const used = r.value ? decodeNativeSignerNoncesV1(r.value) : [];
+  const last = used.reduce((m, x) => (x > m ? x : m), 0n);
+  return nextNativeNonceV1(last);
+}
+
+export function proposeHydoria(p: HydoriaProposal): Promise<{ planId: string; done: Promise<string> }> {
+  return withPendingSlot(p.source, () => buildPlan(p));
+}
+
+async function buildPlan(p: HydoriaProposal): Promise<{ planId: string; done: Promise<string> }> {
+  const n = await networkFor(p.networkId);
+  if (!n) throw new Error('HYDORIA_NO_NETWORK');
+  const acc = (await accounts()).find((a) => a.index === Number(p.accountIndex));
+  if (!acc) throw new Error('UNKNOWN_ACCOUNT');
+  const amount = parseUnits(String(p.amount ?? '').trim(), HYDO_DECIMALS);
+  if (amount <= 0n) throw new Error('AMOUNT_ZERO');
+  const domain = await verifiedDomain(n);
+  const c = client(n);
+  const account = acc.address.toLowerCase();
+  let prepared: PreparedNativeIntentV2;
+  let balanceBefore: string | undefined;
+  try {
+    const [rev, nonce, bal] = await Promise.all([
+      c.read('native', nativeLedgerRevisionKeyV1(account, 'native')),
+      freshNonce(c, account),
+      c.balance('native', account, n.nativeAsset),
+    ]);
+    balanceBefore = bal.amount.toString();
+    if (bal.amount < amount) throw new Error('HYDORIA_INSUFFICIENT_FUNDS');
+    const ledgerRevision = rev.value ? decodeNativeLedgerRevisionV1(rev.value) : 0n;
+    const base = { domain, account, nonce, ledgerRevision, fundsDomain: 'native' as const };
+    if (p.op === 'transfer') {
+      if (!isEvmAddress(p.to)) throw new Error('BAD_ADDRESS');
+      const recipient = String(p.to).toLowerCase();
+      if (recipient === account) throw new Error('HYDORIA_SELF_TRANSFER');
+      prepared = prepareNativeLedgerRequestV3({ ...base, nativeAsset: n.nativeAsset, control: { kind: 'ledger_transfer', assetId: n.nativeAsset, recipient, amount } });
+    } else if (p.domain === 'spot' || p.domain === 'perp') {
+      prepared = prepareNativeLedgerRequestV3({ ...base, control: { kind: 'hydo_domain_transfer', to: p.domain, amount } });
+    } else if (p.domain === 'evm') {
+      // 默认移到本账户自己的 EVM 地址；也可指定另一个地址
+      const destination = (p.to && isEvmAddress(p.to) ? String(p.to) : account).toLowerCase();
+      prepared = prepareNativeLedgerRequestV3({ ...base, control: { kind: 'hydo_domain_transfer', to: 'evm', destination, amount } });
+    } else throw new Error('HYDORIA_BAD_DOMAIN');
+  } catch (e) {
+    throw e instanceof LaneGatewayErrorV3 || /fetch/i.test(String((e as Error)?.message)) ? gatewayError(e) : e;
+  }
+
+  return createPlan({ n, acc, prepared, source: p.source, note: p.note, mode: 'submit', balanceBefore });
+}
+
+/**
+ * 由已准备好的意图生成确认计划。独立核对：钱包自己的 EIP-712 实现算出的摘要必须等于 SDK 的 signingDigest；
+ * 解码结果必须是白名单内的操作、账户与签名者一致。
+ */
+async function createPlan(x: { n: HydoriaNetwork; acc: { index: number; address: string }; prepared: PreparedNativeIntentV2; source: RequestSource; note?: string; mode: 'submit' | 'sign'; balanceBefore?: string }): Promise<{ planId: string; done: Promise<string> }> {
+  const { n, acc, prepared, balanceBefore } = x;
+  const account = acc.address.toLowerCase();
+  const core = await loadCore();
+  const typed = JSON.stringify(nativeIntentTypedDataV2(prepared));
+  const info = JSON.parse(core.eip712_info(typed));
+  if (String(info.signingHash).replace(/^0x/, '') !== prepared.signingDigest) throw new Error('HYDORIA_DIGEST_MISMATCH');
+  const decoded = decodeIntent(prepared.canonicalIntent);
+  if (decoded.account !== account || decoded.signer !== account || decoded.requestId !== prepared.requestId) throw new Error('HYDORIA_DIGEST_MISMATCH');
+  if (decoded.chainDomain !== n.chainDomain) throw new Error('HYDORIA_PIN_MISMATCH');
+
+  const planId = crypto.randomUUID();
+  const expiresAt = nowSec() + PLAN_TTL_SEC;
+  const payload = utf8ToHex(typed);
+  const digest = core.evm_message_plan_digest(
+    JSON.stringify({ planId, revision: 1, chainId: n.evmChainId, accountIndex: acc.index, kind: 'typedDataV4', payload, expiresAt, policyVersion: POLICY_VERSION }),
+  ) as Hex;
+  const plan: HydoriaPlan = {
+    kind: 'hydoria-native',
+    planId,
+    revision: 1,
+    networkId: n.id,
+    chainId: n.evmChainId,
+    accountIndex: acc.index,
+    from: acc.address,
+    expiresAt,
+    policyVersion: POLICY_VERSION,
+    digest,
+    requestedBy: x.source,
+    note: x.note?.slice(0, 1000),
+    createdAt: Date.now(),
+    status: 'awaiting',
+    messageKind: 'typedDataV4',
+    payload,
+    hydoria: {
+      networkId: n.id,
+      networkName: n.name,
+      gateway: n.gateway,
+      canonicalIntent: prepared.canonicalIntent,
+      requestId: prepared.requestId,
+      signingDigest: prepared.signingDigest,
+      evmChainId: n.evmChainId,
+      chainDomain: n.chainDomain,
+      balanceBefore,
+      mode: x.mode,
+    },
+  };
+  await put(STORES.plans, plan);
+  await audit(sourceKey(x.source), 'hydoriaPropose', `${planId} ${x.mode} ${summarize(plan)}`);
+  return { planId, done: (await openConfirm(planId)).done };
+}
+
+/**
+ * DApp 交来的原生意图（NUI6 十六进制）：钱包解码并在确认窗口显示完整内容。
+ * mode=sign 只签名并返回已签帧，由网站自己提交；mode=submit 由钱包提交并跟踪。
+ */
+export function proposeDappIntent(x: { canonicalIntent: unknown; allowed: string[]; origin: string; mode: 'sign' | 'submit' }): Promise<{ planId: string; done: Promise<string> }> {
+  const source: RequestSource = { kind: 'dapp', origin: x.origin };
+  return withPendingSlot(source, async () => {
+    const hex = String(x.canonicalIntent ?? '').toLowerCase().replace(/^0x/, '');
+    if (!/^([0-9a-f]{2})+$/.test(hex) || hex.length > MAX_INTENT_HEX) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
+    const d = decodeIntent(hex);
+    const n = (await networks()).find((k) => k.chainDomain === d.chainDomain);
+    if (!n) throw new Error('HYDORIA_UNKNOWN_NETWORK');
+    if (!x.allowed.some((a) => a.toLowerCase() === d.account) || d.signer !== d.account) throw new Error('UNAUTHORIZED_ACCOUNT');
+    const acc = (await accounts()).find((a) => a.address.toLowerCase() === d.account);
+    if (!acc) throw new Error('UNAUTHORIZED_ACCOUNT');
+    const domain = await verifiedDomain(n);
+    if (d.op.kind === 'ledger-transfer' && d.op.asset !== n.nativeAsset) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
+    const intent = hexToBytes(hex);
+    const inspected = { account: d.account, signer: d.signer, nonce: BigInt(d.nonce), module: d.module, action: d.action };
+    const digest = actionDigestV1(domain, { ...inspected, payload: intent });
+    const prepared: PreparedNativeIntentV2 = { canonicalIntent: hex, requestId: d.requestId, signingDigest: bytesToHex(digest), domain, ...inspected };
+    let balanceBefore: string | undefined;
+    try {
+      balanceBefore = (await client(n).balance('native', d.account, n.nativeAsset)).amount.toString();
+    } catch {
+      balanceBefore = undefined;
+    }
+    return createPlan({ n, acc, prepared, source, mode: x.mode, balanceBefore });
+  });
+}
+
+const MAX_INTENT_HEX = 2 * 4096;
+const bytesToHex = (b: Uint8Array) => Array.from(b, (v) => v.toString(16).padStart(2, '0')).join('');
+
+/** 网站可读取的网络信息（链身份与网关，都是公开信息）。 */
+export async function dappNetworkInfo() {
+  const n = await selected();
+  if (!n) return null;
+  return { name: n.name, kind: n.kind, gateway: n.gateway, evmChainId: n.evmChainId, chainDomain: n.chainDomain, protocolDomain: n.protocolDomain, nativeAsset: n.nativeAsset };
+}
+
+export function summarize(p: HydoriaPlan): string {
+  const op = decodeIntent(p.hydoria.canonicalIntent).op;
+  const amt = `${formatUnits(BigInt(op.amount), HYDO_DECIMALS)} HYDO`;
+  if (op.kind === 'ledger-transfer') return tr('转账 {amt} → {recipient}', { amt, recipient: op.recipient });
+  return `${amt} Native → ${DOMAIN_LABEL[op.to]}${op.to === 'evm' ? ` ${op.destination}` : ''}`;
+}
+
+// ---------------------------------------------------------------------------
+// 批准：签名 → 组装 NUP7 → 提交 → 跟踪状态
+// ---------------------------------------------------------------------------
+
+const hexToBytes = (h: string) => new Uint8Array((h.replace(/^0x/, '').match(/../g) ?? []).map((x) => parseInt(x, 16)));
+
+export async function approveHydoria(p: HydoriaPlan, proofJson: unknown): Promise<{ actionId: string; result?: string }> {
+  const approval = { planId: p.planId, planRevision: p.revision, planDigest: p.digest, chainId: p.chainId, maxFeeWei: '0', expiresAt: p.expiresAt, proof: proofJson };
+  const plan = { planId: p.planId, revision: p.revision, chainId: p.chainId, accountIndex: p.accountIndex, expiresAt: p.expiresAt, policyVersion: p.policyVersion, kind: 'typedDataV4', payload: p.payload };
+  const r = await signer<{ signature: string; authRecord: string }>({ op: 'signMessage', plan, approval, now: nowSec() });
+  if (r.authRecord) await kvSet(KV.authenticator, r.authRecord);
+  const d = decodeIntent(p.hydoria.canonicalIntent);
+  const prepared: PreparedNativeIntentV2 = {
+    canonicalIntent: p.hydoria.canonicalIntent,
+    requestId: p.hydoria.requestId,
+    signingDigest: p.hydoria.signingDigest,
+    domain: { evmChainId: BigInt(p.hydoria.evmChainId), chainDomain: p.hydoria.chainDomain },
+    account: d.account,
+    signer: d.signer,
+    nonce: BigInt(d.nonce),
+    module: d.module,
+    action: d.action,
+  };
+  // SDK 从签名恢复公钥并转成低 s；组装时再次核对签名者 = 意图头里的签名者
+  const proof = walletProofFromSignatureV1(hexToBytes(p.hydoria.signingDigest), r.signature);
+  const signed = assembleSignedNativeIntentV2(prepared, { kind: 'key', proof });
+  const frame = hexToBytes(signed.canonicalFrame);
+  const action: HydoriaAction = {
+    planId: p.planId,
+    requestId: signed.requestId,
+    actionId: laneActionIdV3(frame),
+    networkId: p.hydoria.networkId,
+    account: d.account,
+    frame: signed.canonicalFrame,
+    summary: summarize(p),
+    state: 'pending',
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+  if (p.hydoria.mode === 'sign') {
+    await audit(sourceKey(p.requestedBy), 'hydoriaSign', `${p.planId} ${action.actionId}`);
+    return { actionId: action.actionId, result: JSON.stringify({ requestId: signed.requestId, actionId: action.actionId, signature: r.signature, canonicalFrame: signed.canonicalFrame }) };
+  }
+  // 提交前先持久化已签帧：回复丢失后可以原样重发
+  await saveAction(action);
+  void submitAction(action.actionId);
+  return { actionId: action.actionId };
+}
+
+async function actions(): Promise<HydoriaAction[]> {
+  return (await kvGet<HydoriaAction[]>(KV.hydoriaActions)) ?? [];
+}
+
+export async function saveAction(a: HydoriaAction) {
+  await update<HydoriaAction[]>(STORES.kv, KV.hydoriaActions, (cur) => {
+    const list = [a, ...(cur ?? []).filter((x) => x.actionId !== a.actionId)];
+    // 历史上限只淘汰终态记录，待恢复的已签帧不能被截掉。
+    let completed = 0;
+    return list.filter((x) => !TERMINAL.has(x.state) || completed++ < 200);
+  });
+  chrome.runtime.sendMessage({ type: 'event', event: 'hydoria', actionId: a.actionId }).catch(() => {});
+}
+
+export async function hydoriaHistory(): Promise<HydoriaAction[]> {
+  const n = await selected();
+  return (await actions()).filter((a) => !n || a.networkId === n.id).map(({ frame: _f, ...rest }) => ({ ...rest, frame: '' }));
+}
+
+export async function actionByPlan(planId: string): Promise<HydoriaAction | undefined> {
+  return (await actions()).find((a) => a.planId === planId);
+}
+
+const TERMINAL = new Set(['executed', 'expired', 'refused']);
+
+async function submitAction(actionId: string) {
+  const a = (await actions()).find((x) => x.actionId === actionId);
+  if (!a) return;
+  const n = (await networks()).find((x) => x.id === a.networkId);
+  if (!n) return;
+  const c = client(n);
+  try {
+    const r = await c.submit('native', hexToBytes(a.frame), undefined, true);
+    Object.assign(a, { state: r.status.state, rejected: r.status.rejected, height: r.status.height, updatedAt: Date.now() });
+  } catch (e) {
+    if (e instanceof LaneGatewayErrorV3 && e.code === 'duplicate') {
+      if (e.status) Object.assign(a, { state: e.status.state, rejected: e.status.rejected, height: e.status.height });
+    } else if (e instanceof LaneGatewayErrorV3 && !e.retryable) {
+      Object.assign(a, { state: 'refused', error: REFUSAL_TEXT[e.code] ?? e.code });
+    } else {
+      a.error = gatewayError(e).message;
+    }
+    a.updatedAt = Date.now();
+  }
+  await saveAction(a);
+  if (!TERMINAL.has(a.state)) setTimeout(() => void followAction(actionId, 0), 1000);
+}
+
+/** 跟踪状态直到执行或过期；网关不认识（重启、换节点）时原样重发同一帧。 */
+async function followAction(actionId: string, round: number) {
+  const a = (await actions()).find((x) => x.actionId === actionId);
+  if (!a || TERMINAL.has(a.state)) return;
+  const n = (await networks()).find((x) => x.id === a.networkId);
+  if (!n) return;
+  try {
+    const s = await client(n).status(actionId);
+    Object.assign(a, { state: s.state, rejected: s.rejected, height: s.height, updatedAt: Date.now(), error: undefined });
+    await saveAction(a);
+  } catch (e) {
+    if (e instanceof LaneGatewayErrorV3 && e.code === 'unknown_action') return void submitAction(actionId);
+  }
+  if (!TERMINAL.has(a.state) && round < 60) setTimeout(() => void followAction(actionId, round + 1), Math.min(1000 * 2 ** Math.min(round, 4), 15_000));
+}
+
+/** 启动时恢复未完成的请求（浏览器重启、Service Worker 休眠后）。 */
+export async function resumeHydoria() {
+  for (const a of await actions()) if (!TERMINAL.has(a.state)) void followAction(a.actionId, 0);
+}
+
+export { formatUnits as formatHydo };

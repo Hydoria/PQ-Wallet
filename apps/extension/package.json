@@ -1,0 +1,32 @@
+{
+  "name": "@pqw/extension",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "wasm": "bash ../../tools/build-wasm.sh",
+    "build": "wxt build",
+    "build:all": "pnpm wasm && wxt build",
+    "test": "vitest run",
+    "test:e2e": "node --test --test-concurrency=1 tests/e2e/*.e2e.test.mjs",
+    "typecheck": "wxt prepare && tsc --noEmit",
+    "test:ai-live": "node --test --test-concurrency=1 tests/e2e/real-ai.live.test.mjs",
+    "manual": "node tests/manual/start.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "0.1.43",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@wxt-dev/module-react": "1.2.2",
+    "fake-indexeddb": "6.2.8",
+    "playwright-core": "1.65.2",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2",
+    "wxt": "0.21.5"
+  },
+  "dependencies": {
+    "qrcode-generator": "2.0.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

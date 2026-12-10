@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "0.1.0",
+  "suiteId": "sig/ml-dsa-44/fips204/pure-hedged/v1",
+  "specVersion": "1.0.0",
+  "primitive": "signature",
+  "algorithm": "ML-DSA",
+  "parameterSet": "ML-DSA-44",
+  "mode": "pure",
+  "encoding": "FIPS 204 §7.2 pkEncode/sigEncode",
+  "contextPolicy": "adapter-defined",
+  "randomization": "hedged",
+  "domainSeparationSpec": "FIPS 204 ctx, 0-255 bytes",
+  "specificationDigest": {
+    "encodingVersion": 1,
+    "value": "HEjYkb5skxcKH2qBV27dNAKyv4txolKuFUHB5DCQfiA"
+  }
+}

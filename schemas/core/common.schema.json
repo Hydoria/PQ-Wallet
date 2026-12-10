@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.pqw.invalid/core/0.1.0/common.schema.json",
+  "title": "通用类型",
+  "description": "核心对象共用的基础类型。JSON 边界映射见 docs/protocols/规范编码-v1.md 第 6 节。",
+  "$defs": {
+    "SchemaVersion": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "Identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+      "description": "本地对象标识"
+    },
+    "SuiteId": {
+      "type": "string",
+      "pattern": "^(sig|kem|aead|kdf|hash)/[a-z0-9+.-]+/[a-z0-9+.-]+/[a-z0-9+.-]+/v[1-9][0-9]*$",
+      "description": "见 ADR-001 §2"
+    },
+    "Bytes": {
+      "type": "string",
+      "contentEncoding": "base64url",
+      "pattern": "^[A-Za-z0-9_-]*$",
+      "description": "base64url，无填充"
+    },
+    "Bytes32": {
+      "type": "string",
+      "contentEncoding": "base64url",
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "description": "32 字节，base64url 无填充为 43 字符"
+    },
+    "Timestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$",
+      "description": "RFC 3339 UTC，不带小数秒"
+    },
+    "AmountAtomic": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,77})$",
+      "description": "最小单位十进制整数"
+    },
+    "ChainId": {
+      "type": "string",
+      "pattern": "^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$",
+      "description": "CAIP-2"
+    },
+    "AssetId": {
+      "type": "string",
+      "pattern": "^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}/[-a-z0-9]{3,8}:[-.%a-zA-Z0-9]{1,128}$",
+      "description": "CAIP-19"
+    },
+    "AssetAmount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assetId",
+        "amountAtomic"
+      ],
+      "properties": {
+        "assetId": {
+          "$ref": "common.schema.json#/$defs/AssetId"
+        },
+        "amountAtomic": {
+          "$ref": "common.schema.json#/$defs/AmountAtomic"
+        }
+      }
+    },
+    "Digest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "encodingVersion",
+        "value"
+      ],
+      "description": "规范摘要，算法由 encodingVersion 决定（v1 = SHA3-256）",
+      "properties": {
+        "encodingVersion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "value": {
+          "$ref": "common.schema.json#/$defs/Bytes32"
+        }
+      }
+    },
+    "VersionedReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/Identifier"
+        },
+        "version": {
+          "$ref": "common.schema.json#/$defs/SchemaVersion"
+        }
+      }
+    },
+    "VersionedPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaId",
+        "schemaVersion",
+        "payload"
+      ],
+      "description": "使用前必须按 schemaId/schemaVersion 对应的 Schema 校验 payload",
+      "properties": {
+        "schemaId": {
+          "type": "string",
+          "format": "uri"
+        },
+        "schemaVersion": {
+          "$ref": "common.schema.json#/$defs/SchemaVersion"
+        },
+        "payload": {}
+      }
+    },
+    "Platform": {
+      "enum": [
+        "wasm",
+        "native",
+        "hardware"
+      ]
+    },
+    "CallerKind": {
+      "enum": [
+        "wallet-ui",
+        "chat",
+        "custom-page",
+        "confirm",
+        "dapp",
+        "ai",
+        "external-app",
+        "external-agent"
+      ]
+    },
+    "SignatureInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "suiteId",
+        "mode",
+        "message"
+      ],
+      "properties": {
+        "suiteId": {
+          "$ref": "common.schema.json#/$defs/SuiteId"
+        },
+        "mode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "message": {
+          "$ref": "common.schema.json#/$defs/Bytes"
+        },
+        "context": {
+          "$ref": "common.schema.json#/$defs/Bytes",
+          "description": "ML-DSA 上下文，最多 255 字节；规则由套件 contextPolicy 决定"
+        }
+      }
+    }
+  }
+}

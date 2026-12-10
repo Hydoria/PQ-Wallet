@@ -1,0 +1,28 @@
+# 验签合约自审用的测试工程：直接引用锁定副本的源码（不复制、不修改），用与锁定副本相同的编译设置
+# （solc 0.8.30、via_ir、optimizer_runs 1000000、osaka）编译，逐个部件与独立写的参考实现比对。
+[profile.default]
+src = "src"
+test = "test"
+out = "out"
+cache_path = "cache"
+libs = []
+optimizer = true
+optimizer_runs = 1000000
+via_ir = true
+solc_version = "0.8.30"
+evm_version = "osaka"
+auto_detect_remappings = false
+ffi = true
+allow_paths = [".."]
+gas_limit = "18446744073709551615"
+memory_limit = 1073741824
+fs_permissions = [
+  { access = "read", path = "../vendor/zknox-ethdilithium/artifact" },
+  { access = "read", path = "../../tests/vectors/acvp/ml-dsa" },
+]
+remappings = [
+  "zknox/=../vendor/zknox-ethdilithium/src/",
+  "InterfaceVerifier/=../vendor/zknox-ethdilithium/lib/InterfaceVerifier/src/",
+  "sstore2/=../vendor/zknox-ethdilithium/lib/sstore2/contracts/",
+  "forge-std/=../lib/forge-std/src/",
+]
