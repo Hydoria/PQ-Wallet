@@ -19,9 +19,9 @@ export const ACC0 = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
 export const ACC1 = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 export const PASSWORD = 'e2e-password-123';
 
-export async function startAnvil() {
+export async function startAnvil(extraArgs = []) {
   const port = 18545 + Math.floor(Math.random() * 1000);
-  const p = spawn(ANVIL, ['--port', String(port), '--block-time', '1', '--silent'], { stdio: 'ignore' });
+  const p = spawn(ANVIL, ['--port', String(port), '--block-time', '1', '--silent', ...extraArgs], { stdio: 'ignore' });
   const url = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 100; i++) {
     try {

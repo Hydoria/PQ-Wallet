@@ -4,7 +4,7 @@ import { ALLOWED } from '@/lib/messages';
 // 弹窗只做日常操作。这张表改动时必须同时改这里：新增一项就是多给弹窗一项权限。
 const POPUP = [
   'state', 'unlock', 'lock', 'setUiContext',
-  'balances', 'proposeTransfer', 'history', 'recipients', 'addToken', 'removeToken', 'setNetwork',
+  'balances', 'maxTransfer', 'proposeTransfer', 'history', 'recipients', 'addToken', 'removeToken', 'setNetwork',
   'btcConfig', 'setBtcConfig', 'btcOverview', 'btcReceive', 'btcFees', 'proposeBtc',
   'hydoriaNetworks', 'hydoriaSelect', 'hydoriaOverview', 'hydoriaPropose', 'hydoriaHistory',
   'safeList', 'safeStatus',

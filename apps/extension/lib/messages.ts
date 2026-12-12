@@ -44,7 +44,7 @@ export function classifySender(sender: chrome.runtime.MessageSender, extBase: st
 export const ALLOWED: Record<CallerKind, ReadonlySet<string>> = {
   'wallet-ui': new Set([
     'state', 'createWallet', 'importWallet', 'confirmBackup', 'unlock', 'lock', 'registerAuthenticator', 'authenticatorOptions',
-    'balances', 'proposeTransfer', 'history', 'addToken', 'removeToken', 'setNetwork', 'addNetwork', 'removeNetwork',
+    'balances', 'maxTransfer', 'proposeTransfer', 'history', 'addToken', 'removeToken', 'setNetwork', 'addNetwork', 'removeNetwork',
     'recipients', 'addRecipient', 'removeRecipient', 'connections', 'revokeConnection', 'switchConnection', 'settings', 'setSettings', 'setUiPrefs', 'addAccount', 'renameAccount',
     'exportMnemonic', 'pqCredentials', 'createPqCredential', 'pqSuites', 'pqSelfTest', 'pqEntropyBits', 'exportBackup', 'importBackup', 'aiConfig', 'setAiConfig', 'setUiContext',
     'audit', 'resetWallet', 'changePassword', 'btcOverview', 'btcReceive', 'btcConfig', 'setBtcConfig', 'btcFees', 'proposeBtc', 'btcExportPsbt', 'btcImportPsbt', 'btcBroadcast',
@@ -57,7 +57,7 @@ export const ALLOWED: Record<CallerKind, ReadonlySet<string>> = {
   //      PSBT 导入导出与广播、保险箱的创建、签名、付款、执行、成员变更和备份、Hydoria 网络增删、抗量子凭证、AI 配置、安全日志。
   popup: new Set([
     'state', 'unlock', 'lock', 'setUiContext',
-    'balances', 'proposeTransfer', 'history', 'recipients', 'addToken', 'removeToken', 'setNetwork',
+    'balances', 'maxTransfer', 'proposeTransfer', 'history', 'recipients', 'addToken', 'removeToken', 'setNetwork',
     'btcConfig', 'setBtcConfig', 'btcOverview', 'btcReceive', 'btcFees', 'proposeBtc',
     'hydoriaNetworks', 'hydoriaSelect', 'hydoriaOverview', 'hydoriaPropose', 'hydoriaHistory',
     'safeList', 'safeStatus',

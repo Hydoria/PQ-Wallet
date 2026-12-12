@@ -1,4 +1,4 @@
-// 内置网络（ADR-009：以太坊主网与少量主流 L2）。RPC 为公共端点，用户可在设置中替换。
+// 内置 EVM 网络（以太坊、BNB Smart Chain 与主流 L2）。RPC 为公共端点，用户可在设置中替换。
 import type { Network } from './types';
 import { tr } from '@/lib/i18n';
 
@@ -11,6 +11,24 @@ export const BUILTIN_NETWORKS: Network[] = [
     nativeSymbol: 'ETH',
     explorerUrl: 'https://etherscan.io',
     testnet: false,
+  },
+  {
+    id: 'eip155:56',
+    chainId: 56,
+    name: 'BNB Smart Chain',
+    rpcUrls: ['https://bsc-dataseed.bnbchain.org', 'https://bsc-rpc.publicnode.com'],
+    nativeSymbol: 'BNB',
+    explorerUrl: 'https://bscscan.com',
+    testnet: false,
+  },
+  {
+    id: 'eip155:97',
+    chainId: 97,
+    name: 'BNB Smart Chain Testnet',
+    rpcUrls: ['https://bsc-testnet-dataseed.bnbchain.org', 'https://bsc-testnet-rpc.publicnode.com'],
+    nativeSymbol: 'tBNB',
+    explorerUrl: 'https://testnet.bscscan.com',
+    testnet: true,
   },
   {
     id: 'eip155:8453',

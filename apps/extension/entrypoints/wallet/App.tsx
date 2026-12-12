@@ -384,8 +384,8 @@ export function App({ compact = false }: { compact?: boolean } = {}) {
           {vaultMode === 'vault' && vault && tab === 'vsend' && <VaultSend address={vault} state={st} account={account} onNav={go} />}
           {vaultMode === 'vault' && vault && tab === 'pending' && <VaultPending address={vault} state={st} />}
           {vaultMode === 'vault' && vault && tab === 'members' && <VaultMembers address={vault} state={st} account={account} onNav={go} />}
-          {chain === 'evm' && !vaultMode && tab === 'assets' && <Assets account={account} state={st} hasVault={netVaults.length > 0} onVault={() => { setVault('new'); if (compact) return openFull('vsetup'); leaveGlobal(); }} onNav={go} onChat={openChat} />}
-          {chain === 'evm' && !vaultMode && tab === 'send' && <Send account={account} state={st} onNav={go} />}
+          {chain === 'evm' && !vaultMode && tab === 'assets' && <Assets key={`${st.settings.networkId}:${account}`} account={account} state={st} hasVault={netVaults.length > 0} onVault={() => { setVault('new'); if (compact) return openFull('vsetup'); leaveGlobal(); }} onNav={go} onChat={openChat} />}
+          {chain === 'evm' && !vaultMode && tab === 'send' && <Send key={`${st.settings.networkId}:${account}`} account={account} state={st} onNav={go} />}
           {chain === 'evm' && !vaultMode && tab === 'receive' && <Receive account={acc} state={st} />}
           {chain === 'btc' && tab === 'assets' && btc.data && <BtcAssets key={`${account}/${btc.data.network}/${btc.data.esploraUrl}`} account={account} config={btc.data} onConfig={btc.reload} compact={compact} />}
           {chain === 'btc' && tab === 'send' && btc.data && <BtcSend key={`${account}/${btc.data.network}/${btc.data.esploraUrl}`} account={account} config={btc.data} compact={compact} />}
@@ -395,7 +395,7 @@ export function App({ compact = false }: { compact?: boolean } = {}) {
           {chain === 'hydoria' && hydNet && tab === 'hsend' && <HydoriaSend key={`${account}/${hydNet.id}/${JSON.stringify(hydPreset)}`} account={account} net={hydNet} preset={hydPreset} />}
           {chain === 'hydoria' && hydNet && tab === 'hhistory' && <HydoriaHistory net={hydNet} />}
           {chain === 'hydoria' && tab === 'hdev' && hyd.data && <HydoriaDev data={hyd.data} onChanged={() => { hyd.reload(); reload(); }} onAdded={() => setTab('hassets')} />}
-          {chain !== 'hydoria' && !vaultMode && tab === 'history' && <History state={st} chain={chain} />}
+          {chain !== 'hydoria' && !vaultMode && tab === 'history' && <History key={`${chain}:${st.settings.networkId}:${account}`} state={st} chain={chain} />}
           {chain === 'evm' && !vaultMode && tab === 'recipients' && <Recipients />}
           {chain === 'evm' && !vaultMode && tab === 'connections' && <Connections state={st} />}
           {tab === 'pq' && <PqView />}

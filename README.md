@@ -50,7 +50,7 @@ The network in the screenshots is a local test chain; balances are test data.
 - Optional system verification (Touch ID, Windows Hello, etc.) for every approval.
 
 **Networks**
-- Ethereum, Base, Optimism, Arbitrum and their testnets; add any other EVM network yourself.
+- Ethereum, BNB Smart Chain (BNB), Base, Optimism, Arbitrum and their testnets; add any other EVM network yourself.
 - Bitcoin, including testnet, with PSBT import and export.
 - Hydoria (native ledger and EVM domain). Developer notes (Chinese): [docs/hydoria/接入指南.md](docs/hydoria/接入指南.md).
 - Multiple accounts, saved recipients, activity history, token management.

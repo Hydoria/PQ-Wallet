@@ -314,3 +314,15 @@ describe('页面：新数据源、多列、键值列表、条件展示', () => {
     for (const tool of ['getFullAddresses', 'simulateTransfer', 'createTransferIntent', 'fetchUrl']) expect(validatePage(page([{ type: 'text', text: 'x' }], [{ id: 'd', tool }])).ok).toBe(false);
   });
 });
+
+describe('BNB simulation', () => {
+  it('uses BNB units for native amounts, fees and balance changes', async () => {
+    const bsc = { ...net, id: 'eip155:56', chainId: 56, name: 'BNB Smart Chain', nativeSymbol: 'BNB', testnet: false };
+    m.rpc.suggestFees.mockResolvedValue({baseFee: 0n, maxPriorityFeePerGas: 50000000n, maxFeePerGas: 50000000n});
+    const result = await simulateTransfer({ accountIndex: 0, to: OTHER, amount: '0.1', asset: 'native' }, bsc);
+    expect(result.asset).toBe('BNB');
+    expect(result.feeMax).toBe('0.00000105 BNB');
+    expect(result.balanceNow).toEqual({BNB: '1'});
+    expect(result.balanceAfterAtLeast).toEqual({BNB: '0.89999895'});
+  });
+});

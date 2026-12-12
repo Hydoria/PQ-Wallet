@@ -80,6 +80,8 @@ export default defineBackground(() => {
       case 'setUiPrefs':
         return setSettings({ ...(msg.theme === 'light' || msg.theme === 'dark' ? { theme: msg.theme } : {}), ...(msg.language === 'zh' || msg.language === 'en' ? { language: msg.language } : {}) });
       // ---- 资产 ----
+      case 'maxTransfer':
+        return assets.maxTransfer(Number(msg.accountIndex ?? 0), msg.to, String(msg.networkId));
       case 'balances':
         return assets.balances(Number(msg.accountIndex ?? 0));
       case 'addToken':
