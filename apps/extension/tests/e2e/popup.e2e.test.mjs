@@ -4,10 +4,13 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { ACC0, ACC1, MNEMONIC, PASSWORD, launch, nextConfirm, pickNetwork, rpc, startAnvil } from './harness.mjs';
+import { ACC0, ACC1, MNEMONIC, PASSWORD, launch, mockAiHandler, nextConfirm, pickNetwork, rpc, startAnvil, startServer } from './harness.mjs';
 
 const tid = (id) => `[data-testid="${id}"]`;
-let ctx, extId, anvil, wallet, popup, anvilId;
+let ctx, extId, anvil, wallet, popup, anvilId, server;
+const aiLog = [];
+// 设了 PQW_SHOTS 时把关键画面截图存到该目录
+const shot = (p, name) => (process.env.PQW_SHOTS ? p.screenshot({ path: join(process.env.PQW_SHOTS, `${name}.png`) }) : null);
 const ext = (p) => `chrome-extension://${extId}/${p}`;
 const send = (page, msg) => page.evaluate((m) => chrome.runtime.sendMessage(m), msg);
 const openPopup = async () => {
@@ -19,11 +22,13 @@ const openPopup = async () => {
 
 before(async () => {
   anvil = await startAnvil();
+  server = await startServer({ ai: mockAiHandler(aiLog) });
   ({ ctx, extId } = await launch(mkdtempSync(join(tmpdir(), 'pqw-popup-'))));
 });
 after(async () => {
   await ctx?.close();
   anvil?.stop?.();
+  server?.stop?.();
 });
 
 test('P1 没有钱包：弹窗只给“创建或导入”，跳到完整页面', async () => {
@@ -66,7 +71,11 @@ test('P2 在弹窗里解锁，错误密码进不去', async () => {
 test('P3 布局不溢出 380×600，只有日常页签', async () => {
   const box = await popup.evaluate(() => ({ w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight }));
   assert.ok(box.w <= 380 && box.h <= 600, JSON.stringify(box));
-  for (const t of ['assets', 'send', 'receive', 'history']) assert.ok(await popup.$(tid(`tab-${t}`)), t);
+  for (const t of ['assets', 'send', 'receive', 'history', 'ai']) assert.ok(await popup.$(tid(`tab-${t}`)), t);
+  // AI 在最后，五个页签等宽
+  const tabs = await popup.$$eval('nav.c-tabs button', (b) => b.map((x) => [x.dataset.testid, Math.round(x.getBoundingClientRect().width)]));
+  assert.equal(tabs.at(-1)[0], 'tab-ai');
+  assert.equal(new Set(tabs.map((x) => x[1])).size, 1, JSON.stringify(tabs));
   for (const t of ['settings', 'pq', 'audit', 'recipients', 'connections']) assert.equal(await popup.$(tid(`tab-${t}`)), null, t);
 });
 
@@ -135,6 +144,59 @@ test('P7 权限：弹窗发不出敏感请求', async () => {
   assert.doesNotMatch(JSON.stringify(cfg), /evil\.example\.com/);
 });
 
+test('P7b 底栏 AI：在弹窗里直接对话，默认只看当前账户，查看全部钱包要用户点允许', async () => {
+  // 未配置 AI 服务：引导去设置
+  await popup.click(tid('tab-ai'));
+  await popup.waitForSelector(tid('popup-ai-setup'));
+  await wallet.click(tid('tab-settings'));
+  await wallet.fill(tid('ai-base-url'), `${server.url}/v1`);
+  await wallet.fill(tid('ai-model'), 'mock-model');
+  await wallet.fill(tid('ai-key'), 'sk-test-123');
+  await wallet.check(tid('ai-accept'));
+  await wallet.click(tid('ai-save'));
+  await wallet.waitForTimeout(500);
+  await popup.click(tid('tab-assets'));
+  await popup.click(tid('tab-ai'));
+  await popup.waitForSelector(tid('popup-ai'));
+  // 绑定弹窗当前选中的对象：Anvil 上的账户 1
+  assert.match(await popup.getAttribute(tid('popup-ai'), 'data-scope'), new RegExp(`^evm\\|${anvilId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\|a0$`));
+  await popup.waitForSelector(tid('chat-empty'));
+  await shot(popup, 'popup-ai-empty-zh-light');
+  const ask = async (text, wait) => {
+    await popup.fill(tid('chat-input'), text);
+    await popup.click(tid('chat-send'));
+    await popup.waitForSelector(wait, { timeout: 30_000 });
+  };
+  await ask('我的余额是多少', '[data-testid="ai-msg"]');
+  // 默认只开放当前对象的工具；全部钱包是只读工具
+  const tools = aiLog.at(-1).body.tools.map((t) => t.function.name);
+  assert.ok(tools.includes('listAllWallets') && tools.includes('getBalances'));
+  assert.ok(!tools.includes('listAccounts'));
+  const calls = aiLog.length;
+  await ask('看看我所有钱包', `${tid('tool-listAllWallets')}[data-status="pending"]`);
+  assert.equal(aiLog.length, calls + 1, '等用户决定时不再调用模型');
+  assert.doesNotMatch(JSON.stringify(aiLog.at(-1).body), /accounts.*accountIndex.*1/, '允许前看不到别的账户');
+  await shot(popup, 'popup-ai-consent-zh-light');
+  await popup.click(tid('consent-allow'));
+  await popup.waitForSelector(tid('consent-granted'));
+  for (let i = 0; i < 100 && aiLog.length < calls + 2; i++) await new Promise((r) => setTimeout(r, 100));
+  const r = JSON.parse(/<untrusted[^>]*>([\s\S]*?)<\/untrusted/.exec(aiLog.at(-1).body.messages.findLast((m) => m.role === 'tool').content)?.[1] ?? 'null');
+  assert.equal(r?.accounts?.length, 2, JSON.stringify(r));
+  assert.ok(r.accounts[0].current && !r.accounts[1].current);
+  assert.doesNotMatch(JSON.stringify(r), new RegExp(ACC1, 'i'), '只给短地址');
+  await popup.waitForTimeout(400);
+  await shot(popup, 'popup-ai-chat-zh-light');
+  // 允许只对这个对话有效：新对话要重新问
+  await popup.click(tid('popup-ai-new'));
+  await popup.waitForSelector(tid('chat-empty'));
+  await ask('再看看所有钱包', `${tid('tool-listAllWallets')}[data-status="pending"]`);
+  await popup.click(tid('consent-deny'));
+  await popup.waitForSelector(tid('consent-denied'));
+  // 布局：输入框贴底，不溢出
+  const box = await popup.evaluate(() => ({ w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight }));
+  assert.ok(box.w <= 380 && box.h <= 600, JSON.stringify(box));
+});
+
 test('P8 更多菜单：锁定后回到解锁页；英文暗色下无中文残留、不溢出', async () => {
   await popup.click(tid('popup-more'));
   await popup.click(tid('lock'));
@@ -145,12 +207,18 @@ test('P8 更多菜单：锁定后回到解锁页；英文暗色下无中文残�
   await send(wallet, { type: 'setSettings', patch: { language: 'en', theme: 'dark' } });
   await popup.reload();
   await popup.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'dark' && document.documentElement.lang.startsWith('en') && !!document.querySelector('[data-testid="popup-app"]'), null, { timeout: 15_000 });
-  for (const t of ['assets', 'send', 'receive', 'history']) {
+  for (const t of ['assets', 'send', 'receive', 'history', 'ai']) {
     await popup.click(tid(`tab-${t}`));
+    // AI 页签：旧对话里有中文消息，开新对话再看界面文字
+    if (t === 'ai' && (await popup.waitForSelector(tid('popup-ai-new'))) && (await popup.isEnabled(tid('popup-ai-new')))) await popup.click(tid('popup-ai-new'));
     await popup.waitForTimeout(500);
     const text = await popup.evaluate(() => document.body.innerText);
     assert.doesNotMatch(text, /[一-鿿]/, `${t}: ${text.match(/[一-鿿].{0,20}/)?.[0]}`);
     const w = await popup.evaluate(() => document.documentElement.scrollWidth);
     assert.ok(w <= 380, `${t} 宽度 ${w}`);
   }
+  await shot(popup, 'popup-ai-empty-en-dark');
+  await popup.click(tid('tab-assets'));
+  await popup.waitForTimeout(500);
+  await shot(popup, 'popup-assets-en-dark');
 });

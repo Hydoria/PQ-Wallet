@@ -111,7 +111,13 @@ export async function suggestFees(net: Network): Promise<FeeSuggestion> {
   try {
     tip = quantity(await rpcAny<string>(net, 'eth_maxPriorityFeePerGas'));
   } catch {
-    tip = 1_000_000_000n;
+    // BSC has a zero base fee: its gas price is the entire validator fee.
+    // Do not substitute Ethereum's fixed fallback or silently quote a free transaction.
+    if (net.chainId === 56 || net.chainId === 97) {
+      tip = quantity(await rpcAny<string>(net, 'eth_gasPrice'));
+    } else {
+      tip = 1_000_000_000n;
+    }
   }
   // 防止恶意 RPC 返回天价优先费：限制在 baseFee 的 2 倍与 50 gwei 之内
   const cap = 50_000_000_000n;

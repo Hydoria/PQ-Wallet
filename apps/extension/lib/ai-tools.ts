@@ -193,6 +193,12 @@ export const TOOLS: ToolDef[] = [
     parameters: { type: 'object', properties: { accountIndex: { type: 'integer', minimum: 0, maximum: 19 } }, required: ['accountIndex'], additionalProperties: false },
   },
   {
+    name: 'listAllWallets',
+    level: 'read',
+    description: '列出本钱包全部账户和保险箱的概况（名称、短地址、余额）。只在用户明确要求查看“所有钱包/全部账户/每个账户”时调用；钱包会先在对话里请用户点“允许”。只能查看，不能操作别的账户或保险箱。',
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
     name: 'fetchUrl',
     level: 'read',
     description:

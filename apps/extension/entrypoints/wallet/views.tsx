@@ -184,14 +184,20 @@ export function Send({ account, state, onNav }: { account: number; state: Wallet
         <input value={amount} onChange={(e) => { setAmount(e.target.value); setSent(false); }} placeholder="0.0" data-testid="send-amount" inputMode="decimal" className="amount-input" />
         <span className="addon muted">{asset?.symbol ?? ''}</span>
       </div>
-      {bal !== undefined && <div className="hint">{tr('可用：')}<button className="link-btn" onClick={() => setAmount(bal)}>{bal} {asset?.symbol}</button>{tr('（原生币需留出手续费）')}</div>}
+      {bal !== undefined && <div className="hint">{tr('可用：')}<span>{bal} {asset?.symbol}</span> <button className="link-btn" data-testid="send-max" disabled={busy || !asset || (!token && !looksAddr)} onClick={async () => {
+        setBusy(true); setErr(undefined); setSent(false);
+        try {
+          const value = token ? formatUnits(BigInt(asset.balance), asset.decimals) : (await call<{ amount: string }>('maxTransfer', { accountIndex: account, to: to.trim(), networkId: state.settings.networkId })).amount;
+          setAmount(value);
+        } catch (e) { setErr(e); } finally { setBusy(false); }
+      }}>{tr('全部')}</button>{tr('（原生币需留出手续费）')}</div>}
 
       <button className="primary large block" style={{ marginTop: 20 }} disabled={busy || !to || !amount} data-testid="send-submit" onClick={async () => {
         setBusy(true);
         setErr(undefined);
         setSent(false);
         try {
-          await call('proposeTransfer', { accountIndex: account, to: to.trim(), amount: amount.trim(), token: token || undefined });
+          await call('proposeTransfer', { accountIndex: account, to: to.trim(), amount: amount.trim(), token: token || undefined, networkId: state.settings.networkId });
           setSent(true);
         } catch (e) {
           setErr(e);
@@ -216,7 +222,7 @@ const STATUS: Record<string, [string, string]> = {
 export function History({ state, chain }: { state: WalletState; chain: 'evm' | 'btc' }) {
   const all = useAsync<Execution[]>(() => call('history'), []);
   const reload = all.reload;
-  const data = all.data?.filter((e) => (chain === 'btc') === (e.chain === 'btc'));
+  const data = all.data?.filter((e) => chain === 'btc' ? e.chain === 'btc' : e.chain !== 'btc' && e.networkId === state.settings.networkId);
   useLive(reload);
   const [open, setOpen] = useState<string>();
   if (!data) return <SkeletonRows n={4} />;
