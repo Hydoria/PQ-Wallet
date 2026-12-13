@@ -106,3 +106,30 @@
 .rc-steps i { display: block; height: 4px; border-radius: 2px; background: var(--surface-3); } .rc-steps .on { color: var(--text); } .rc-steps .on i { background: var(--ok); }
 .rc-bad .rc-steps .on i { background: var(--danger); } .rc-warn .rc-steps .on i { background: var(--warn); }
 .rc-empty { padding: 6px 0; font-size: 13.5px; } .rc-foot { font-size: 12px; }
+
+/* 弹窗底栏的 AI 页签：380×600 里放下对象条、消息和输入框，输入框贴底 */
+.app.compact .content.ai { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.ai-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.ai-pane-msg { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; }
+.ai-pane-msg p { margin: 0 0 6px; }
+.ai-bar { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--line); background: var(--surface); flex-shrink: 0; }
+.ai-bar-ic { width: 24px; height: 24px; flex-shrink: 0; border-radius: 8px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); }
+.ai-bar .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.ai-bar .t { font-size: 13px; font-weight: 640; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ai-bar .s { font-size: 11px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ai-bar .icon-btn { width: 30px; height: 30px; }
+.ai-pane .msgs { padding: 6px 12px 4px; scrollbar-width: thin; }
+.ai-pane .msg { max-width: 86%; padding: 8px 12px; margin: 8px 0; font-size: 13.5px; line-height: 1.55; border-radius: 14px; }
+.ai-pane .msg.user { border-bottom-right-radius: 5px; }
+.ai-pane .msg.ai { border-bottom-left-radius: 5px; }
+.ai-pane .toolcard, .ai-pane .webcard, .ai-pane .rc { max-width: none; font-size: 13px; }
+.ai-pane .rc-rows dt { flex-basis: 70px; }
+.ai-pane .chat-empty { padding: 26px 8px 8px; gap: 6px; }
+.ai-pane .chat-empty .title { font-size: 15px; }
+.ai-pane .chat-empty p { font-size: 12.5px; }
+.ai-pane .suggestions { gap: 6px; margin-top: 8px; }
+.ai-pane .suggestion { padding: 6px 12px; font-size: 12.5px; }
+.ai-pane .err { margin: 0 12px; }
+.ai-pane .composer { padding: 8px 10px 10px; gap: 6px; max-width: none; border-top: 1px solid var(--line); background: var(--surface); }
+.ai-pane .composer textarea { min-height: 40px; max-height: 110px; padding: 9px 12px; border-radius: 12px; font-size: 13.5px; }
+.ai-pane .composer button.primary { width: 40px; height: 40px; border-radius: 12px; }
