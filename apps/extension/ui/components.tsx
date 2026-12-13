@@ -33,6 +33,7 @@ const ERRORS: Record<string, string> = {
   WRONG_PASSWORD: tr('密码错误'),
   WEB_DENIED: tr('你没有允许这次访问'),
   ADDRESS_DENIED: tr('你没有允许 AI 看完整地址'),
+  ALL_WALLETS_DENIED: tr('你没有允许 AI 查看全部钱包'),
   UNKNOWN_TRANSACTION: tr('没有这笔交易记录'),
   NO_TRANSACTIONS: tr('还没有交易记录'),
   WEB_DISABLED: tr('AI 联网已在设置里关闭'),

@@ -14,6 +14,8 @@ import { VaultCompact, VaultHome, VaultMembers, VaultPending, VaultSend, VaultSe
 import { tr } from '@/lib/i18n';
 import { syncPrefs } from '@/ui/prefs';
 import { PrefToggles } from '@/ui/PrefToggles';
+import type { AiScope } from '@/lib/ai-scope';
+import { PopupChat } from './PopupChat';
 
 export interface WalletState {
   exists: boolean;
@@ -55,6 +57,8 @@ const VAULT_TABS = [
   ['pending', tr('待签提案'), 'clock'],
   ['members', tr('成员与门限'), 'contacts'],
 ] as const satisfies readonly NavItem[];
+// 弹窗底栏最后一个页签：在弹窗里直接和 AI 对话（默认只操作当前选中的账户或保险箱）
+const AI_TAB = ['ai', tr('AI'), 'sparkles'] as const satisfies NavItem;
 // 弹窗（compact）里的页签：只放日常操作，其余在完整页面
 const COMPACT_TABS = {
   evm: [
@@ -62,19 +66,22 @@ const COMPACT_TABS = {
     ['send', tr('发送'), 'send'],
     ['receive', tr('收款'), 'receive'],
     ['history', tr('记录'), 'activity'],
+    AI_TAB,
   ],
   btc: [
     ['assets', tr('资产'), 'home'],
     ['send', tr('发送'), 'send'],
     ['history', tr('记录'), 'activity'],
+    AI_TAB,
   ],
   hydoria: [
     ['hassets', tr('资产'), 'home'],
     ['hsend', tr('转账'), 'swap'],
     ['hhistory', tr('记录'), 'activity'],
+    AI_TAB,
   ],
 } as const satisfies Record<string, readonly NavItem[]>;
-const COMPACT_VAULT_TABS = [['vault', tr('保险箱'), 'vault']] as const satisfies readonly NavItem[];
+const COMPACT_VAULT_TABS = [['vault', tr('保险箱'), 'vault'], AI_TAB] as const satisfies readonly NavItem[];
 /** 从弹窗打开完整页面的某一页，并关闭弹窗。 */
 const openFull = (hash = '') => {
   chrome.tabs.create({ url: chrome.runtime.getURL(`/wallet.html${hash ? `#${hash}` : ''}`) });
@@ -88,7 +95,7 @@ const GLOBAL_TABS = [
   ['settings', tr('设置'), 'settings'],
 ] as const satisfies readonly NavItem[];
 type Chain = keyof typeof CHAIN_TABS;
-type Tab = (typeof CHAIN_TABS)[Chain][number][0] | (typeof GLOBAL_TABS)[number][0] | (typeof VAULT_TABS)[number][0] | (typeof SETUP_TABS)[number][0];
+type Tab = typeof AI_TAB[0] | (typeof CHAIN_TABS)[Chain][number][0] | (typeof GLOBAL_TABS)[number][0] | (typeof VAULT_TABS)[number][0] | (typeof SETUP_TABS)[number][0];
 const VAULT_KEY = 'pqw.vault';
 const CHAIN_KEY = 'pqw.chain';
 
@@ -311,6 +318,11 @@ export function App({ compact = false }: { compact?: boolean } = {}) {
   const title = allTabs.find(([k]) => k === tab)?.[1] ?? '';
   const go = (t: string) => setTab(t as Tab);
   const openChat = () => chrome.tabs.create({ url: chrome.runtime.getURL('/chat.html') });
+  // 弹窗 AI 页签绑定的对象：与界面当前选中的链、网络、账户或保险箱一致
+  const aiScope: AiScope | null = vaultMode === 'vault' && vault ? { chain: 'vault', networkId: st.settings.networkId, vault }
+    : chain === 'btc' ? (btc.data ? { chain: 'btc', network: btc.data.network, accountIndex: account } : null)
+    : chain === 'hydoria' ? (hydNet ? { chain: 'hydoria', networkId: hydNet.id, accountIndex: account } : null)
+    : { chain: 'evm', networkId: st.settings.networkId, accountIndex: account };
 
   const acctMenu = (
         <Popover align="left" open={acctOpen} setOpen={setAcctOpen} trigger={
@@ -414,16 +426,22 @@ export function App({ compact = false }: { compact?: boolean } = {}) {
           <Popover open={moreOpen} setOpen={setMoreOpen} trigger={
             <button className="icon-btn" onClick={() => setMoreOpen(!moreOpen)} data-testid="popup-more" aria-haspopup="menu" aria-expanded={moreOpen} title={tr('更多')} aria-label={tr('更多')}><Icon name="more" size={18} /></button>
           }>
-            <button className="menu-item" data-testid="popup-expand" onClick={() => openFull(tab)}><Icon name="external" size={16} />{tr('在完整页面打开')}</button>
+            <button className="menu-item" data-testid="popup-expand" onClick={() => (tab === 'ai' ? (openChat(), window.close()) : openFull(tab))}><Icon name="external" size={16} />{tr('在完整页面打开')}</button>
             <button className="menu-item" onClick={() => openFull('settings')}><Icon name="settings" size={16} />{tr('设置')}</button>
             <button className="menu-item" onClick={() => { openChat(); window.close(); }}><Icon name="sparkles" size={16} />{tr('AI 助手')}</button>
             <div className="menu-sep" />
             <button className="menu-item" data-testid="lock" onClick={async () => { setMoreOpen(false); await call('lock'); reload(); }}><Icon name="lock" size={16} />{tr('锁定钱包')}</button>
           </Popover>
         </header>
-        <div className="content" key={`${chain}:${tab}`}>
-          {body}
-        </div>
+        {tab === 'ai' ? (
+          <div className="content ai" key={`${chain}:${tab}`}>
+            <PopupChat scope={aiScope} onSettings={() => openFull('settings')} />
+          </div>
+        ) : (
+          <div className="content" key={`${chain}:${tab}`}>
+            {body}
+          </div>
+        )}
         {tabs.length > 1 && (
           <nav className="c-tabs">
             {tabs.map(([k, label, ic]) => (

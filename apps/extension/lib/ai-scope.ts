@@ -52,12 +52,12 @@ export function parseScope(v: unknown): AiScope | null {
   return null;
 }
 
-/** 每种范围开放给模型的工具。管理级操作永不开放。 */
+/** 每种范围开放给模型的工具。管理级操作永不开放。listAllWallets 是全部钱包的只读概况，每个对话要用户点过允许才给。 */
 export const SCOPE_TOOLS: Record<AiScope['chain'], readonly string[]> = {
-  evm: ['getBalances', 'getHistory', 'getTransaction', 'listApprovals', 'getTokenInfo', 'listRecipients', 'checkAddress', 'simulateTransfer', 'getFullAddresses', 'createTransferIntent', 'createRevokeApprovalIntent', 'draftPage'],
-  vault: ['getVaultStatus', 'listRecipients', 'createVaultPaymentProposal'],
-  btc: ['getBtcBalance', 'getHistory', 'getTransaction', 'createBtcTransferIntent'],
-  hydoria: ['getHydoriaBalances', 'listRecipients', 'createHydoriaIntent'],
+  evm: ['getBalances', 'getHistory', 'getTransaction', 'listApprovals', 'getTokenInfo', 'listRecipients', 'checkAddress', 'simulateTransfer', 'getFullAddresses', 'createTransferIntent', 'createRevokeApprovalIntent', 'draftPage', 'listAllWallets'],
+  vault: ['getVaultStatus', 'listRecipients', 'createVaultPaymentProposal', 'listAllWallets'],
+  btc: ['getBtcBalance', 'getHistory', 'getTransaction', 'createBtcTransferIntent', 'listAllWallets'],
+  hydoria: ['getHydoriaBalances', 'listRecipients', 'createHydoriaIntent', 'listAllWallets'],
 };
 
 /** 能力标签（对话页顶部展示）。这里是原文，显示前用 tr 取词。 */
