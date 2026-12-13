@@ -304,7 +304,8 @@ test('ADR-010 全部抗量子签名算法：目录 17 个签名套件可选；SL
     await wallet.waitForSelector(tid('pq-suite-note'));
     await wallet.click(tid('pq-self-test'));
     await wallet.waitForSelector('.toast:has-text("自检通过"), [role=alert]');
-    assert.equal(await wallet.$('[role=alert]'), null, await wallet.textContent('[role=alert]').catch(() => ''));
+    const alert = await wallet.$('[role=alert]');
+    assert.equal(alert, null, alert ? await alert.textContent() : '');
     const n = (await wallet.$$(tid('pq-row'))).length;
     await wallet.click(tid('pq-create'));
     await wallet.waitForFunction((k) => document.querySelectorAll('[data-testid="pq-row"]').length > k, n);
@@ -536,7 +537,7 @@ test('AI 按网络与账户分对话：跟随钱包切换、各自保留历史�
     r = await ask('我的比特币余额');
     assert.match(r.sys, /比特币，比特币 Regtest/);
     const btcNames = r.tools.map((t) => t.name).sort();
-    assert.deepEqual(btcNames, ['createBtcTransferIntent', 'fetchUrl', 'getBtcBalance', 'getHistory', 'getTransaction'], '只有本链的工具，加上联网（默认开启）');
+    assert.deepEqual(btcNames, ['createBtcTransferIntent', 'fetchUrl', 'getBtcBalance', 'getHistory', 'getTransaction', 'listAllWallets'], '只有本链的工具，加上联网（默认开启）和全部钱包只读概况（要用户点允许）');
     // 模型越权调用 EVM 工具会被拒绝（模拟服务遇到“余额”就调 getBalances）
     await chat.waitForSelector(`${tid('tool-getBalances')} ${tid('tool-error')}`);
 

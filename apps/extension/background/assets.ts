@@ -4,11 +4,11 @@ import { isEvmAddress, sameAddress } from '../lib/address-safety';
 import { loadCore } from '../lib/core';
 import { KV, STORES, audit, del, getAll, kvGet, kvSet, put } from '../lib/db';
 import type { Hex } from '../lib/hex';
-import { rpcUrlAllowed } from '../lib/networks';
+import { BUILTIN_NETWORKS, rpcUrlAllowed } from '../lib/networks';
 import * as rpc from '../lib/rpc';
 import { sanitizeText, symbolSuspicious } from '../lib/text-safety';
 import type { Network, Recipient, RequestSource, Token } from '../lib/types';
-import { parseUnits } from '../lib/units';
+import { formatUnits, parseUnits } from '../lib/units';
 import { proposeTx } from './plans';
 import { accounts, allNetworks, currentNetwork, customNetworks, getNetwork, tokens } from './settings';
 
@@ -81,7 +81,8 @@ export async function addNetwork(n: unknown): Promise<Network> {
     rpcUrls.push(rpcUrl2);
   }
   const id = `eip155:${chainId}`;
-  const net: Network = { id, chainId, name, rpcUrls, nativeSymbol: symbol, testnet: !!o.testnet, custom: true };
+  const builtin = BUILTIN_NETWORKS.find((n) => n.id === id);
+  const net: Network = { ...builtin, id, chainId, name, rpcUrls, nativeSymbol: o.nativeSymbol ? symbol : builtin?.nativeSymbol ?? symbol, testnet: builtin?.testnet ?? !!o.testnet, custom: true };
   const custom = (await customNetworks()).filter((x) => x.id !== id);
   await kvSet(KV.networks, [...custom, net]);
   await audit('wallet-ui', 'addNetwork', `${id} ${rpcUrls.join(' ')}`);
@@ -130,6 +131,20 @@ export async function proposeTransfer(m: { accountIndex: unknown; to: unknown; a
   const v = parseUnits(m.amount, 18);
   if (v <= 0n) throw new Error('AMOUNT_ZERO');
   return proposeTx({ networkId: net.id, accountIndex: idx, to: m.to, value: v, data: '0x', source, note: typeof m.note === 'string' ? m.note : undefined });
+}
+
+/** Maximum is a quote; the confirmation window recalculates fees before signing. */
+export async function maxTransfer(accountIndex: number, to: unknown, networkId: string) {
+  if (!isEvmAddress(to)) throw new Error('BAD_ADDRESS');
+  const net = await networkById(networkId);
+  const acc = (await accounts()).find((a) => a.index === accountIndex);
+  if (!acc) throw new Error('UNKNOWN_ACCOUNT');
+  const [balance, fees] = await Promise.all([rpc.getBalance(net, acc.address), rpc.suggestFees(net)]);
+  const estimate = await rpc.estimateGas(net, { from: acc.address, to, value: 1n, data: '0x' });
+  if (estimate < 21000n || estimate > 125_000_000n) throw new Error('RPC_MALFORMED');
+  const gas = estimate === 21000n ? estimate : (estimate * 12n) / 10n;
+  const value = balance.value - gas * fees.maxFeePerGas;
+  return { amount: formatUnits(value > 0n ? value : 0n, 18) };
 }
 
 export { getNetwork };

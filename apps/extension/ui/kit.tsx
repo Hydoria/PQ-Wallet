@@ -33,6 +33,7 @@ export function Avatar({ seed, size = 36, label }: { seed: string; size?: number
 }
 
 const KNOWN: Record<string, string> = {
+  BNB: 'linear-gradient(135deg,#f0b90b,#d89e00)',
   ETH: 'linear-gradient(135deg,#8c8cf7,#4f5bd5)', BTC: 'linear-gradient(135deg,#f7b733,#f7931a)', HYDO: 'linear-gradient(135deg,#4338ca,#06b6d4)',
   USDC: 'linear-gradient(135deg,#4f8ff7,#2775ca)', USDT: 'linear-gradient(135deg,#3fd6a5,#26a17b)',
 };
@@ -46,7 +47,7 @@ export function TokenIcon({ symbol, seed, size = 38 }: { symbol: string; seed?: 
 }
 
 export function NetDot({ name, seed, testnet }: { name: string; seed: string; testnet?: boolean }) {
-  const bg = /bitcoin|比特币/i.test(name) ? KNOWN.BTC : /hydoria/i.test(name) ? KNOWN.HYDO : /ethereum|sepolia/i.test(name) ? KNOWN.ETH : gradientOf(seed);
+  const bg = /bitcoin|比特币/i.test(name) ? KNOWN.BTC : /bnb|bsc/i.test(name) ? KNOWN.BNB : /hydoria/i.test(name) ? KNOWN.HYDO : /ethereum|sepolia/i.test(name) ? KNOWN.ETH : gradientOf(seed);
   const ch = /bitcoin|比特币/i.test(name) ? '₿' : name.replace(/^Hydoria\s*/, '').slice(0, 1).toUpperCase();
   return <span className="net-dot" style={{ background: bg, filter: testnet ? 'saturate(.55)' : undefined }}>{ch}</span>;
 }

@@ -50,7 +50,7 @@ PQ Wallet 是一个自己保管钥匙的浏览器钱包插件（Chrome，Manifes
 - 可开启系统验证（Touch ID、Windows Hello 等），每次确认都要本人验证。
 
 **支持的网络**
-- 以太坊、Base、Optimism、Arbitrum 及其测试网，可自行添加其他 EVM 兼容网络。
+- 以太坊、BNB Smart Chain（BNB）、Base、Optimism、Arbitrum 及其测试网，可自行添加其他 EVM 兼容网络。
 - 比特币（含测试网），支持 PSBT 导入导出。
 - Hydoria 网络（原生账本与 EVM 域），开发者说明见 [docs/hydoria/接入指南.md](docs/hydoria/接入指南.md)。
 - 多账户、收款人名单、交易记录、代币管理。

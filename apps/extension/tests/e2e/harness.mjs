@@ -19,9 +19,9 @@ export const ACC0 = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
 export const ACC1 = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 export const PASSWORD = 'e2e-password-123';
 
-export async function startAnvil() {
+export async function startAnvil(extraArgs = []) {
   const port = 18545 + Math.floor(Math.random() * 1000);
-  const p = spawn(ANVIL, ['--port', String(port), '--block-time', '1', '--silent'], { stdio: 'ignore' });
+  const p = spawn(ANVIL, ['--port', String(port), '--block-time', '1', '--silent', ...extraArgs], { stdio: 'ignore' });
   const url = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 100; i++) {
     try {
@@ -91,6 +91,7 @@ export function mockAiHandler(log, state = { narrative: 'good' }) {
     if (t.includes('模拟')) return call('simulateTransfer', { to: 'recipient:小王', amount: t.includes('太多') ? '99999999' : '0.01', asset: 'native' });
     if (t.includes('上链了吗')) return call('getTransaction', {});
     if (t.includes('完整地址')) return call('getFullAddresses', {});
+    if (t.includes('所有钱包')) return call('listAllWallets', {});
     if (t.includes('核对地址')) return call('checkAddress', { address: /0x[0-9a-fA-F]{40}/.exec(t)?.[0] ?? ACC1 });
     if (t.includes('余额')) return call('getBalances', { accountIndex: 0 });
     if (t.includes('撤销')) return call('createRevokeApprovalIntent', { accountIndex: 0, token: '0x5FbDB2315678afecb367f032d93F642f64180aa3', spender: ACC1 });

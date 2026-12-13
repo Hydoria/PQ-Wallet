@@ -17,8 +17,33 @@ import { proposeTx } from './plans';
 import { proposePayment, safeList, vaultStatus } from './safe';
 import { accounts, currentNetwork, tokens } from './settings';
 import { tr } from '@/lib/i18n';
+import { sanitizeText } from '../lib/text-safety';
 
 export class ToolError extends Error {}
+
+/**
+ * 全部账户与保险箱的只读概况：用户在对话里点了“允许”之后才给模型。
+ * 余额取对话所在的 EVM 网络（比特币、Hydoria 对话取钱包当前 EVM 网络）；地址只给短标签。
+ */
+export async function allWallets(scope: AiScope) {
+  const net = scope.chain === 'evm' || scope.chain === 'vault' ? await networkById(scope.networkId) : await currentNetwork();
+  const accs = (await accounts()).slice(0, 20);
+  const list = await Promise.all(accs.map(async (x) => {
+    const base = { accountIndex: x.index, label: sanitizeText(x.label, 40), address: short(x.address), current: scope.chain !== 'vault' && scope.accountIndex === x.index };
+    try {
+      const b = await balances(x.index, net.id);
+      const toks = b.tokens.filter((t: any) => t.balance !== null && BigInt(t.balance) > 0n).slice(0, 5).map((t: any) => ({ symbol: t.symbol, amount: formatUnits(BigInt(t.balance), t.decimals) }));
+      return { ...base, native: { symbol: b.native.symbol, amount: formatUnits(BigInt(b.native.balance), 18) }, tokens: toks };
+    } catch {
+      return { ...base, native: null, tokens: [] };
+    }
+  }));
+  const vaults = (await safeList()).vaults.slice(0, 10).map((v) => ({
+    label: sanitizeText(v.label, 40), address: short(v.address), networkId: v.networkId, threshold: `${v.threshold}/${v.members.length}`,
+    current: scope.chain === 'vault' && sameAddress(scope.vault, v.address),
+  }));
+  return { network: net.name, accounts: list, vaults, note: tr('余额是 {network} 上的；只能查看，转账等操作只针对本对话绑定的对象', { network: net.name }) };
+}
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 

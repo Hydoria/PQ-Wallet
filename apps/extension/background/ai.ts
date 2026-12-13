@@ -133,7 +133,7 @@ async function scopePrompt(scope: AiScope): Promise<string> {
     lines.push(`- 账户：${info.subject}（${info.address}，Native/Spot/Perp/EVM 四个资金域共用这个地址）`);
   }
   if (info.unavailable) lines.push(`- 注意：${info.unavailable}，相关操作会失败，请让用户新建对话`);
-  return `本对话固定绑定下面这一个对象。你的工具只作用于它，账户与网络由钱包自动填入，你无法也不需要指定；用户要操作别的网络或账户时，请让用户在对话列表里切换或新建对应的对话：
+  return `本对话固定绑定下面这一个对象。你的工具只作用于它，账户与网络由钱包自动填入，你无法也不需要指定；用户要操作别的网络或账户时，请让用户在对话列表里切换或新建对应的对话。默认只看这一个对象；只有用户明确要求查看所有钱包（全部账户、每个账户、所有保险箱）时，才调用 listAllWallets 取全部钱包的只读概况（钱包会先请用户点允许），转账等操作仍只针对本对象：
 ${lines.join('\n')}
 可做的事：${info.abilities.join('、')}。`;
 }
@@ -148,7 +148,7 @@ async function assertScope(scope: AiScope) {
   const info = await describeScope(scope);
   if (info.unavailable) throw new Error(`SCOPE_UNAVAILABLE: ${info.unavailable}`);
 }
-import { runTool, ToolError } from './tools';
+import { allWallets, runTool, ToolError } from './tools';
 import { fullAddresses } from './ai-read';
 import { toolByName } from '../lib/ai-tools';
 import { validate } from '../lib/validate';
@@ -223,9 +223,9 @@ export type ChatMsg =
   | { role: 'assistant'; text: string; toolCalls?: { id: string; name: string; args: unknown }[] }
   | { role: 'tool'; toolCallId: string; name: string; result: unknown; planId?: string; page?: unknown; error?: string; web?: WebCard; consent?: ConsentCard };
 
-/** AI 想看完整地址：等用户在对话里点允许。允许后本对话内一直有效。 */
+/** AI 想看完整地址（full-address）或全部钱包概况（all-wallets）：等用户在对话里点允许。允许后本对话内一直有效。 */
 export interface ConsentCard {
-  kind: 'full-address';
+  kind: 'full-address' | 'all-wallets';
   status: 'pending' | 'granted' | 'denied';
   at: number;
   /** 提出请求时本对话已经读过的网站：请求可能是网页内容引出来的 */
@@ -252,6 +252,8 @@ interface Conversation {
   webHosts?: string[];
   /** 用户在本对话里允许过 AI 看完整地址 */
   fullAddr?: boolean;
+  /** 用户在本对话里允许过 AI 查看全部钱包的概况（只读） */
+  allWallets?: boolean;
 }
 
 async function seal(o: unknown): Promise<string> {
@@ -381,8 +383,8 @@ function toolSpecs(provider: AiConfig['provider'], names: ReadonlySet<string>) {
 /** 工具结果一律包在不可信数据区；网页内容允许更长，来源标成网站。 */
 function toolBlock(m: Extract<ChatMsg, { role: 'tool' }>): string {
   if (m.name === 'fetchUrl' && m.web) return untrustedBlock(`web:${m.web.req.host}`, m.result, MAX_TEXT + 1000, MAX_TEXT);
-  // 授权一览一条就有两个完整合约地址，默认长度会从中间截断
-  if (m.name === 'listApprovals' || m.name === 'getFullAddresses') return untrustedBlock(`tool:${m.name}`, m.result, 7000);
+  // 授权一览一条就有两个完整合约地址、全部钱包概况账户多时，默认长度会从中间截断
+  if (m.name === 'listApprovals' || m.name === 'getFullAddresses' || m.name === 'listAllWallets') return untrustedBlock(`tool:${m.name}`, m.result, 7000);
   return untrustedBlock(`tool:${m.name}`, m.result);
 }
 
@@ -564,6 +566,12 @@ async function runRounds(conv: Conversation, cfg: AiConfig, scope: AiScope) {
         else conv.messages.push({ role: 'tool', toolCallId: tc.id, name: tc.name, result: null, consent: { kind: 'full-address', status: 'pending', at: Date.now(), webHosts: conv.webHosts?.length ? conv.webHosts : undefined } });
         continue;
       }
+      // 全部钱包概况：默认只看本对象；用户在本对话里点过允许才给，没点过就停下来等
+      if (tc.name === 'listAllWallets' && allowed.has(tc.name)) {
+        if (conv.allWallets) conv.messages.push({ role: 'tool', toolCallId: tc.id, name: tc.name, result: await allWallets(scope).catch(() => null), consent: { kind: 'all-wallets', status: 'granted', at: Date.now() } });
+        else conv.messages.push({ role: 'tool', toolCallId: tc.id, name: tc.name, result: null, consent: { kind: 'all-wallets', status: 'pending', at: Date.now(), webHosts: conv.webHosts?.length ? conv.webHosts : undefined } });
+        continue;
+      }
       // 功能页面会保存下来反复使用；读过网页后生成的页面可能带着网页里的地址，之后再用就看不出来源了
       if (tc.name === 'draftPage' && conv.webHosts?.length) {
         conv.messages.push({ role: 'tool', toolCallId: tc.id, name: tc.name, result: null, error: 'WEB_NO_PAGE' });
@@ -611,8 +619,8 @@ export async function chatSend(conversationId: unknown, text: unknown, scopeIn?:
       m.error = 'WEB_DENIED';
     }
     if (m.role === 'tool' && consentPending(m)) {
+      m.error = m.consent!.kind === 'all-wallets' ? 'ALL_WALLETS_DENIED' : 'ADDRESS_DENIED';
       m.consent!.status = 'denied';
-      m.error = 'ADDRESS_DENIED';
     }
   }
   const start = conv.messages.length;
@@ -699,7 +707,7 @@ async function resume(conv: Conversation) {
 }
 
 /**
- * 用户在对话里决定是否让 AI 看到完整地址。允许后本对话内有效，别的对话要重新问。
+ * 用户在对话里决定是否让 AI 看到完整地址或全部钱包概况。允许后本对话内有效，别的对话要重新问。
  * 决定只来自对话页面里用户的点击；模型无法调用这里。
  */
 export async function chatConsentDecision(conversationId: unknown, toolCallId: unknown, decision: unknown): Promise<{ conversationId: string; messages: ChatMsg[] }> {
@@ -713,14 +721,20 @@ export async function chatConsentDecision(conversationId: unknown, toolCallId: u
     if (!conv?.scope) throw new Error('UNKNOWN_CONVERSATION');
     const m = conv.messages.find((x) => x.role === 'tool' && x.toolCallId === toolCallId && consentPending(x)) as Extract<ChatMsg, { role: 'tool' }> | undefined;
     if (!m?.consent) throw new Error('CONSENT_NO_PENDING');
-    if (decision === 'allow' && conv.scope.chain === 'evm' && Date.now() - m.consent.at <= WEB_DECISION_TTL_MS) {
+    const fresh = Date.now() - m.consent.at <= WEB_DECISION_TTL_MS;
+    if (decision === 'allow' && fresh && m.consent.kind === 'all-wallets') {
+      m.result = await allWallets(conv.scope);
+      m.consent.status = 'granted';
+      conv.allWallets = true;
+      await audit('chat', 'allWalletsAllow', conv.id.slice(0, 8));
+    } else if (decision === 'allow' && fresh && m.consent.kind === 'full-address' && conv.scope.chain === 'evm') {
       m.result = await fullAddresses(conv.scope.accountIndex);
       m.consent.status = 'granted';
       conv.fullAddr = true;
       await audit('chat', 'fullAddressAllow', conv.id.slice(0, 8));
     } else {
       m.consent.status = 'denied';
-      m.error = 'ADDRESS_DENIED';
+      m.error = m.consent.kind === 'all-wallets' ? 'ALL_WALLETS_DENIED' : 'ADDRESS_DENIED';
     }
     conv.updatedAt = Date.now();
     await saveConv(conv);
