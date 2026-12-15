@@ -17,11 +17,15 @@ export type NativeSignedSubmissionV2 = Readonly<{ canonicalFrame: string; reques
 export type KeyProofV1 = Readonly<{ kind: 'wallet' | 'ed25519'; publicKey: string; signature: string }>;
 export type NativeProofV1 = Readonly<{ kind: 'key'; proof: KeyProofV1 } | { kind: 'multisig'; proofs: readonly KeyProofV1[] }>;
 
+export const NATIVE_GAS_POLICY_KEY_V1: Uint8Array;
+export function decodeNativeGasPolicyV1(value: Uint8Array): { revision: bigint; effectiveHeight: bigint; pricePerUnit: bigint };
+type GasBudget = { policyRevision: bigint; maximumUnits: bigint };
 export type NativeLedgerRequestV3 = Readonly<{
   domain: SigningDomainV1;
   account: Address;
   signer?: Address;
   nonce: bigint;
+  preconditions?: { gas: GasBudget };
   ledgerRevision: bigint;
   fundsDomain: 'native';
   nativeAsset?: string;
@@ -55,6 +59,7 @@ export type InspectedNativeIntentV2 = Readonly<{
   nonce: bigint;
   module: number;
   action: number;
+  gas?: GasBudget;
   body:
     | Readonly<{ kind: 'module'; moduleId: number; legCount: number }>
     | Readonly<{ kind: 'kernel-control'; ownerDomain: number; controlKind: number; controlVersion: number; expectedRevision?: bigint; payload: string }>;
@@ -64,6 +69,8 @@ export function inspectSignedNativeIntentV2(canonicalFrame: string, maximumFrame
 
 export function nativeLedgerRevisionKeyV1(account: Address, domain?: 'native' | 'spot' | 'perp'): Uint8Array;
 export function decodeNativeLedgerRevisionV1(bytes: Uint8Array): bigint;
+export function nativeAccountModeKeyV1(account: Address): Uint8Array;
+export function decodeNativeAccountModeV1(value: Uint8Array | null): { frozen: boolean; multisig: boolean; master: string | null };
 export function nativeSignerNoncesKeyV1(signer: Address): Uint8Array;
 export function decodeNativeSignerNoncesV1(bytes: Uint8Array): readonly bigint[];
 
@@ -87,3 +94,13 @@ export class LaneGatewayClientV3 {
   balance(domain: LaneDomainV3, account: Address, asset: string, signal?: AbortSignal): Promise<{ height: number; amount: bigint }>;
   read(domain: LaneDomainV3, key: Uint8Array, signal?: AbortSignal): Promise<{ height: number; value: Uint8Array | null }>;
 }
+
+type ReturnTransfer = { to: 'native'; asset: string; amount: bigint };
+type OwnerFrame = PreparedNativeIntentV2 & { laneHeader: string };
+export const PROTOCOL_ADDRESSES: { readonly hydoCoreTransfer: string };
+export function isProtocolAddress(address: string): boolean;
+export const PERP_POLICY_AGENT: number;
+export function prepareSpotOwnerFrameV1(input: { domain: SigningDomainV1; account: Address; nonce: bigint; ops: [{kind: 'transfer'} & ReturnTransfer] }): OwnerFrame;
+export function preparePerpLanePolicyV2(input: { domain: SigningDomainV1; action: ReturnTransfer & { account: Address; nonce: bigint; agent: number } }): OwnerFrame;
+export function assembleSpotOwnerFrameV1(input: OwnerFrame, proof: NativeProofV1): { canonicalTransaction: string; requestId: string };
+export function assemblePerpLanePolicyV2(input: OwnerFrame, proof: NativeProofV1): { canonicalTransaction: string; requestId: string };

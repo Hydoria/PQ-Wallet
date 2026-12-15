@@ -86,7 +86,8 @@ export function CopyButton({ text, label, className = 'icon-btn', testid }: { te
   return (
     <button type="button" className={className} title={tr('复制')} data-testid={testid} onClick={async (e) => {
       e.stopPropagation();
-      await navigator.clipboard.writeText(text).catch(() => undefined);
+      try { await navigator.clipboard.writeText(text); }
+      catch { setDone(false); toast(tr('复制失败，请手动复制')); return; }
       setDone(true);
       toast(tr('已复制'));
       setTimeout(() => setDone(false), 1200);

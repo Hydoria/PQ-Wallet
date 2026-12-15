@@ -636,3 +636,7 @@ ol.id-chain .id-arrow { margin: 6px 0 4px; }
 .pref-toggles button.lang { font-size: 12px; font-weight: 700; letter-spacing: .02em; }
 .pref-toggles .pref-err { font-size: 12px; color: var(--danger, #dc2626); margin-right: 6px; }
 .pref-toggles.corner { position: fixed; top: 14px; right: 16px; z-index: 30; }
+
+.app.compact [data-testid="hydoria-history"] tr { display: grid; gap: 4px; padding: 10px 0; }
+.app.compact [data-testid="hydoria-history"] td { padding: 0; border: 0; overflow-wrap: anywhere; min-width: 0; }
+.app.compact [data-testid="hydoria-history"] { table-layout: fixed; width: 100%; }

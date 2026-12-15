@@ -219,10 +219,10 @@ const STATUS: Record<string, [string, string]> = {
   signed: [tr('已签名'), 'pending'], submitted: [tr('已提交'), 'pending'], unknown: [tr('核对中'), 'pending warn'], included: [tr('已上链'), 'ok'], finalized: [tr('已确认'), 'ok'], failed: [tr('失败'), 'bad'], dropped: [tr('已作废'), 'bad'],
 };
 
-export function History({ state, chain }: { state: WalletState; chain: 'evm' | 'btc' }) {
+export function History({ state, chain, networkId, address }: { state: WalletState; chain: 'evm' | 'btc'; networkId?: string; address?: string }) {
   const all = useAsync<Execution[]>(() => call('history'), []);
   const reload = all.reload;
-  const data = all.data?.filter((e) => chain === 'btc' ? e.chain === 'btc' : e.chain !== 'btc' && e.networkId === state.settings.networkId);
+  const data = all.data?.filter((e) => chain === 'btc' ? e.chain === 'btc' : e.chain !== 'btc' && e.networkId === (networkId ?? state.settings.networkId) && (!address || e.from.toLowerCase() === address.toLowerCase()));
   useLive(reload);
   const [open, setOpen] = useState<string>();
   if (!data) return <SkeletonRows n={4} />;

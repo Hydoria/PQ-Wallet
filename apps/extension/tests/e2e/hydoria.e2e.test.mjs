@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ACC0, ACC1, MNEMONIC, PASSWORD, launch, networkOptions, nextConfirm, pickNetwork } from './harness.mjs';
+import { ACC0, ACC1, MNEMONIC, PASSWORD, launch, networkOptions, nextConfirm, pickAccount, pickNetwork } from './harness.mjs';
 import { hydoriaPins, startHydoriaMock } from './hydoria-mock.mjs';
 import * as sdk from '../../vendor/hydoria-sdk/index.js';
 
@@ -102,13 +102,16 @@ test('H3 “从网关读取”只填写网关报告的值，nativeAsset 仍需�
 });
 
 test('H4 添加网络：核对通过，显示四个资金域余额，EVM 域自动加为 EVM 网络', async () => {
-  await wallet.fill(tid('hydoria-config'), JSON.stringify(gw.config()));
+  await wallet.fill(tid('hydoria-config'), JSON.stringify(gw.config({ name: 'Test Hydoria' })));
   await wallet.click(tid('hydoria-save'));
   await wallet.waitForSelector(tid('hydoria-balances'), { timeout: 15_000 });
   assert.match(await wallet.textContent(tid('hydoria-bal-native')), /^100 HYDO/);
   assert.match(await wallet.textContent(tid('hydoria-bal-spot')), /^0 HYDO/);
   assert.match(await wallet.textContent(tid('hydoria-bal-evm')), /^0 HYDO/);
   assert.match((await wallet.textContent(tid('hydoria-address'))).toLowerCase(), new RegExp(a0.slice(2)));
+  assert.match(await wallet.textContent(tid('hydoria-mode')), /无需注册/);
+  await wallet.click(tid('hydoria-receive'));
+  assert.equal((await wallet.textContent(tid('hydoria-receive-address'))).toLowerCase(), a0);
   const opts = await networkOptions(wallet);
   assert.ok(opts.some(([v, t]) => v === `eip155:${gw.pins.evmChainId}` && /EVM/.test(t)), JSON.stringify(opts));
   assert.equal(await wallet.getAttribute(tid('network'), 'data-value'), `hyd:hydoria:${gw.pins.evmChainId}`);
@@ -122,7 +125,7 @@ test('H5 Native 转账：确认窗口独立解码并显示金额、收款人、�
   });
   await page.waitForSelector(tid('action'));
   assert.match(await page.textContent(tid('action')), /Native 账本转账\s*1\.5 HYDO/);
-  assert.match(await page.textContent(tid('network')), /Hydoria · 模拟 Hydoria/);
+  assert.match(await page.textContent(tid('network')), /Hydoria · Test Hydoria/);
   const reqId = (await page.textContent(tid('hydoria-request'))).trim();
   assert.match(reqId, /^[0-9a-f]{64}$/);
   const codes = await page.$$eval('[data-code]', (xs) => xs.map((x) => x.getAttribute('data-code')));
@@ -130,8 +133,9 @@ test('H5 Native 转账：确认窗口独立解码并显示金额、收款人、�
   const r = await approveWithPassword(page, { tail: ACC1.slice(-4) });
   assert.match(r, /Hydoria 网关/);
   await waitFor(() => gw.balance('native', a1) === 15n * E18 / 10n);
-  assert.equal(gw.balance('native', a0), 100n * E18 - 15n * E18 / 10n);
+  assert.equal(gw.balance('native', a0), 100n * E18 - 15n * E18 / 10n - 1000n);
   const s = gw.state.submissions.at(-1);
+  assert.deepEqual(s.inspected.gas, { policyRevision: 4n, maximumUnits: 200000n });
   assert.equal(s.inspected.requestId, reqId);
   assert.equal(s.inspected.signer, a0);
   await tab('hhistory');
@@ -165,7 +169,8 @@ test('H6 移到 Spot、移到自己的 EVM 地址（账本版本递增，nonce �
   await tab('hassets');
   await waitFor(async () => /^1 HYDO/.test(await wallet.textContent(tid('hydoria-bal-evm'))));
   assert.match(await wallet.textContent(tid('hydoria-bal-spot')), /^2 HYDO/);
-  assert.match(await wallet.textContent(tid('hydoria-bal-native')), /^95\.5 HYDO/);
+  assert.equal(gw.balance('native', a0), 955n * E18 / 10n - 3000n);
+  assert.match(await wallet.textContent(tid('hydoria-bal-native')), /^95\.499999 HYDO/);
 });
 
 test('H7 网关拒绝时记录显示中文原因，资产不变', async () => {
@@ -191,9 +196,11 @@ test('H8 网关改报另一条链的身份时，钱包拒绝读写', async () =>
   await wallet.click(tid('hydoria-op-transfer'));
   await wallet.fill(tid('hydoria-to'), ACC1);
   await wallet.fill(tid('hydoria-amount'), '1');
-  await wallet.click(tid('hydoria-submit'));
   await wallet.waitForSelector('[role="alert"]');
   assert.match(await wallet.textContent('[role="alert"]'), /链身份/);
+  assert.equal(await wallet.isDisabled(tid('hydoria-submit')), true);
+  const result = await wallet.evaluate(to => chrome.runtime.sendMessage({ type: 'hydoriaPropose', accountIndex: 0, op: 'transfer', to, amount: '1' }), ACC1);
+  assert.match(JSON.stringify(result), /HYDORIA_PIN_MISMATCH/);
   gw.state.report.chainDomain = gw.pins.chainDomain;
 });
 
@@ -224,7 +231,7 @@ test('H10 DApp：hydoria_signNativeIntent 解码显示后签名，已签帧通�
   const domain = { evmChainId: BigInt(info.evmChainId), chainDomain: info.chainDomain };
   const intent = (control) => {
     const used = gw.state.nonces.get(a0) ?? [];
-    return sdk.prepareNativeLedgerRequestV3({ domain, account: a0, nonce: sdk.nextNativeNonceV1(used.reduce((m, x) => (x > m ? x : m), 0n)), ledgerRevision: gw.state.revisions.get(a0) ?? 0n, fundsDomain: 'native', nativeAsset: info.nativeAsset, control });
+    return sdk.prepareNativeLedgerRequestV3({ domain, account: a0, nonce: sdk.nextNativeNonceV1(used.reduce((m, x) => (x > m ? x : m), 0n)), ledgerRevision: gw.state.revisions.get(a0) ?? 0n, fundsDomain: 'native', preconditions: {gas: {policyRevision: 4n, maximumUnits: 200000n}}, nativeAsset: info.nativeAsset, control });
   };
 
   // 只签名：网站拿回已签帧，自己提交
@@ -269,4 +276,135 @@ test('H10 DApp：hydoria_signNativeIntent 解码显示后签名，已签帧通�
   assert.equal(await c.textContent(tid('risk-level')), '高危');
   await c.click(tid('reject'));
   assert.equal((await blind).code, 4001);
+});
+
+test('H11 冻结、多签、子账户及损坏的账户状态不得使用单钥发送', async () => {
+  await pickNetwork(wallet, 'hyd:hydoria:' + gw.pins.evmChainId);
+  try {
+    for (const [body, label] of [
+      ['01' + '00'.repeat(29), '已冻结'],
+      ['00'.repeat(8) + '01' + '00'.repeat(21), '多签账户'],
+      ['00'.repeat(9) + '01' + a1.slice(2), '子账户'],
+      ['ff', '无法核实'],
+    ]) {
+      gw.state.mode = '41435131' + body;
+      await tab('hsend');
+      await tab('hassets');
+      await wallet.waitForFunction(label => document.querySelector('[data-testid="hydoria-mode"]')?.textContent.includes(label), label, {timeout: 5000});
+      assert.equal(await wallet.locator(tid('hydoria-go-transfer')).count(), 0);
+      await tab('hsend');
+      await wallet.fill(tid('hydoria-to'), ACC1);
+      await wallet.fill(tid('hydoria-amount'), '1');
+      await wallet.waitForSelector('[role="alert"]');
+      assert.equal(await wallet.isDisabled(tid('hydoria-submit')), true);
+    }
+  } finally {
+    delete gw.state.mode;
+  }
+});
+
+test('H12 Spot、Perp 各划回 0.5 HYDO，确认来源、验签并核对两端余额', async () => {
+  for (const lane of ['spot', 'perp']) {
+    await tab('hassets');
+    const before = gw.balance(lane, a0);
+    const native = gw.balance('native', a0);
+    const page = await propose(async () => {
+      await wallet.click(tid('hydoria-op-move'));
+      await wallet.selectOption(tid('hydoria-from'), lane);
+      await wallet.fill(tid('hydoria-amount'), '0.5');
+    });
+    assert.match(await page.textContent(tid('action')), new RegExp('0[.]5 HYDO.*' + lane + '.*Native', 'i'));
+    await approveWithPassword(page);
+    await waitFor(() => gw.balance(lane, a0) === before - E18 / 2n);
+    assert.equal(gw.balance('native', a0), native + E18 / 2n);
+    await tab('hhistory');
+    await wallet.waitForSelector(tid('hydoria-history') + ' tr:first-child[data-state="executed"]', {timeout: 5000});
+  }
+});
+
+test('H13 EVM 回转拒绝空地址，核对 sendToCore 的收款人、金额及 gas 后取消', async () => {
+  await tab('hsend');
+  await wallet.click(tid('hydoria-op-move'));
+  await wallet.selectOption(tid('hydoria-from'), 'evm');
+  await wallet.fill(tid('hydoria-amount'), '0.25');
+  await wallet.click(tid('hydoria-submit'));
+  await wallet.waitForSelector('[role="alert"]', {timeout: 5000});
+  assert.match(await wallet.textContent('[role="alert"]'), /回转接口/);
+  gw.state.facility = true;
+  const page = await nextConfirm(ctx, () => wallet.click(tid('hydoria-submit')), wallet);
+  await page.waitForSelector(tid('action'), {timeout: 5000});
+  assert.match(await page.textContent(tid('action')), /EVM → Native/);
+  assert.equal(gw.state.lastCall.to, '0xabfc0195fdc60c91e008278708f717e6b5803afc');
+  assert.equal(gw.state.lastCall.data, '0x132bd1ac' + a0.slice(2).padStart(64, '0') + (E18 / 4n).toString(16).padStart(64, '0'));
+  assert.equal(BigInt(gw.state.lastCall.value), E18 / 4n);
+  assert.match(await page.textContent(tid('max-fee')), /HYDO/);
+  await page.click(tid('reject'));
+});
+
+test('H14 Native 全额发送预留 Gas，策略缺失时不能创建计划', async () => {
+  await tab('hassets');
+  await tab('hsend');
+  await wallet.click(tid('hydoria-op-transfer'));
+  await wallet.fill(tid('hydoria-to'), ACC1);
+  await wallet.waitForSelector(tid('native-gas'));
+  await wallet.getByRole('button', {name: '全部', exact: true}).click();
+  const amount = await wallet.inputValue(tid('hydoria-amount'));
+  const [whole, frac = ''] = amount.split('.');
+  assert.equal(BigInt(whole) * E18 + BigInt(frac.padEnd(18, '0')), gw.balance('native', a0) - 200000000n);
+  gw.state.noGas = true;
+  try {
+    await wallet.click(tid('hydoria-submit'));
+    await wallet.waitForSelector('[role="alert"]', {timeout: 5000});
+    assert.match(await wallet.textContent('[role="alert"]'), /Gas 策略/);
+  } finally { gw.state.noGas = false; }
+});
+
+test('H15 切换账户后收款地址与本地记录隔离，冻结账户不能绕过页面发起请求', async () => {
+  const added = await wallet.evaluate(() => chrome.runtime.sendMessage({ type: 'addAccount' }));
+  assert.equal(added.error, undefined);
+  await wallet.reload();
+  await tab('hhistory');
+  await wallet.waitForSelector(tid('hydoria-history'));
+  await pickAccount(wallet, 'a:1');
+  await tab('hhistory');
+  await wallet.getByText('还没有记录。', { exact: true }).waitFor({timeout: 5000});
+  assert.equal(await wallet.locator(tid('hydoria-history')).count(), 0);
+  await tab('hassets');
+  await wallet.click(tid('hydoria-receive'));
+  assert.equal((await wallet.textContent(tid('hydoria-receive-address'))).toLowerCase(), a1);
+  gw.state.mode = '4143513101' + '00'.repeat(29);
+  try {
+    const response = await wallet.evaluate(to => chrome.runtime.sendMessage({
+      type: 'hydoriaPropose', accountIndex: 0, op: 'transfer', to, amount: '1',
+    }), ACC1);
+    assert.match(JSON.stringify(response), /HYDORIA_OWNER_REQUIRED/);
+  } finally { delete gw.state.mode; }
+});
+
+test('H16 English compact wallet translates existing activity, clears recipients and fits 380px', async () => {
+  await wallet.evaluate(() => chrome.runtime.sendMessage({ type: 'setSettings', patch: { language: 'en', theme: 'dark' } }));
+  const pop = await ctx.newPage();
+  await pop.setViewportSize({ width: 380, height: 600 });
+  await pop.goto(ext('popup.html'));
+  await pop.waitForSelector(tid('network'));
+  if (await pop.getAttribute(tid('network'), 'data-value') !== 'hyd:hydoria:' + gw.pins.evmChainId)
+    await pickNetwork(pop, 'hyd:hydoria:' + gw.pins.evmChainId);
+  if (await pop.getAttribute(tid('account'), 'data-value') !== 'a:0') await pickAccount(pop, 'a:0');
+  for (const [tab, ready] of [['hassets','hydoria-mode'], ['hsend','native-gas'], ['hhistory','hydoria-history']]) {
+    await pop.click(tid('tab-' + tab));
+    await pop.waitForSelector(tid(ready), {timeout: 5000});
+    if (tab === 'hassets') await pop.click(tid('hydoria-receive'));
+    if (tab === 'hsend') {
+      await pop.fill(tid('hydoria-to'), ACC1);
+      await pop.fill(tid('hydoria-amount'), '2');
+      await pop.click(tid('hydoria-op-move'));
+      await pop.selectOption(tid('hydoria-domain'), 'evm');
+      assert.equal(await pop.inputValue(tid('hydoria-to')), '');
+      assert.equal(await pop.inputValue(tid('hydoria-amount')), '');
+    }
+    const text = await pop.innerText('body');
+    assert.doesNotMatch(text, /[一-鿿]/);
+    assert.ok(await pop.evaluate(() => document.documentElement.scrollWidth <= 380), tab);
+  }
+  await pop.close();
 });

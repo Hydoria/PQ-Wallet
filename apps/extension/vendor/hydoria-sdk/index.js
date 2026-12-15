@@ -226,13 +226,13 @@ var require_buffer = __commonJS({
     var base64 = require_base64_js();
     var ieee754 = require_ieee754();
     var customInspectSymbol = typeof Symbol === "function" && typeof Symbol["for"] === "function" ? Symbol["for"]("nodejs.util.inspect.custom") : null;
-    exports.Buffer = Buffer33;
+    exports.Buffer = Buffer35;
     exports.SlowBuffer = SlowBuffer;
     exports.INSPECT_MAX_BYTES = 50;
     var K_MAX_LENGTH = 2147483647;
     exports.kMaxLength = K_MAX_LENGTH;
-    Buffer33.TYPED_ARRAY_SUPPORT = typedArraySupport();
-    if (!Buffer33.TYPED_ARRAY_SUPPORT && typeof console !== "undefined" && typeof console.error === "function") {
+    Buffer35.TYPED_ARRAY_SUPPORT = typedArraySupport();
+    if (!Buffer35.TYPED_ARRAY_SUPPORT && typeof console !== "undefined" && typeof console.error === "function") {
       console.error(
         "This browser lacks typed array (Uint8Array) support which is required by `buffer` v5.x. Use `buffer` v4.x if you require old browser support."
       );
@@ -250,17 +250,17 @@ var require_buffer = __commonJS({
         return false;
       }
     }
-    Object.defineProperty(Buffer33.prototype, "parent", {
+    Object.defineProperty(Buffer35.prototype, "parent", {
       enumerable: true,
       get: function() {
-        if (!Buffer33.isBuffer(this)) return void 0;
+        if (!Buffer35.isBuffer(this)) return void 0;
         return this.buffer;
       }
     });
-    Object.defineProperty(Buffer33.prototype, "offset", {
+    Object.defineProperty(Buffer35.prototype, "offset", {
       enumerable: true,
       get: function() {
-        if (!Buffer33.isBuffer(this)) return void 0;
+        if (!Buffer35.isBuffer(this)) return void 0;
         return this.byteOffset;
       }
     });
@@ -269,10 +269,10 @@ var require_buffer = __commonJS({
         throw new RangeError('The value "' + length + '" is invalid for option "size"');
       }
       const buf = new Uint8Array(length);
-      Object.setPrototypeOf(buf, Buffer33.prototype);
+      Object.setPrototypeOf(buf, Buffer35.prototype);
       return buf;
     }
-    function Buffer33(arg, encodingOrOffset, length) {
+    function Buffer35(arg, encodingOrOffset, length) {
       if (typeof arg === "number") {
         if (typeof encodingOrOffset === "string") {
           throw new TypeError(
@@ -283,7 +283,7 @@ var require_buffer = __commonJS({
       }
       return from(arg, encodingOrOffset, length);
     }
-    Buffer33.poolSize = 8192;
+    Buffer35.poolSize = 8192;
     function from(value, encodingOrOffset, length) {
       if (typeof value === "string") {
         return fromString(value, encodingOrOffset);
@@ -309,22 +309,22 @@ var require_buffer = __commonJS({
       }
       const valueOf = value.valueOf && value.valueOf();
       if (valueOf != null && valueOf !== value) {
-        return Buffer33.from(valueOf, encodingOrOffset, length);
+        return Buffer35.from(valueOf, encodingOrOffset, length);
       }
       const b = fromObject(value);
       if (b) return b;
       if (typeof Symbol !== "undefined" && Symbol.toPrimitive != null && typeof value[Symbol.toPrimitive] === "function") {
-        return Buffer33.from(value[Symbol.toPrimitive]("string"), encodingOrOffset, length);
+        return Buffer35.from(value[Symbol.toPrimitive]("string"), encodingOrOffset, length);
       }
       throw new TypeError(
         "The first argument must be one of type string, Buffer, ArrayBuffer, Array, or Array-like Object. Received type " + typeof value
       );
     }
-    Buffer33.from = function(value, encodingOrOffset, length) {
+    Buffer35.from = function(value, encodingOrOffset, length) {
       return from(value, encodingOrOffset, length);
     };
-    Object.setPrototypeOf(Buffer33.prototype, Uint8Array.prototype);
-    Object.setPrototypeOf(Buffer33, Uint8Array);
+    Object.setPrototypeOf(Buffer35.prototype, Uint8Array.prototype);
+    Object.setPrototypeOf(Buffer35, Uint8Array);
     function assertSize(size) {
       if (typeof size !== "number") {
         throw new TypeError('"size" argument must be of type number');
@@ -342,24 +342,24 @@ var require_buffer = __commonJS({
       }
       return createBuffer(size);
     }
-    Buffer33.alloc = function(size, fill, encoding) {
+    Buffer35.alloc = function(size, fill, encoding) {
       return alloc(size, fill, encoding);
     };
     function allocUnsafe(size) {
       assertSize(size);
       return createBuffer(size < 0 ? 0 : checked(size) | 0);
     }
-    Buffer33.allocUnsafe = function(size) {
+    Buffer35.allocUnsafe = function(size) {
       return allocUnsafe(size);
     };
-    Buffer33.allocUnsafeSlow = function(size) {
+    Buffer35.allocUnsafeSlow = function(size) {
       return allocUnsafe(size);
     };
     function fromString(string, encoding) {
       if (typeof encoding !== "string" || encoding === "") {
         encoding = "utf8";
       }
-      if (!Buffer33.isEncoding(encoding)) {
+      if (!Buffer35.isEncoding(encoding)) {
         throw new TypeError("Unknown encoding: " + encoding);
       }
       const length = byteLength(string, encoding) | 0;
@@ -400,11 +400,11 @@ var require_buffer = __commonJS({
       } else {
         buf = new Uint8Array(array, byteOffset, length);
       }
-      Object.setPrototypeOf(buf, Buffer33.prototype);
+      Object.setPrototypeOf(buf, Buffer35.prototype);
       return buf;
     }
     function fromObject(obj) {
-      if (Buffer33.isBuffer(obj)) {
+      if (Buffer35.isBuffer(obj)) {
         const len = checked(obj.length) | 0;
         const buf = createBuffer(len);
         if (buf.length === 0) {
@@ -433,15 +433,15 @@ var require_buffer = __commonJS({
       if (+length != length) {
         length = 0;
       }
-      return Buffer33.alloc(+length);
+      return Buffer35.alloc(+length);
     }
-    Buffer33.isBuffer = function isBuffer(b) {
-      return b != null && b._isBuffer === true && b !== Buffer33.prototype;
+    Buffer35.isBuffer = function isBuffer(b) {
+      return b != null && b._isBuffer === true && b !== Buffer35.prototype;
     };
-    Buffer33.compare = function compare(a, b) {
-      if (isInstance(a, Uint8Array)) a = Buffer33.from(a, a.offset, a.byteLength);
-      if (isInstance(b, Uint8Array)) b = Buffer33.from(b, b.offset, b.byteLength);
-      if (!Buffer33.isBuffer(a) || !Buffer33.isBuffer(b)) {
+    Buffer35.compare = function compare(a, b) {
+      if (isInstance(a, Uint8Array)) a = Buffer35.from(a, a.offset, a.byteLength);
+      if (isInstance(b, Uint8Array)) b = Buffer35.from(b, b.offset, b.byteLength);
+      if (!Buffer35.isBuffer(a) || !Buffer35.isBuffer(b)) {
         throw new TypeError(
           'The "buf1", "buf2" arguments must be one of type Buffer or Uint8Array'
         );
@@ -460,7 +460,7 @@ var require_buffer = __commonJS({
       if (y < x) return 1;
       return 0;
     };
-    Buffer33.isEncoding = function isEncoding(encoding) {
+    Buffer35.isEncoding = function isEncoding(encoding) {
       switch (String(encoding).toLowerCase()) {
         case "hex":
         case "utf8":
@@ -478,12 +478,12 @@ var require_buffer = __commonJS({
           return false;
       }
     };
-    Buffer33.concat = function concat(list, length) {
+    Buffer35.concat = function concat(list, length) {
       if (!Array.isArray(list)) {
         throw new TypeError('"list" argument must be an Array of Buffers');
       }
       if (list.length === 0) {
-        return Buffer33.alloc(0);
+        return Buffer35.alloc(0);
       }
       let i;
       if (length === void 0) {
@@ -492,13 +492,13 @@ var require_buffer = __commonJS({
           length += list[i].length;
         }
       }
-      const buffer = Buffer33.allocUnsafe(length);
+      const buffer = Buffer35.allocUnsafe(length);
       let pos = 0;
       for (i = 0; i < list.length; ++i) {
         let buf = list[i];
         if (isInstance(buf, Uint8Array)) {
           if (pos + buf.length > buffer.length) {
-            if (!Buffer33.isBuffer(buf)) buf = Buffer33.from(buf);
+            if (!Buffer35.isBuffer(buf)) buf = Buffer35.from(buf);
             buf.copy(buffer, pos);
           } else {
             Uint8Array.prototype.set.call(
@@ -507,7 +507,7 @@ var require_buffer = __commonJS({
               pos
             );
           }
-        } else if (!Buffer33.isBuffer(buf)) {
+        } else if (!Buffer35.isBuffer(buf)) {
           throw new TypeError('"list" argument must be an Array of Buffers');
         } else {
           buf.copy(buffer, pos);
@@ -517,7 +517,7 @@ var require_buffer = __commonJS({
       return buffer;
     };
     function byteLength(string, encoding) {
-      if (Buffer33.isBuffer(string)) {
+      if (Buffer35.isBuffer(string)) {
         return string.length;
       }
       if (ArrayBuffer.isView(string) || isInstance(string, ArrayBuffer)) {
@@ -559,7 +559,7 @@ var require_buffer = __commonJS({
         }
       }
     }
-    Buffer33.byteLength = byteLength;
+    Buffer35.byteLength = byteLength;
     function slowToString(encoding, start, end) {
       let loweredCase = false;
       if (start === void 0 || start < 0) {
@@ -606,13 +606,13 @@ var require_buffer = __commonJS({
         }
       }
     }
-    Buffer33.prototype._isBuffer = true;
+    Buffer35.prototype._isBuffer = true;
     function swap(b, n, m) {
       const i = b[n];
       b[n] = b[m];
       b[m] = i;
     }
-    Buffer33.prototype.swap16 = function swap16() {
+    Buffer35.prototype.swap16 = function swap16() {
       const len = this.length;
       if (len % 2 !== 0) {
         throw new RangeError("Buffer size must be a multiple of 16-bits");
@@ -622,7 +622,7 @@ var require_buffer = __commonJS({
       }
       return this;
     };
-    Buffer33.prototype.swap32 = function swap32() {
+    Buffer35.prototype.swap32 = function swap32() {
       const len = this.length;
       if (len % 4 !== 0) {
         throw new RangeError("Buffer size must be a multiple of 32-bits");
@@ -633,7 +633,7 @@ var require_buffer = __commonJS({
       }
       return this;
     };
-    Buffer33.prototype.swap64 = function swap64() {
+    Buffer35.prototype.swap64 = function swap64() {
       const len = this.length;
       if (len % 8 !== 0) {
         throw new RangeError("Buffer size must be a multiple of 64-bits");
@@ -646,19 +646,19 @@ var require_buffer = __commonJS({
       }
       return this;
     };
-    Buffer33.prototype.toString = function toString() {
+    Buffer35.prototype.toString = function toString() {
       const length = this.length;
       if (length === 0) return "";
       if (arguments.length === 0) return utf8Slice(this, 0, length);
       return slowToString.apply(this, arguments);
     };
-    Buffer33.prototype.toLocaleString = Buffer33.prototype.toString;
-    Buffer33.prototype.equals = function equals(b) {
-      if (!Buffer33.isBuffer(b)) throw new TypeError("Argument must be a Buffer");
+    Buffer35.prototype.toLocaleString = Buffer35.prototype.toString;
+    Buffer35.prototype.equals = function equals(b) {
+      if (!Buffer35.isBuffer(b)) throw new TypeError("Argument must be a Buffer");
       if (this === b) return true;
-      return Buffer33.compare(this, b) === 0;
+      return Buffer35.compare(this, b) === 0;
     };
-    Buffer33.prototype.inspect = function inspect() {
+    Buffer35.prototype.inspect = function inspect() {
       let str = "";
       const max = exports.INSPECT_MAX_BYTES;
       str = this.toString("hex", 0, max).replace(/(.{2})/g, "$1 ").trim();
@@ -666,13 +666,13 @@ var require_buffer = __commonJS({
       return "<Buffer " + str + ">";
     };
     if (customInspectSymbol) {
-      Buffer33.prototype[customInspectSymbol] = Buffer33.prototype.inspect;
+      Buffer35.prototype[customInspectSymbol] = Buffer35.prototype.inspect;
     }
-    Buffer33.prototype.compare = function compare(target, start, end, thisStart, thisEnd) {
+    Buffer35.prototype.compare = function compare(target, start, end, thisStart, thisEnd) {
       if (isInstance(target, Uint8Array)) {
-        target = Buffer33.from(target, target.offset, target.byteLength);
+        target = Buffer35.from(target, target.offset, target.byteLength);
       }
-      if (!Buffer33.isBuffer(target)) {
+      if (!Buffer35.isBuffer(target)) {
         throw new TypeError(
           'The "target" argument must be one of type Buffer or Uint8Array. Received type ' + typeof target
         );
@@ -745,9 +745,9 @@ var require_buffer = __commonJS({
         else return -1;
       }
       if (typeof val === "string") {
-        val = Buffer33.from(val, encoding);
+        val = Buffer35.from(val, encoding);
       }
-      if (Buffer33.isBuffer(val)) {
+      if (Buffer35.isBuffer(val)) {
         if (val.length === 0) {
           return -1;
         }
@@ -815,13 +815,13 @@ var require_buffer = __commonJS({
       }
       return -1;
     }
-    Buffer33.prototype.includes = function includes(val, byteOffset, encoding) {
+    Buffer35.prototype.includes = function includes(val, byteOffset, encoding) {
       return this.indexOf(val, byteOffset, encoding) !== -1;
     };
-    Buffer33.prototype.indexOf = function indexOf(val, byteOffset, encoding) {
+    Buffer35.prototype.indexOf = function indexOf(val, byteOffset, encoding) {
       return bidirectionalIndexOf(this, val, byteOffset, encoding, true);
     };
-    Buffer33.prototype.lastIndexOf = function lastIndexOf(val, byteOffset, encoding) {
+    Buffer35.prototype.lastIndexOf = function lastIndexOf(val, byteOffset, encoding) {
       return bidirectionalIndexOf(this, val, byteOffset, encoding, false);
     };
     function hexWrite(buf, string, offset, length) {
@@ -859,7 +859,7 @@ var require_buffer = __commonJS({
     function ucs2Write(buf, string, offset, length) {
       return blitBuffer(utf16leToBytes(string, buf.length - offset), buf, offset, length);
     }
-    Buffer33.prototype.write = function write(string, offset, length, encoding) {
+    Buffer35.prototype.write = function write(string, offset, length, encoding) {
       if (offset === void 0) {
         encoding = "utf8";
         length = this.length;
@@ -914,7 +914,7 @@ var require_buffer = __commonJS({
         }
       }
     };
-    Buffer33.prototype.toJSON = function toJSON() {
+    Buffer35.prototype.toJSON = function toJSON() {
       return {
         type: "Buffer",
         data: Array.prototype.slice.call(this._arr || this, 0)
@@ -1037,7 +1037,7 @@ var require_buffer = __commonJS({
       }
       return res;
     }
-    Buffer33.prototype.slice = function slice(start, end) {
+    Buffer35.prototype.slice = function slice(start, end) {
       const len = this.length;
       start = ~~start;
       end = end === void 0 ? len : ~~end;
@@ -1055,14 +1055,14 @@ var require_buffer = __commonJS({
       }
       if (end < start) end = start;
       const newBuf = this.subarray(start, end);
-      Object.setPrototypeOf(newBuf, Buffer33.prototype);
+      Object.setPrototypeOf(newBuf, Buffer35.prototype);
       return newBuf;
     };
     function checkOffset(offset, ext, length) {
       if (offset % 1 !== 0 || offset < 0) throw new RangeError("offset is not uint");
       if (offset + ext > length) throw new RangeError("Trying to access beyond buffer length");
     }
-    Buffer33.prototype.readUintLE = Buffer33.prototype.readUIntLE = function readUIntLE(offset, byteLength2, noAssert) {
+    Buffer35.prototype.readUintLE = Buffer35.prototype.readUIntLE = function readUIntLE(offset, byteLength2, noAssert) {
       offset = offset >>> 0;
       byteLength2 = byteLength2 >>> 0;
       if (!noAssert) checkOffset(offset, byteLength2, this.length);
@@ -1074,7 +1074,7 @@ var require_buffer = __commonJS({
       }
       return val;
     };
-    Buffer33.prototype.readUintBE = Buffer33.prototype.readUIntBE = function readUIntBE(offset, byteLength2, noAssert) {
+    Buffer35.prototype.readUintBE = Buffer35.prototype.readUIntBE = function readUIntBE(offset, byteLength2, noAssert) {
       offset = offset >>> 0;
       byteLength2 = byteLength2 >>> 0;
       if (!noAssert) {
@@ -1087,32 +1087,32 @@ var require_buffer = __commonJS({
       }
       return val;
     };
-    Buffer33.prototype.readUint8 = Buffer33.prototype.readUInt8 = function readUInt8(offset, noAssert) {
+    Buffer35.prototype.readUint8 = Buffer35.prototype.readUInt8 = function readUInt8(offset, noAssert) {
       offset = offset >>> 0;
       if (!noAssert) checkOffset(offset, 1, this.length);
       return this[offset];
     };
-    Buffer33.prototype.readUint16LE = Buffer33.prototype.readUInt16LE = function readUInt16LE(offset, noAssert) {
+    Buffer35.prototype.readUint16LE = Buffer35.prototype.readUInt16LE = function readUInt16LE(offset, noAssert) {
       offset = offset >>> 0;
       if (!noAssert) checkOffset(offset, 2, this.length);
       return this[offset] | this[offset + 1] << 8;
     };
-    Buffer33.prototype.readUint16BE = Buffer33.prototype.readUInt16BE = function readUInt16BE(offset, noAssert) {
+    Buffer35.prototype.readUint16BE = Buffer35.prototype.readUInt16BE = function readUInt16BE(offset, noAssert) {
       offset = offset >>> 0;
       if (!noAssert) checkOffset(offset, 2, this.length);
       return this[offset] << 8 | this[offset + 1];
     };
-    Buffer33.prototype.readUint32LE = Buffer33.prototype.readUInt32LE = function readUInt32LE(offset, noAssert) {
+    Buffer35.prototype.readUint32LE = Buffer35.prototype.readUInt32LE = function readUInt32LE(offset, noAssert) {
       offset = offset >>> 0;
       if (!noAssert) checkOffset(offset, 4, this.length);
       return (this[offset] | this[offset + 1] << 8 | this[offset + 2] << 16) + this[offset + 3] * 16777216;
     };
-    Buffer33.prototype.readUint32BE = Buffer33.prototype.readUInt32BE = function readUInt32BE(offset, noAssert) {
+    Buffer35.prototype.readUint32BE = Buffer35.prototype.readUInt32BE = function readUInt32BE(offset, noAssert) {
       offset = offset >>> 0;
       if (!noAssert) checkOffset(offset, 4, this.length);
       return this[offset] * 16777216 + (this[offset + 1] << 16 | this[offset + 2] << 8 | this[offset + 3]);
     };
-    Buffer33.prototype.readBigUInt64LE = defineBigIntMethod(function readBigUInt64LE(offset) {
+    Buffer35.prototype.readBigUInt64LE = defineBigIntMethod(function readBigUInt64LE(offset) {
       offset = offset >>> 0;
       validateNumber(offset, "offset");
       const first = this[offset];
@@ -1124,7 +1124,7 @@ var require_buffer = __commonJS({
       const hi = this[++offset] + this[++offset] * 2 ** 8 + this[++offset] * 2 ** 16 + last * 2 ** 24;
       return BigInt(lo) + (BigInt(hi) << BigInt(32));
     });
-    Buffer33.prototype.readBigUInt64BE = defineBigIntMethod(function readBigUInt64BE(offset) {
+    Buffer35.prototype.readBigUInt64BE = defineBigIntMethod(function readBigUInt64BE(offset) {
       offset = offset >>> 0;
       validateNumber(offset, "offset");
       const first = this[offset];
@@ -1136,7 +1136,7 @@ var require_buffer = __commonJS({
       const lo = this[++offset] * 2 ** 24 + this[++offset] * 2 ** 16 + this[++offset] * 2 ** 8 + last;
       return (BigInt(hi) << BigInt(32)) + BigInt(lo);
     });
-    Buffer33.prototype.readIntLE = function readIntLE(offset, byteLength2, noAssert) {
+    Buffer35.prototype.readIntLE = function readIntLE(offset, byteLength2, noAssert) {
       offset = offset >>> 0;
       byteLength2 = byteLength2 >>> 0;
       if (!noAssert) checkOffset(offset, byteLength2, this.length);
@@ -1150,7 +1150,7 @@ var require_buffer = __commonJS({
       if (val >= mul) val -= Math.pow(2, 8 * byteLength2);
       return val;
     };
-    Buffer33.prototype.readIntBE = function readIntBE(offset, byteLength2, noAssert) {
+    Buffer35.prototype.readIntBE = function readIntBE(offset, byteLength2, noAssert) {
       offset = offset >>> 0;
       byteLength2 = byteLength2 >>> 0;
       if (!noAssert) checkOffset(offset, byteLength2, this.length);
@@ -1164,35 +1164,35 @@ var require_buffer = __commonJS({
       if (val >= mul) val -= Math.pow(2, 8 * byteLength2);
       return val;
     };
-    Buffer33.prototype.readInt8 = function readInt8(offset, noAssert) {
+    Buffer35.prototype.readInt8 = function readInt8(offset, noAssert) {
       offset = offset >>> 0;
       if (!noAssert) checkOffset(offset, 1, this.length);
       if (!(this[offset] & 128)) return this[offset];
       return (255 - this[offset] + 1) * -1;
     };
-    Buffer33.prototype.readInt16LE = function readInt16LE(offset, noAssert) {
+    Buffer35.prototype.readInt16LE = function readInt16LE(offset, noAssert) {
       offset = offset >>> 0;
       if (!noAssert) checkOffset(offset, 2, this.length);
       const val = this[offset] | this[offset + 1] << 8;
       return val & 32768 ? val | 4294901760 : val;
     };
-    Buffer33.prototype.readInt16BE = function readInt16BE(offset, noAssert) {
+    Buffer35.prototype.readInt16BE = function readInt16BE(offset, noAssert) {
       offset = offset >>> 0;
       if (!noAssert) checkOffset(offset, 2, this.length);
       const val = this[offset + 1] | this[offset] << 8;
       return val & 32768 ? val | 4294901760 : val;
     };
-    Buffer33.prototype.readInt32LE = function readInt32LE(offset, noAssert) {
+    Buffer35.prototype.readInt32LE = function readInt32LE(offset, noAssert) {
       offset = offset >>> 0;
       if (!noAssert) checkOffset(offset, 4, this.length);
       return this[offset] | this[offset + 1] << 8 | this[offset + 2] << 16 | this[offset + 3] << 24;
     };
-    Buffer33.prototype.readInt32BE = function readInt32BE(offset, noAssert) {
+    Buffer35.prototype.readInt32BE = function readInt32BE(offset, noAssert) {
       offset = offset >>> 0;
       if (!noAssert) checkOffset(offset, 4, this.length);
       return this[offset] << 24 | this[offset + 1] << 16 | this[offset + 2] << 8 | this[offset + 3];
     };
-    Buffer33.prototype.readBigInt64LE = defineBigIntMethod(function readBigInt64LE(offset) {
+    Buffer35.prototype.readBigInt64LE = defineBigIntMethod(function readBigInt64LE(offset) {
       offset = offset >>> 0;
       validateNumber(offset, "offset");
       const first = this[offset];
@@ -1203,7 +1203,7 @@ var require_buffer = __commonJS({
       const val = this[offset + 4] + this[offset + 5] * 2 ** 8 + this[offset + 6] * 2 ** 16 + (last << 24);
       return (BigInt(val) << BigInt(32)) + BigInt(first + this[++offset] * 2 ** 8 + this[++offset] * 2 ** 16 + this[++offset] * 2 ** 24);
     });
-    Buffer33.prototype.readBigInt64BE = defineBigIntMethod(function readBigInt64BE(offset) {
+    Buffer35.prototype.readBigInt64BE = defineBigIntMethod(function readBigInt64BE(offset) {
       offset = offset >>> 0;
       validateNumber(offset, "offset");
       const first = this[offset];
@@ -1215,32 +1215,32 @@ var require_buffer = __commonJS({
       this[++offset] * 2 ** 16 + this[++offset] * 2 ** 8 + this[++offset];
       return (BigInt(val) << BigInt(32)) + BigInt(this[++offset] * 2 ** 24 + this[++offset] * 2 ** 16 + this[++offset] * 2 ** 8 + last);
     });
-    Buffer33.prototype.readFloatLE = function readFloatLE(offset, noAssert) {
+    Buffer35.prototype.readFloatLE = function readFloatLE(offset, noAssert) {
       offset = offset >>> 0;
       if (!noAssert) checkOffset(offset, 4, this.length);
       return ieee754.read(this, offset, true, 23, 4);
     };
-    Buffer33.prototype.readFloatBE = function readFloatBE(offset, noAssert) {
+    Buffer35.prototype.readFloatBE = function readFloatBE(offset, noAssert) {
       offset = offset >>> 0;
       if (!noAssert) checkOffset(offset, 4, this.length);
       return ieee754.read(this, offset, false, 23, 4);
     };
-    Buffer33.prototype.readDoubleLE = function readDoubleLE(offset, noAssert) {
+    Buffer35.prototype.readDoubleLE = function readDoubleLE(offset, noAssert) {
       offset = offset >>> 0;
       if (!noAssert) checkOffset(offset, 8, this.length);
       return ieee754.read(this, offset, true, 52, 8);
     };
-    Buffer33.prototype.readDoubleBE = function readDoubleBE(offset, noAssert) {
+    Buffer35.prototype.readDoubleBE = function readDoubleBE(offset, noAssert) {
       offset = offset >>> 0;
       if (!noAssert) checkOffset(offset, 8, this.length);
       return ieee754.read(this, offset, false, 52, 8);
     };
     function checkInt(buf, value, offset, ext, max, min) {
-      if (!Buffer33.isBuffer(buf)) throw new TypeError('"buffer" argument must be a Buffer instance');
+      if (!Buffer35.isBuffer(buf)) throw new TypeError('"buffer" argument must be a Buffer instance');
       if (value > max || value < min) throw new RangeError('"value" argument is out of bounds');
       if (offset + ext > buf.length) throw new RangeError("Index out of range");
     }
-    Buffer33.prototype.writeUintLE = Buffer33.prototype.writeUIntLE = function writeUIntLE(value, offset, byteLength2, noAssert) {
+    Buffer35.prototype.writeUintLE = Buffer35.prototype.writeUIntLE = function writeUIntLE(value, offset, byteLength2, noAssert) {
       value = +value;
       offset = offset >>> 0;
       byteLength2 = byteLength2 >>> 0;
@@ -1256,7 +1256,7 @@ var require_buffer = __commonJS({
       }
       return offset + byteLength2;
     };
-    Buffer33.prototype.writeUintBE = Buffer33.prototype.writeUIntBE = function writeUIntBE(value, offset, byteLength2, noAssert) {
+    Buffer35.prototype.writeUintBE = Buffer35.prototype.writeUIntBE = function writeUIntBE(value, offset, byteLength2, noAssert) {
       value = +value;
       offset = offset >>> 0;
       byteLength2 = byteLength2 >>> 0;
@@ -1272,14 +1272,14 @@ var require_buffer = __commonJS({
       }
       return offset + byteLength2;
     };
-    Buffer33.prototype.writeUint8 = Buffer33.prototype.writeUInt8 = function writeUInt8(value, offset, noAssert) {
+    Buffer35.prototype.writeUint8 = Buffer35.prototype.writeUInt8 = function writeUInt8(value, offset, noAssert) {
       value = +value;
       offset = offset >>> 0;
       if (!noAssert) checkInt(this, value, offset, 1, 255, 0);
       this[offset] = value & 255;
       return offset + 1;
     };
-    Buffer33.prototype.writeUint16LE = Buffer33.prototype.writeUInt16LE = function writeUInt16LE(value, offset, noAssert) {
+    Buffer35.prototype.writeUint16LE = Buffer35.prototype.writeUInt16LE = function writeUInt16LE(value, offset, noAssert) {
       value = +value;
       offset = offset >>> 0;
       if (!noAssert) checkInt(this, value, offset, 2, 65535, 0);
@@ -1287,7 +1287,7 @@ var require_buffer = __commonJS({
       this[offset + 1] = value >>> 8;
       return offset + 2;
     };
-    Buffer33.prototype.writeUint16BE = Buffer33.prototype.writeUInt16BE = function writeUInt16BE(value, offset, noAssert) {
+    Buffer35.prototype.writeUint16BE = Buffer35.prototype.writeUInt16BE = function writeUInt16BE(value, offset, noAssert) {
       value = +value;
       offset = offset >>> 0;
       if (!noAssert) checkInt(this, value, offset, 2, 65535, 0);
@@ -1295,7 +1295,7 @@ var require_buffer = __commonJS({
       this[offset + 1] = value & 255;
       return offset + 2;
     };
-    Buffer33.prototype.writeUint32LE = Buffer33.prototype.writeUInt32LE = function writeUInt32LE(value, offset, noAssert) {
+    Buffer35.prototype.writeUint32LE = Buffer35.prototype.writeUInt32LE = function writeUInt32LE(value, offset, noAssert) {
       value = +value;
       offset = offset >>> 0;
       if (!noAssert) checkInt(this, value, offset, 4, 4294967295, 0);
@@ -1305,7 +1305,7 @@ var require_buffer = __commonJS({
       this[offset] = value & 255;
       return offset + 4;
     };
-    Buffer33.prototype.writeUint32BE = Buffer33.prototype.writeUInt32BE = function writeUInt32BE(value, offset, noAssert) {
+    Buffer35.prototype.writeUint32BE = Buffer35.prototype.writeUInt32BE = function writeUInt32BE(value, offset, noAssert) {
       value = +value;
       offset = offset >>> 0;
       if (!noAssert) checkInt(this, value, offset, 4, 4294967295, 0);
@@ -1355,13 +1355,13 @@ var require_buffer = __commonJS({
       buf[offset] = hi;
       return offset + 8;
     }
-    Buffer33.prototype.writeBigUInt64LE = defineBigIntMethod(function writeBigUInt64LE(value, offset = 0) {
+    Buffer35.prototype.writeBigUInt64LE = defineBigIntMethod(function writeBigUInt64LE(value, offset = 0) {
       return wrtBigUInt64LE(this, value, offset, BigInt(0), BigInt("0xffffffffffffffff"));
     });
-    Buffer33.prototype.writeBigUInt64BE = defineBigIntMethod(function writeBigUInt64BE(value, offset = 0) {
+    Buffer35.prototype.writeBigUInt64BE = defineBigIntMethod(function writeBigUInt64BE(value, offset = 0) {
       return wrtBigUInt64BE(this, value, offset, BigInt(0), BigInt("0xffffffffffffffff"));
     });
-    Buffer33.prototype.writeIntLE = function writeIntLE(value, offset, byteLength2, noAssert) {
+    Buffer35.prototype.writeIntLE = function writeIntLE(value, offset, byteLength2, noAssert) {
       value = +value;
       offset = offset >>> 0;
       if (!noAssert) {
@@ -1380,7 +1380,7 @@ var require_buffer = __commonJS({
       }
       return offset + byteLength2;
     };
-    Buffer33.prototype.writeIntBE = function writeIntBE(value, offset, byteLength2, noAssert) {
+    Buffer35.prototype.writeIntBE = function writeIntBE(value, offset, byteLength2, noAssert) {
       value = +value;
       offset = offset >>> 0;
       if (!noAssert) {
@@ -1399,7 +1399,7 @@ var require_buffer = __commonJS({
       }
       return offset + byteLength2;
     };
-    Buffer33.prototype.writeInt8 = function writeInt8(value, offset, noAssert) {
+    Buffer35.prototype.writeInt8 = function writeInt8(value, offset, noAssert) {
       value = +value;
       offset = offset >>> 0;
       if (!noAssert) checkInt(this, value, offset, 1, 127, -128);
@@ -1407,7 +1407,7 @@ var require_buffer = __commonJS({
       this[offset] = value & 255;
       return offset + 1;
     };
-    Buffer33.prototype.writeInt16LE = function writeInt16LE(value, offset, noAssert) {
+    Buffer35.prototype.writeInt16LE = function writeInt16LE(value, offset, noAssert) {
       value = +value;
       offset = offset >>> 0;
       if (!noAssert) checkInt(this, value, offset, 2, 32767, -32768);
@@ -1415,7 +1415,7 @@ var require_buffer = __commonJS({
       this[offset + 1] = value >>> 8;
       return offset + 2;
     };
-    Buffer33.prototype.writeInt16BE = function writeInt16BE(value, offset, noAssert) {
+    Buffer35.prototype.writeInt16BE = function writeInt16BE(value, offset, noAssert) {
       value = +value;
       offset = offset >>> 0;
       if (!noAssert) checkInt(this, value, offset, 2, 32767, -32768);
@@ -1423,7 +1423,7 @@ var require_buffer = __commonJS({
       this[offset + 1] = value & 255;
       return offset + 2;
     };
-    Buffer33.prototype.writeInt32LE = function writeInt32LE(value, offset, noAssert) {
+    Buffer35.prototype.writeInt32LE = function writeInt32LE(value, offset, noAssert) {
       value = +value;
       offset = offset >>> 0;
       if (!noAssert) checkInt(this, value, offset, 4, 2147483647, -2147483648);
@@ -1433,7 +1433,7 @@ var require_buffer = __commonJS({
       this[offset + 3] = value >>> 24;
       return offset + 4;
     };
-    Buffer33.prototype.writeInt32BE = function writeInt32BE(value, offset, noAssert) {
+    Buffer35.prototype.writeInt32BE = function writeInt32BE(value, offset, noAssert) {
       value = +value;
       offset = offset >>> 0;
       if (!noAssert) checkInt(this, value, offset, 4, 2147483647, -2147483648);
@@ -1444,10 +1444,10 @@ var require_buffer = __commonJS({
       this[offset + 3] = value & 255;
       return offset + 4;
     };
-    Buffer33.prototype.writeBigInt64LE = defineBigIntMethod(function writeBigInt64LE(value, offset = 0) {
+    Buffer35.prototype.writeBigInt64LE = defineBigIntMethod(function writeBigInt64LE(value, offset = 0) {
       return wrtBigUInt64LE(this, value, offset, -BigInt("0x8000000000000000"), BigInt("0x7fffffffffffffff"));
     });
-    Buffer33.prototype.writeBigInt64BE = defineBigIntMethod(function writeBigInt64BE(value, offset = 0) {
+    Buffer35.prototype.writeBigInt64BE = defineBigIntMethod(function writeBigInt64BE(value, offset = 0) {
       return wrtBigUInt64BE(this, value, offset, -BigInt("0x8000000000000000"), BigInt("0x7fffffffffffffff"));
     });
     function checkIEEE754(buf, value, offset, ext, max, min) {
@@ -1463,10 +1463,10 @@ var require_buffer = __commonJS({
       ieee754.write(buf, value, offset, littleEndian, 23, 4);
       return offset + 4;
     }
-    Buffer33.prototype.writeFloatLE = function writeFloatLE(value, offset, noAssert) {
+    Buffer35.prototype.writeFloatLE = function writeFloatLE(value, offset, noAssert) {
       return writeFloat(this, value, offset, true, noAssert);
     };
-    Buffer33.prototype.writeFloatBE = function writeFloatBE(value, offset, noAssert) {
+    Buffer35.prototype.writeFloatBE = function writeFloatBE(value, offset, noAssert) {
       return writeFloat(this, value, offset, false, noAssert);
     };
     function writeDouble(buf, value, offset, littleEndian, noAssert) {
@@ -1478,14 +1478,14 @@ var require_buffer = __commonJS({
       ieee754.write(buf, value, offset, littleEndian, 52, 8);
       return offset + 8;
     }
-    Buffer33.prototype.writeDoubleLE = function writeDoubleLE(value, offset, noAssert) {
+    Buffer35.prototype.writeDoubleLE = function writeDoubleLE(value, offset, noAssert) {
       return writeDouble(this, value, offset, true, noAssert);
     };
-    Buffer33.prototype.writeDoubleBE = function writeDoubleBE(value, offset, noAssert) {
+    Buffer35.prototype.writeDoubleBE = function writeDoubleBE(value, offset, noAssert) {
       return writeDouble(this, value, offset, false, noAssert);
     };
-    Buffer33.prototype.copy = function copy(target, targetStart, start, end) {
-      if (!Buffer33.isBuffer(target)) throw new TypeError("argument should be a Buffer");
+    Buffer35.prototype.copy = function copy(target, targetStart, start, end) {
+      if (!Buffer35.isBuffer(target)) throw new TypeError("argument should be a Buffer");
       if (!start) start = 0;
       if (!end && end !== 0) end = this.length;
       if (targetStart >= target.length) targetStart = target.length;
@@ -1514,7 +1514,7 @@ var require_buffer = __commonJS({
       }
       return len;
     };
-    Buffer33.prototype.fill = function fill(val, start, end, encoding) {
+    Buffer35.prototype.fill = function fill(val, start, end, encoding) {
       if (typeof val === "string") {
         if (typeof start === "string") {
           encoding = start;
@@ -1527,7 +1527,7 @@ var require_buffer = __commonJS({
         if (encoding !== void 0 && typeof encoding !== "string") {
           throw new TypeError("encoding must be a string");
         }
-        if (typeof encoding === "string" && !Buffer33.isEncoding(encoding)) {
+        if (typeof encoding === "string" && !Buffer35.isEncoding(encoding)) {
           throw new TypeError("Unknown encoding: " + encoding);
         }
         if (val.length === 1) {
@@ -1556,7 +1556,7 @@ var require_buffer = __commonJS({
           this[i] = val;
         }
       } else {
-        const bytes2 = Buffer33.isBuffer(val) ? val : Buffer33.from(val, encoding);
+        const bytes2 = Buffer35.isBuffer(val) ? val : Buffer35.from(val, encoding);
         const len = bytes2.length;
         if (len === 0) {
           throw new TypeError('The value "' + val + '" is invalid for argument "value"');
@@ -1568,12 +1568,12 @@ var require_buffer = __commonJS({
       return this;
     };
     var errors = {};
-    function E(sym, getMessage, Base) {
+    function E(sym, getMessage2, Base) {
       errors[sym] = class NodeError extends Base {
         constructor() {
           super();
           Object.defineProperty(this, "message", {
-            value: getMessage.apply(this, arguments),
+            value: getMessage2.apply(this, arguments),
             writable: true,
             configurable: true
           });
@@ -2265,17 +2265,17 @@ var SHA2_32B = class extends HashMD {
     this.H = IV[7] | 0;
   }
   get() {
-    const { A, B: B2, C, D, E, F, G, H } = this;
-    return [A, B2, C, D, E, F, G, H];
+    const { A, B: B2, C, D: D2, E, F: F2, G, H } = this;
+    return [A, B2, C, D2, E, F2, G, H];
   }
   // prettier-ignore
-  set(A, B2, C, D, E, F, G, H) {
+  set(A, B2, C, D2, E, F2, G, H) {
     this.A = A | 0;
     this.B = B2 | 0;
     this.C = C | 0;
-    this.D = D | 0;
+    this.D = D2 | 0;
     this.E = E | 0;
-    this.F = F | 0;
+    this.F = F2 | 0;
     this.G = G | 0;
     this.H = H | 0;
   }
@@ -2293,17 +2293,17 @@ var SHA2_32B = class extends HashMD {
       const s1 = rotr(W2, 17) ^ rotr(W2, 19) ^ W2 >>> 10;
       SHA256_W[i] = s1 + SHA256_W[i - 7] + s0 + SHA256_W[i - 16] | 0;
     }
-    let { A, B: B2, C, D, E, F, G, H } = this;
+    let { A, B: B2, C, D: D2, E, F: F2, G, H } = this;
     for (let i = 0; i < 64; i++) {
       const sigma1 = rotr(E, 6) ^ rotr(E, 11) ^ rotr(E, 25);
-      const T1 = H + sigma1 + Chi(E, F, G) + SHA256_K[i] + SHA256_W[i] | 0;
+      const T1 = H + sigma1 + Chi(E, F2, G) + SHA256_K[i] + SHA256_W[i] | 0;
       const sigma0 = rotr(A, 2) ^ rotr(A, 13) ^ rotr(A, 22);
       const T2 = sigma0 + Maj(A, B2, C) | 0;
       H = G;
-      G = F;
-      F = E;
-      E = D + T1 | 0;
-      D = C;
+      G = F2;
+      F2 = E;
+      E = D2 + T1 | 0;
+      D2 = C;
       C = B2;
       B2 = A;
       A = T1 + T2 | 0;
@@ -2311,12 +2311,12 @@ var SHA2_32B = class extends HashMD {
     A = A + this.A | 0;
     B2 = B2 + this.B | 0;
     C = C + this.C | 0;
-    D = D + this.D | 0;
+    D2 = D2 + this.D | 0;
     E = E + this.E | 0;
-    F = F + this.F | 0;
+    F2 = F2 + this.F | 0;
     G = G + this.G | 0;
     H = H + this.H | 0;
-    this.set(A, B2, C, D, E, F, G, H);
+    this.set(A, B2, C, D2, E, F2, G, H);
   }
   roundClean() {
     clean(SHA256_W);
@@ -2861,8 +2861,8 @@ function invertCt(a, prime) {
   return inverse;
 }
 function assertIsSquare(Fp2, root, n) {
-  const F = Fp2;
-  if (!F.eql(F.sqr(root), n))
+  const F2 = Fp2;
+  if (!F2.eql(F2.sqr(root), n))
     throw new Error("Cannot find square root");
 }
 function aoddModulus(order2, fnName) {
@@ -2870,21 +2870,21 @@ function aoddModulus(order2, fnName) {
     throw new Error(fnName + ": expected odd modulus, got " + order2);
 }
 function sqrt3mod4(Fp2, n) {
-  const F = Fp2;
-  const p1div4 = (F.ORDER + _1n2) / _4n;
-  const root = F.pow(n, p1div4);
-  assertIsSquare(F, root, n);
+  const F2 = Fp2;
+  const p1div4 = (F2.ORDER + _1n2) / _4n;
+  const root = F2.pow(n, p1div4);
+  assertIsSquare(F2, root, n);
   return root;
 }
 function sqrt5mod8(Fp2, n) {
-  const F = Fp2;
-  const p5div8 = (F.ORDER - _5n) / _8n;
-  const n2 = F.mul(n, _2n);
-  const v = F.pow(n2, p5div8);
-  const nv = F.mul(n, v);
-  const i = F.mul(F.mul(nv, _2n), v);
-  const root = F.mul(nv, F.sub(i, F.ONE));
-  assertIsSquare(F, root, n);
+  const F2 = Fp2;
+  const p5div8 = (F2.ORDER - _5n) / _8n;
+  const n2 = F2.mul(n, _2n);
+  const v = F2.pow(n2, p5div8);
+  const nv = F2.mul(n, v);
+  const i = F2.mul(F2.mul(nv, _2n), v);
+  const root = F2.mul(nv, F2.sub(i, F2.ONE));
+  assertIsSquare(F2, root, n);
   return root;
 }
 function sqrt9mod16(P) {
@@ -2895,18 +2895,18 @@ function sqrt9mod16(P) {
   const c3 = tn(Fp_, Fp_.neg(c1));
   const c4 = (P + _7n) / _16n;
   return ((Fp2, n) => {
-    const F = Fp2;
-    let tv1 = F.pow(n, c4);
-    let tv2 = F.mul(tv1, c1);
-    const tv3 = F.mul(tv1, c2);
-    const tv4 = F.mul(tv1, c3);
-    const e1 = F.eql(F.sqr(tv2), n);
-    const e2 = F.eql(F.sqr(tv3), n);
-    tv1 = F.cmov(tv1, tv2, e1);
-    tv2 = F.cmov(tv4, tv3, e2);
-    const e3 = F.eql(F.sqr(tv2), n);
-    const root = F.cmov(tv1, tv2, e3);
-    assertIsSquare(F, root, n);
+    const F2 = Fp2;
+    let tv1 = F2.pow(n, c4);
+    let tv2 = F2.mul(tv1, c1);
+    const tv3 = F2.mul(tv1, c2);
+    const tv4 = F2.mul(tv1, c3);
+    const e1 = F2.eql(F2.sqr(tv2), n);
+    const e2 = F2.eql(F2.sqr(tv3), n);
+    tv1 = F2.cmov(tv1, tv2, e1);
+    tv2 = F2.cmov(tv4, tv3, e2);
+    const e3 = F2.eql(F2.sqr(tv2), n);
+    const root = F2.cmov(tv1, tv2, e3);
+    assertIsSquare(F2, root, n);
     return root;
   });
 }
@@ -2914,10 +2914,10 @@ function tonelliShanks(P) {
   if (P < _3n)
     throw new Error("sqrt is not defined for small field");
   aoddModulus(P, "tonelliShanks");
-  let Q = P - _1n2;
+  let Q2 = P - _1n2;
   let S = 0;
-  while (Q % _2n === _0n2) {
-    Q /= _2n;
+  while (Q2 % _2n === _0n2) {
+    Q2 /= _2n;
     S++;
   }
   let Z = _2n;
@@ -2928,35 +2928,35 @@ function tonelliShanks(P) {
   }
   if (S === 1)
     return sqrt3mod4;
-  let cc = _Fp.pow(Z, Q);
-  const Q1div2 = (Q + _1n2) / _2n;
+  let cc = _Fp.pow(Z, Q2);
+  const Q1div2 = (Q2 + _1n2) / _2n;
   return function tonelliSlow(Fp2, n) {
-    const F = Fp2;
-    if (F.is0(n))
+    const F2 = Fp2;
+    if (F2.is0(n))
       return n;
-    if (FpLegendre(F, n) !== 1)
+    if (FpLegendre(F2, n) !== 1)
       throw new Error("Cannot find square root");
     let M = S;
-    let c = F.mul(F.ONE, cc);
-    let t = F.pow(n, Q);
-    let R = F.pow(n, Q1div2);
-    while (!F.eql(t, F.ONE)) {
-      if (F.is0(t))
+    let c = F2.mul(F2.ONE, cc);
+    let t = F2.pow(n, Q2);
+    let R = F2.pow(n, Q1div2);
+    while (!F2.eql(t, F2.ONE)) {
+      if (F2.is0(t))
         throw new Error("Cannot find square root: probably non-prime P");
       let i = 1;
-      let t_tmp = F.sqr(t);
-      while (!F.eql(t_tmp, F.ONE)) {
+      let t_tmp = F2.sqr(t);
+      while (!F2.eql(t_tmp, F2.ONE)) {
         i++;
-        t_tmp = F.sqr(t_tmp);
+        t_tmp = F2.sqr(t_tmp);
         if (i === M)
           throw new Error("Cannot find square root");
       }
       const exponent = _1n2 << BigInt(M - i - 1);
-      const b = F.pow(c, exponent);
+      const b = F2.pow(c, exponent);
       M = i;
-      c = F.sqr(b);
-      t = F.mul(t, c);
-      R = F.mul(R, b);
+      c = F2.sqr(b);
+      t = F2.mul(t, c);
+      R = F2.mul(R, b);
     }
     return R;
   };
@@ -3009,32 +3009,32 @@ function FpInvertBatch(Fp2, nums, passZero = false) {
   validateField(Fp2);
   aarray(nums, "nums");
   abool2(passZero, "passZero");
-  const F = Fp2;
-  const inverted = new Array(nums.length).fill(passZero ? F.ZERO : void 0);
+  const F2 = Fp2;
+  const inverted = new Array(nums.length).fill(passZero ? F2.ZERO : void 0);
   const multipliedAcc = nums.reduce((acc, num, i) => {
-    if (F.is0(num))
+    if (F2.is0(num))
       return acc;
     inverted[i] = acc;
-    return F.mul(acc, num);
-  }, F.ONE);
-  const invertedAcc = F.inv(multipliedAcc);
+    return F2.mul(acc, num);
+  }, F2.ONE);
+  const invertedAcc = F2.inv(multipliedAcc);
   nums.reduceRight((acc, num, i) => {
-    if (F.is0(num))
+    if (F2.is0(num))
       return acc;
-    inverted[i] = F.mul(acc, inverted[i]);
-    return F.mul(acc, num);
+    inverted[i] = F2.mul(acc, inverted[i]);
+    return F2.mul(acc, num);
   }, invertedAcc);
   return inverted;
 }
 function FpLegendre(Fp2, n) {
   validateField(Fp2);
-  const F = Fp2;
-  aoddModulus(F.ORDER, "FpLegendre");
-  const p1mod2 = (F.ORDER - _1n2) / _2n;
-  const powered = F.pow(n, p1mod2);
-  const yes = F.eql(powered, F.ONE);
-  const zero2 = F.eql(powered, F.ZERO);
-  const no = F.eql(powered, F.neg(F.ONE));
+  const F2 = Fp2;
+  aoddModulus(F2.ORDER, "FpLegendre");
+  const p1mod2 = (F2.ORDER - _1n2) / _2n;
+  const powered = F2.pow(n, p1mod2);
+  const yes = F2.eql(powered, F2.ONE);
+  const zero2 = F2.eql(powered, F2.ZERO);
+  const no = F2.eql(powered, F2.neg(F2.ONE));
   if (!yes && !zero2 && !no)
     throw new Error("invalid Legendre symbol result");
   return yes ? 1 : zero2 ? 0 : -1;
@@ -3252,18 +3252,18 @@ function validateTableBytes(numPoints, fpBytes) {
   if (bytes2 > TABLE_BYTES_MAX)
     throw new Error("invalid window size: table would need ~" + Math.ceil(bytes2 / 2 ** 20) + " MiB, max " + TABLE_BYTES_MAX / 2 ** 20 + " MiB");
 }
-function probeRandomBytes(randomBytes3, length) {
-  if (randomBytes3 === void 0)
+function probeRandomBytes(randomBytes4, length) {
+  if (randomBytes4 === void 0)
     return void 0;
-  afunction(randomBytes3, "randomBytes");
+  afunction(randomBytes4, "randomBytes");
   try {
-    const probe = randomBytes3(length);
+    const probe = randomBytes4(length);
     if (!isBytes2(probe) || probe.length !== length)
       return void 0;
   } catch {
     return void 0;
   }
-  return randomBytes3;
+  return randomBytes4;
 }
 function validateMSMPoints(points, c) {
   aarray(points, "points");
@@ -3356,9 +3356,9 @@ var ScalarMultiplier = class {
   baseCanBeBlinded;
   bits;
   // Parametrized with a given Point class (not individual point)
-  constructor(Point, randomBytes3) {
+  constructor(Point, randomBytes4) {
     validatePointCons(Point);
-    this.randomBytes = probeRandomBytes(randomBytes3, BLIND_BYTES);
+    this.randomBytes = probeRandomBytes(randomBytes4, BLIND_BYTES);
     this.Point = Point;
     this.BASE = Point.BASE;
     this.ZERO = Point.ZERO;
@@ -3499,11 +3499,11 @@ var ScalarMultiplier = class {
       table[i] = table[i - 1].add(point);
     const windows = Math.ceil(bits / W);
     let acc = this.ZERO;
-    for (let window = windows - 1; window >= 0; window--) {
-      if (window !== windows - 1)
+    for (let window2 = windows - 1; window2 >= 0; window2--) {
+      if (window2 !== windows - 1)
         for (let d = 0; d < W; d++)
           acc = acc.double();
-      const digit = Number(n >> BigInt(window * W) & mask);
+      const digit = Number(n >> BigInt(window2 * W) & mask);
       let sel = table[0];
       for (let i = 1; i < size; i++)
         sel = i === digit ? table[i] : sel;
@@ -3603,6 +3603,102 @@ function createKeygen(randomSecretKey, getPublicKey) {
     return { secretKey, publicKey: getPublicKey(secretKey) };
   };
 }
+
+// node_modules/@noble/curves/abstract/fft.js
+function checkU32(n, title = "n") {
+  if (typeof n !== "number")
+    throw new TypeError(`wrong u32 integer "${title}": expected number, got type=${typeof n}`);
+  if (!Number.isSafeInteger(n) || n < 0 || n > 4294967295)
+    throw new RangeError(`wrong u32 integer "${title}": expected 0..4294967295, got ${n}`);
+  return n;
+}
+function isPowerOfTwo(x) {
+  checkU32(x, "x");
+  return (x & x - 1) === 0 && x !== 0;
+}
+function reverseBits(n, bits) {
+  checkU32(n);
+  if (typeof bits !== "number")
+    throw new TypeError('"bits" expected number, got type=' + typeof bits);
+  if (!Number.isSafeInteger(bits) || bits < 0 || bits > 32)
+    throw new Error(`expected integer 0 <= bits <= 32, got ${bits}`);
+  let reversed = 0;
+  for (let i = 0; i < bits; i++, n >>>= 1)
+    reversed = reversed << 1 | n & 1;
+  return reversed >>> 0;
+}
+function log2(n) {
+  checkU32(n);
+  return 31 - Math.clz32(n);
+}
+function bitReversalInplace(values) {
+  if (!values || typeof values !== "object" || typeof values.length !== "number")
+    throw new TypeError('"values" expected array-like, got type=' + typeof values);
+  const n = values.length;
+  if (!isPowerOfTwo(n))
+    throw new Error("expected positive power-of-two length, got " + n);
+  const bits = log2(n);
+  for (let i = 0; i < n; i++) {
+    const j = reverseBits(i, bits);
+    if (i < j) {
+      const tmp = values[i];
+      values[i] = values[j];
+      values[j] = tmp;
+    }
+  }
+  return values;
+}
+var FFTCore = (F2, coreOpts) => {
+  validateObject(coreOpts, { N: "number", roots: "object", dit: "boolean" }, { invertButterflies: "boolean", skipStages: "number", brp: "boolean" }, "coreOpts");
+  const { N: N2, roots, dit, invertButterflies = false, skipStages = 0, brp = true } = coreOpts;
+  checkU32(N2, "coreOpts.N");
+  const bits = log2(N2);
+  if (!isPowerOfTwo(N2))
+    throw new Error("FFT: Polynomial size should be power of two");
+  checkU32(skipStages, "coreOpts.skipStages");
+  const maxSkipStages = bits === 0 ? 0 : bits - 1;
+  if (skipStages > maxSkipStages)
+    throw new Error(`FFT: wrong skipStages: expected 0 <= skipStages <= ${maxSkipStages}`);
+  if (roots.length !== N2)
+    throw new Error(`FFT: wrong roots length: expected ${N2}, got ${roots.length}`);
+  const isDit = dit !== invertButterflies;
+  return (values) => {
+    if (values.length !== N2)
+      throw new Error("FFT: wrong Polynomial length");
+    if (dit && brp)
+      bitReversalInplace(values);
+    for (let i = 0, g = 1; i < bits - skipStages; i++) {
+      const s = dit ? i + 1 + skipStages : bits - i;
+      const m = 1 << s;
+      const m2 = m >> 1;
+      const stride = N2 >> s;
+      for (let k = 0; k < N2; k += m) {
+        for (let j = 0, grp = g++; j < m2; j++) {
+          const rootPos = invertButterflies ? dit ? N2 - grp : grp : j * stride;
+          const i0 = k + j;
+          const i1 = k + j + m2;
+          const omega = roots[rootPos];
+          const b = values[i1];
+          const a = values[i0];
+          if (isDit) {
+            const t = F2.mul(b, omega);
+            values[i0] = F2.add(a, t);
+            values[i1] = F2.sub(a, t);
+          } else if (invertButterflies) {
+            values[i0] = F2.add(b, a);
+            values[i1] = F2.mul(F2.sub(b, a), omega);
+          } else {
+            values[i0] = F2.add(a, b);
+            values[i1] = F2.mul(F2.sub(a, b), omega);
+          }
+        }
+      }
+    }
+    if (!dit && brp)
+      bitReversalInplace(values);
+    return values;
+  };
+};
 
 // node_modules/@noble/hashes/hmac.js
 var _HMAC = class {
@@ -3869,7 +3965,7 @@ function weierstrass(params, extraOpts = {}) {
     randomBytes: "function"
   });
   const { endo: endoOpts, allowInfinityPoint, clearCofactor, isTorsionFree, fromBytes, toBytes } = extraOpts;
-  const randomBytes3 = extraOpts.randomBytes === void 0 ? randomBytes2 : extraOpts.randomBytes;
+  const randomBytes4 = extraOpts.randomBytes === void 0 ? randomBytes2 : extraOpts.randomBytes;
   if (endoOpts) {
     if (!Fp2.is0(CURVE.a) || typeof endoOpts.beta !== "bigint" || !Array.isArray(endoOpts.basises)) {
       throw new Error('invalid endo: expected "beta": bigint and "basises": array');
@@ -4286,7 +4382,7 @@ function weierstrass(params, extraOpts = {}) {
     }
   }
   const normalize = (points) => normalizeZ(Point, points);
-  const wnaf = new ScalarMultiplier(Point, randomBytes3);
+  const wnaf = new ScalarMultiplier(Point, randomBytes4);
   if (wnaf.bits >= 6)
     Point.BASE.precompute(6);
   Object.freeze(Point.prototype);
@@ -4387,12 +4483,12 @@ function ecdsa(Point, hash, ecdsaOpts = {}) {
     bits2int_modN: "function"
   });
   const opts = Object.assign({}, ecdsaOpts);
-  const randomBytes3 = opts.randomBytes === void 0 ? randomBytes2 : opts.randomBytes;
+  const randomBytes4 = opts.randomBytes === void 0 ? randomBytes2 : opts.randomBytes;
   const hmac2 = opts.hmac === void 0 ? (key, msg) => hmac(hash_, key, msg) : opts.hmac;
   const { Fp: Fp2, Fn } = Point;
   const { ORDER: CURVE_ORDER, BITS: fnBits } = Fn;
   const blindLength = getMinHashLength(CURVE_ORDER);
-  const csprng = probeRandomBytes(randomBytes3, blindLength);
+  const csprng = probeRandomBytes(randomBytes4, blindLength);
   const { keygen, getPublicKey, getSharedSecret, utils, lengths } = ecdh(Point, opts);
   const defaultSigOpts = {
     prehash: true,
@@ -4488,11 +4584,11 @@ function ecdsa(Point, hash, ecdsaOpts = {}) {
       const h = bits2int_modN(abytes2(messageHash, void 0, "msgHash"));
       const u1 = Fn.create(-h * ir);
       const u22 = Fn.create(s * ir);
-      const Q = Point.BASE.mulAddUnsafe(u1, R, u22);
-      if (Q.is0())
+      const Q2 = Point.BASE.mulAddUnsafe(u1, R, u22);
+      if (Q2.is0())
         throw new Error("invalid recovery: point at infinify");
-      Q.assertValidity();
-      return Q;
+      Q2.assertValidity();
+      return Q2;
     }
     // Signatures should be low-s, to prevent malleability.
     hasHighS() {
@@ -4545,7 +4641,7 @@ function ecdsa(Point, hash, ecdsaOpts = {}) {
       throw new Error("invalid private key");
     const seedArgs = [int2octets(d), int2octets(h1int)];
     if (extraEntropy != null && extraEntropy !== false) {
-      const e = extraEntropy === true ? randomBytes3(lengths.secretKey) : extraEntropy;
+      const e = extraEntropy === true ? randomBytes4(lengths.secretKey) : extraEntropy;
       seedArgs.push(abytes2(e, void 0, "extraEntropy"));
     }
     const seed = concatBytes2(...seedArgs);
@@ -4912,6 +5008,12 @@ var Keccak = class _Keccak {
 };
 var genKeccak = (suffix, blockLen, outputLen, info = {}) => createHasher(() => new Keccak(blockLen, suffix, outputLen), info);
 var keccak_256 = /* @__PURE__ */ genKeccak(1, 136, 32);
+var genShake = (suffix, blockLen, outputLen, info = {}) => createHasher((opts = {}) => {
+  opts = checkOpts({}, opts);
+  return new Keccak(blockLen, suffix, opts.dkLen === void 0 ? outputLen : opts.dkLen, true);
+}, info);
+var shake128 = /* @__PURE__ */ genShake(31, 168, 16, /* @__PURE__ */ oidNist(11));
+var shake256 = /* @__PURE__ */ genShake(31, 136, 32, /* @__PURE__ */ oidNist(12));
 
 // src/address.ts
 var ADDRESS_BYTES = 20;
@@ -4957,6 +5059,14 @@ function ed25519Address(publicKey) {
   if (publicKey.length !== 32) throw new TypeError("Expected a 32-byte Ed25519 public key");
   return addressFromBytes(keccak(import_buffer.Buffer.from("Hydoria/ed25519-account/v1", "ascii"), publicKey).subarray(12));
 }
+function fnDsa512Address(publicKey) {
+  if (publicKey.length !== 897) throw new TypeError("Expected an 897-byte FN-DSA-512 public key");
+  return addressFromBytes(keccak(import_buffer.Buffer.from("Hydoria/fndsa512-account/v1", "ascii"), publicKey).subarray(12));
+}
+function mlDsa65Address(publicKey) {
+  if (publicKey.length !== 1952) throw new TypeError("Expected a 1952-byte ML-DSA-65 public key");
+  return addressFromBytes(keccak(import_buffer.Buffer.from("Hydoria/mldsa65-account/v1", "ascii"), publicKey).subarray(12));
+}
 var MAX_SUBACCOUNTS_V1 = 32;
 function subAccountAddressV1(master, index) {
   if (!Number.isInteger(index) || index < 0 || index >= MAX_SUBACCOUNTS_V1) throw new TypeError(`Sub-account index must be 0..${MAX_SUBACCOUNTS_V1 - 1}`);
@@ -4984,6 +5094,9 @@ function isProtocolAddress(address) {
 }
 
 // src/signing.ts
+var import_buffer6 = __toESM(require_buffer(), 1);
+
+// src/codec/codec.ts
 var import_buffer3 = __toESM(require_buffer(), 1);
 
 // src/crypto.ts
@@ -5015,7 +5128,7 @@ function edwards(params, extraOpts = {}) {
   if (FpLegendre(Fp2, CURVE.d) !== -1)
     throw new Error("edwards: CURVE.d must be a non-square in Fp for complete addition formulas");
   validateObject(opts, {}, { uvRatio: "function", randomBytes: "function" });
-  const randomBytes3 = opts.randomBytes === void 0 ? randomBytes2 : opts.randomBytes;
+  const randomBytes4 = opts.randomBytes === void 0 ? randomBytes2 : opts.randomBytes;
   const MASK = _2n5 << BigInt(Fp2.BYTES * 8) - _1n6;
   function isOdd(n) {
     if (!Fp2.isOdd)
@@ -5160,16 +5273,16 @@ function edwards(params, extraOpts = {}) {
       const A = Fp2.sqr(X1);
       const B2 = Fp2.sqr(Y1);
       const C = Fp2.mul(Fp2.sqr(Z1), _2n5);
-      const D = mulA(A);
+      const D2 = mulA(A);
       const x1y1 = Fp2.addN(X1, Y1);
       const E = Fp2.sub(Fp2.subN(Fp2.sqr(x1y1), A), B2);
-      const G = Fp2.addN(D, B2);
-      const F = Fp2.subN(G, C);
-      const H = Fp2.subN(D, B2);
-      const X3 = Fp2.mul(E, F);
+      const G = Fp2.addN(D2, B2);
+      const F2 = Fp2.subN(G, C);
+      const H = Fp2.subN(D2, B2);
+      const X3 = Fp2.mul(E, F2);
       const Y3 = Fp2.mul(G, H);
       const T3 = Fp2.mul(E, H);
-      const Z3 = Fp2.mul(F, G);
+      const Z3 = Fp2.mul(F2, G);
       return new Point(X3, Y3, Z3, T3);
     }
     // Fast algo for adding 2 Extended Points.
@@ -5183,15 +5296,15 @@ function edwards(params, extraOpts = {}) {
       const A = Fp2.mul(X1, X2);
       const B2 = Fp2.mul(Y1, Y2);
       const C = Fp2.mul(Fp2.mulN(T1, d), T2);
-      const D = Fp2.mul(Z1, Z2);
+      const D2 = Fp2.mul(Z1, Z2);
       const E = Fp2.sub(Fp2.subN(Fp2.mulN(Fp2.addN(X1, Y1), Fp2.addN(X2, Y2)), A), B2);
-      const F = Fp2.subN(D, C);
-      const G = Fp2.addN(D, C);
+      const F2 = Fp2.subN(D2, C);
+      const G = Fp2.addN(D2, C);
       const H = Fp2.sub(B2, mulA(A));
-      const X3 = Fp2.mul(E, F);
+      const X3 = Fp2.mul(E, F2);
       const Y3 = Fp2.mul(G, H);
       const T3 = Fp2.mul(E, H);
-      const Z3 = Fp2.mul(F, G);
+      const Z3 = Fp2.mul(F2, G);
       return new Point(X3, Y3, Z3, T3);
     }
     subtract(other) {
@@ -5276,7 +5389,7 @@ function edwards(params, extraOpts = {}) {
     }
   }
   const normalize = (points) => normalizeZ(Point, points);
-  const wnaf = new ScalarMultiplier(Point, randomBytes3);
+  const wnaf = new ScalarMultiplier(Point, randomBytes4);
   if (wnaf.bits >= 6)
     Point.BASE.precompute(6);
   Object.freeze(Point.prototype);
@@ -5308,7 +5421,7 @@ function eddsa(Point, cHash, eddsaOpts = {}) {
     if (outputLen !== expectedLen)
       throw new Error(`hash.outputLen must be ${expectedLen}, got ${outputLen}`);
   }
-  const randomBytes3 = opts.randomBytes === void 0 ? randomBytes2 : opts.randomBytes;
+  const randomBytes4 = opts.randomBytes === void 0 ? randomBytes2 : opts.randomBytes;
   const toMontgomery2 = opts.toMontgomery;
   const toMontgomerySecret2 = opts.toMontgomerySecret;
   const adjustScalarBytes2 = opts.adjustScalarBytes === void 0 ? (bytes2) => bytes2 : opts.adjustScalarBytes;
@@ -5398,7 +5511,7 @@ function eddsa(Point, cHash, eddsaOpts = {}) {
     seed: _size
   };
   function randomSecretKey(seed) {
-    seed = seed === void 0 ? randomBytes3(lengths.seed) : seed;
+    seed = seed === void 0 ? randomBytes4(lengths.seed) : seed;
     return abytes2(seed, lengths.seed, "seed");
   }
   function isValidSecretKey(key) {
@@ -5557,286 +5670,22 @@ function verifyEd25519(message, publicKey, signature) {
   }
 }
 
-// src/signing.ts
-var MAX_MULTISIG_MEMBERS_V1 = 16;
-var DOMAIN_TYPE = "EIP712Domain(string name,string version,uint256 chainId,bytes32 salt)";
-var ACTION_TYPE = "Action(address account,address signer,uint64 nonce,uint16 module,uint16 action,bytes32 payload)";
-var ED25519_ACTION_PREFIX = import_buffer3.Buffer.from("Hydoria/action/v1\0", "ascii");
-var keccak256 = (...parts) => import_buffer3.Buffer.from(keccak_256(import_buffer3.Buffer.concat(parts)));
-var ascii = (text) => import_buffer3.Buffer.from(text, "ascii");
-function word(value) {
-  if (value < 0n || value >= 1n << 256n) throw new TypeError("EIP-712 word out of range");
-  return import_buffer3.Buffer.from(value.toString(16).padStart(64, "0"), "hex");
-}
-function domainParts(domain) {
-  if (typeof domain?.evmChainId !== "bigint" || domain.evmChainId <= 0n || domain.evmChainId >= 1n << 64n || typeof domain.chainDomain !== "string" || !/^[0-9a-f]{64}$/.test(domain.chainDomain) || /^0+$/.test(domain.chainDomain)) {
-    throw new TypeError("Signing domain needs a nonzero u64 EVM chain ID and a nonzero 32-byte chain domain");
-  }
-  return { chainId: domain.evmChainId, salt: import_buffer3.Buffer.from(domain.chainDomain, "hex") };
-}
-function signingDomainSeparatorV1(domain) {
-  const { chainId, salt } = domainParts(domain);
-  return keccak256(keccak256(ascii(DOMAIN_TYPE)), keccak256(ascii("Hydoria")), keccak256(ascii("1")), word(chainId), salt);
-}
-function actionFields(action) {
-  if (typeof action.nonce !== "bigint" || action.nonce < 0n || action.nonce >= 1n << 64n || !Number.isInteger(action.module) || action.module < 0 || action.module > 65535 || !Number.isInteger(action.action) || action.action < 0 || action.action > 65535) {
-    throw new TypeError("Invalid action identity");
-  }
-  return { account: addressBytes(action.account), signer: addressBytes(action.signer), payload: keccak256(action.payload) };
-}
-function actionDigestV1(domain, action) {
-  const fields2 = actionFields(action);
-  const struct = keccak256(
-    keccak256(ascii(ACTION_TYPE)),
-    word(BigInt(`0x${fields2.account.toString("hex")}`)),
-    word(BigInt(`0x${fields2.signer.toString("hex")}`)),
-    word(action.nonce),
-    word(BigInt(action.module)),
-    word(BigInt(action.action)),
-    fields2.payload
-  );
-  return keccak256(import_buffer3.Buffer.from([25, 1]), signingDomainSeparatorV1(domain), struct);
-}
-function actionTypedDataV1(domain, action) {
-  const { chainId, salt } = domainParts(domain);
-  const fields2 = actionFields(action);
-  return {
-    types: {
-      EIP712Domain: [
-        { name: "name", type: "string" },
-        { name: "version", type: "string" },
-        { name: "chainId", type: "uint256" },
-        { name: "salt", type: "bytes32" }
-      ],
-      Action: [
-        { name: "account", type: "address" },
-        { name: "signer", type: "address" },
-        { name: "nonce", type: "uint64" },
-        { name: "module", type: "uint16" },
-        { name: "action", type: "uint16" },
-        { name: "payload", type: "bytes32" }
-      ]
-    },
-    primaryType: "Action",
-    domain: { name: "Hydoria", version: "1", chainId: chainId.toString(), salt: `0x${salt.toString("hex")}` },
-    message: {
-      account: parseAddress(action.account),
-      signer: parseAddress(action.signer),
-      nonce: action.nonce.toString(),
-      module: action.module,
-      action: action.action,
-      payload: `0x${fields2.payload.toString("hex")}`
-    }
-  };
-}
-function ed25519ActionMessageV1(digest) {
-  if (digest.length !== 32) throw new TypeError("Expected a 32-byte digest");
-  return import_buffer3.Buffer.concat([ED25519_ACTION_PREFIX, digest]);
-}
-function proofBytes(proof) {
-  const width = proof?.kind === "wallet" ? 33 : proof?.kind === "ed25519" ? 32 : 0;
-  if (width === 0 || typeof proof.publicKey !== "string" || !new RegExp(`^[0-9a-f]{${width * 2}}$`).test(proof.publicKey) || typeof proof.signature !== "string" || !/^[0-9a-f]{128}$/.test(proof.signature)) {
-    throw new TypeError("Invalid key proof");
-  }
-  return { tag: proof.kind === "wallet" ? 1 : 2, publicKey: import_buffer3.Buffer.from(proof.publicKey, "hex"), signature: import_buffer3.Buffer.from(proof.signature, "hex") };
-}
-function keyProofAddressV1(proof) {
-  const { tag, publicKey } = proofBytes(proof);
-  return tag === 1 ? walletAddress(publicKey) : ed25519Address(publicKey);
-}
-function keyProofSignerV1(proof, digest) {
-  const { tag, publicKey, signature } = proofBytes(proof);
-  if (digest.length !== 32) throw new TypeError("Expected a 32-byte digest");
-  const valid = tag === 1 ? (() => {
-    try {
-      return secp256k1.verify(signature, digest, publicKey, { prehash: false, lowS: true });
-    } catch {
-      return false;
-    }
-  })() : verifyEd25519(ed25519ActionMessageV1(digest), publicKey, signature);
-  if (!valid) throw new TypeError("Invalid key proof signature");
-  return keyProofAddressV1(proof);
-}
-function walletProofFromSignatureV1(digest, signature) {
-  const hex = typeof signature === "string" ? signature.replace(/^0x/, "") : "";
-  if (digest.length !== 32 || !/^[0-9a-fA-F]{130}$/.test(hex)) throw new TypeError("Expected a 65-byte wallet signature");
-  const bytes2 = import_buffer3.Buffer.from(hex, "hex");
-  const v = bytes2[64];
-  const recovery = v >= 27 ? v - 27 : v;
-  if (recovery !== 0 && recovery !== 1) throw new TypeError("Invalid wallet signature recovery byte");
-  const recovered = secp256k1.Signature.fromBytes(bytes2.subarray(0, 64), "compact").addRecoveryBit(recovery);
-  const publicKey = recovered.recoverPublicKey(digest).toBytes(true);
-  const lowS = recovered.hasHighS() ? new secp256k1.Signature(recovered.r, secp256k1.Point.CURVE().n - recovered.s) : recovered;
-  const proof = Object.freeze({
-    kind: "wallet",
-    publicKey: import_buffer3.Buffer.from(publicKey).toString("hex"),
-    signature: import_buffer3.Buffer.from(lowS.toBytes("compact")).toString("hex")
-  });
-  keyProofSignerV1(proof, digest);
-  return proof;
-}
-function encodeKeyProofV1(proof) {
-  const { tag, publicKey, signature } = proofBytes(proof);
-  return import_buffer3.Buffer.concat([import_buffer3.Buffer.from([tag]), publicKey, signature]);
-}
-function decodeKeyProofV1(bytes2, offset) {
-  const tag = bytes2[offset];
-  const width = tag === 1 ? 33 : tag === 2 ? 32 : 0;
-  if (width === 0) throw new TypeError("Unknown key proof kind");
-  const end = offset + 1 + width + 64;
-  if (end > bytes2.length) throw new TypeError("Truncated key proof");
-  const proof = Object.freeze({
-    kind: tag === 1 ? "wallet" : "ed25519",
-    publicKey: bytes2.subarray(offset + 1, offset + 1 + width).toString("hex"),
-    signature: bytes2.subarray(offset + 1 + width, end).toString("hex")
-  });
-  return { proof, next: end };
-}
-function canonicalMultisigV1(value) {
-  if (!Array.isArray(value?.members) || value.members.length === 0 || value.members.length > MAX_MULTISIG_MEMBERS_V1) {
-    throw new TypeError(`A multisig has 1 to ${MAX_MULTISIG_MEMBERS_V1} members`);
-  }
-  const members = value.members.map((member) => parseAddress(member, "member")).sort();
-  members.forEach((member, i) => {
-    accountBytes(member, "member");
-    if (i > 0 && members[i - 1] === member) throw new TypeError("Multisig members must be distinct");
-  });
-  if (!Number.isInteger(value.threshold) || value.threshold < 1 || value.threshold > members.length) {
-    throw new TypeError("Multisig threshold must be between 1 and its member count");
-  }
-  return Object.freeze({ threshold: value.threshold, members: Object.freeze(members) });
-}
-function encodeMultisigV1(value) {
-  const multisig = canonicalMultisigV1(value);
-  return import_buffer3.Buffer.concat([import_buffer3.Buffer.from([multisig.threshold, multisig.members.length]), ...multisig.members.map((m) => addressBytes(m))]);
-}
-function decodeMultisigV1(bytes2, offset) {
-  if (offset + 2 > bytes2.length) throw new TypeError("Truncated multisig");
-  const threshold = bytes2[offset], count2 = bytes2[offset + 1];
-  const end = offset + 2 + 20 * count2;
-  if (count2 > MAX_MULTISIG_MEMBERS_V1 || end > bytes2.length) throw new TypeError("Invalid multisig");
-  const members = Array.from({ length: count2 }, (_, i) => addressFromBytes(bytes2.subarray(offset + 2 + 20 * i, offset + 22 + 20 * i)));
-  const multisig = canonicalMultisigV1({ threshold, members });
-  if (multisig.members.some((member, i) => member !== members[i])) throw new TypeError("Multisig members are not in canonical order");
-  return { multisig, next: end };
-}
-function verifyMultisigProofsV1(multisig, digest, proofs) {
-  const canonical = canonicalMultisigV1(multisig);
-  if (proofs.length < canonical.threshold || proofs.length > canonical.members.length) throw new TypeError("Multisig proof count is outside the threshold");
-  let previous;
-  for (const proof of proofs) {
-    const signer = keyProofSignerV1(proof, digest);
-    if (previous !== void 0 && previous >= signer) throw new TypeError("Multisig proofs must be in ascending signer order");
-    if (!canonical.members.includes(signer)) throw new TypeError("A multisig proof is not a member's");
-    previous = signer;
-  }
-}
-function sortMultisigProofsV1(proofs) {
-  return proofs.map((proof) => ({ proof, address: keyProofAddressV1(proof) })).sort((a, b) => a.address < b.address ? -1 : a.address > b.address ? 1 : 0).map((entry) => entry.proof);
-}
-
-// src/signer.ts
-var import_buffer4 = __toESM(require_buffer(), 1);
-async function createWebCryptoEd25519SignerV1(keys) {
-  const { privateKey, publicKey } = keys;
-  if (privateKey?.type !== "private" || publicKey?.type !== "public" || privateKey.algorithm.name !== "Ed25519" || publicKey.algorithm.name !== "Ed25519" || !privateKey.usages.includes("sign")) {
-    throw new TypeError("An Ed25519 signing key pair is required");
-  }
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle) throw new Error("Web Crypto signing requires HTTPS or localhost");
-  const rawPublicKey = new Uint8Array(await subtle.exportKey("raw", publicKey));
-  const signMessage = async (message) => new Uint8Array(await subtle.sign("Ed25519", privateKey, Uint8Array.from(message)));
-  const challenge = new TextEncoder().encode("Hydoria/SDK/WebCrypto-key-check/v1");
-  if (!verifyEd25519(challenge, rawPublicKey, await signMessage(challenge))) {
-    throw new TypeError("Ed25519 public and private keys do not match");
-  }
-  return Object.freeze({ publicKey: import_buffer4.Buffer.from(rawPublicKey).toString("hex"), address: ed25519Address(rawPublicKey), signMessage });
-}
-async function ed25519KeyProofV1(signer, signingDigest) {
-  if (!/^[0-9a-f]{64}$/.test(signingDigest) || !/^[0-9a-f]{64}$/.test(signer.publicKey)) {
-    throw new TypeError("Expected a 32-byte signing digest and Ed25519 key");
-  }
-  const message = ed25519ActionMessageV1(import_buffer4.Buffer.from(signingDigest, "hex"));
-  const signature = import_buffer4.Buffer.from(await signer.signMessage(message));
-  if (!verifyEd25519(message, import_buffer4.Buffer.from(signer.publicKey, "hex"), signature)) throw new TypeError("The signer's signature does not verify");
-  return Object.freeze({ kind: "ed25519", publicKey: signer.publicKey, signature: signature.toString("hex") });
-}
-
-// src/signin.ts
-var import_buffer5 = __toESM(require_buffer(), 1);
-var SIGN_IN_TYPE = "SignIn(address account,string site,string origin,bytes32 nonce,uint64 expiresMs)";
-var DOMAIN_TYPE2 = [
-  { name: "name", type: "string" },
-  { name: "version", type: "string" },
-  { name: "chainId", type: "uint256" },
-  { name: "salt", type: "bytes32" }
-];
-function fields(signIn) {
-  const text = (value, label) => {
-    if (typeof value !== "string" || value.length === 0 || value.length > 256 || !/^[\x20-\x7e]+$/.test(value)) {
-      throw new TypeError(`Sign-in ${label} must be 1 to 256 printable ASCII characters`);
-    }
-    return value;
-  };
-  if (typeof signIn?.nonce !== "string" || !/^[0-9a-f]{64}$/.test(signIn.nonce)) throw new TypeError("Sign-in nonce must be 32 bytes of hex");
-  if (typeof signIn.expiresMs !== "bigint" || signIn.expiresMs <= 0n || signIn.expiresMs >= 1n << 64n) {
-    throw new TypeError("Sign-in expiry must be a nonzero millisecond time");
-  }
-  return { account: parseAddress(signIn.account, "account"), site: text(signIn.site, "site"), origin: text(signIn.origin, "origin") };
-}
-var word2 = (value) => import_buffer5.Buffer.from(value.toString(16).padStart(64, "0"), "hex");
-function signInDigestV1(domain, signIn) {
-  const f = fields(signIn);
-  const struct = keccak256(
-    keccak256(import_buffer5.Buffer.from(SIGN_IN_TYPE, "ascii")),
-    word2(BigInt(f.account)),
-    keccak256(import_buffer5.Buffer.from(f.site, "ascii")),
-    keccak256(import_buffer5.Buffer.from(f.origin, "ascii")),
-    import_buffer5.Buffer.from(signIn.nonce, "hex"),
-    word2(signIn.expiresMs)
-  );
-  return keccak256(import_buffer5.Buffer.from([25, 1]), signingDomainSeparatorV1(domain), struct);
-}
-function signInTypedDataV1(domain, signIn) {
-  const f = fields(signIn);
-  signingDomainSeparatorV1(domain);
-  return {
-    types: {
-      EIP712Domain: DOMAIN_TYPE2,
-      SignIn: [
-        { name: "account", type: "address" },
-        { name: "site", type: "string" },
-        { name: "origin", type: "string" },
-        { name: "nonce", type: "bytes32" },
-        { name: "expiresMs", type: "uint64" }
-      ]
-    },
-    primaryType: "SignIn",
-    domain: { name: "Hydoria", version: "1", chainId: domain.evmChainId.toString(), salt: `0x${domain.chainDomain}` },
-    message: { account: f.account, site: f.site, origin: f.origin, nonce: `0x${signIn.nonce}`, expiresMs: signIn.expiresMs.toString() }
-  };
-}
-function signInSignerV1(domain, signIn, proof) {
-  return keyProofSignerV1(proof, signInDigestV1(domain, signIn));
-}
-
-// src/products/evm.ts
-var import_buffer7 = __toESM(require_buffer(), 1);
-
 // src/codec/codec.ts
-var import_buffer6 = __toESM(require_buffer(), 1);
-var FRAME_V2_FORMAT = import_buffer6.Buffer.from("843f36b2b881ab3a", "hex");
+var FRAME_V2_FORMAT = import_buffer3.Buffer.from("843f36b2b881ab3a", "hex");
 var FRAME_V2_ENVELOPE_SCHEMA = 1;
 var FRAME_V2_FLAGS = 0;
 var NATIVE_INTENT_SCHEMA_V2 = 4;
 var MAX_NATIVE_INTENT_BYTES_V2 = 2108197;
 var MAX_NATIVE_MODULE_BATCH_PAYLOAD_BYTES_V2 = 2100005;
 var MAX_NATIVE_CONTROL_PAYLOAD_BYTES_V2 = 64 * 1024;
+function controlPayloadLimit(kind, version) {
+  return kind === NATIVE_CONTROL_KINDS_V2.setMultisig && version === 2 ? 13 + 2 + MAX_MULTISIG_MEMBERS_V1 * (20 + 1 + KEY_SCHEMES_V1.mldsa65.publicKeyBytes + KEY_SCHEMES_V1.mldsa65.signatureBytes) : MAX_NATIVE_CONTROL_PAYLOAD_BYTES_V2;
+}
 function unsignedBigEndianV1(value, width) {
   if (typeof value !== "bigint" || !Number.isInteger(width) || width <= 0 || value < 0n || value >= 1n << BigInt(8 * width)) {
     throw new TypeError(`Expected unsigned ${width * 8}-bit bigint`);
   }
-  const bytes2 = import_buffer6.Buffer.alloc(width);
+  const bytes2 = import_buffer3.Buffer.alloc(width);
   let remaining = value;
   for (let index = width - 1; index >= 0; index -= 1) {
     bytes2[index] = Number(remaining & 0xffn);
@@ -5856,20 +5705,47 @@ function unsignedLeb128V1(value, width) {
     if (remaining !== 0n) byte |= 128;
     bytes2.push(byte);
   } while (remaining !== 0n);
-  return import_buffer6.Buffer.from(bytes2);
+  return import_buffer3.Buffer.from(bytes2);
+}
+var KEY_SCHEMES_V1 = {
+  secp256k1: { byte: 1, publicKeyBytes: 33, signatureBytes: 64 },
+  ed25519: { byte: 2, publicKeyBytes: 32, signatureBytes: 64 },
+  mldsa65: { byte: 3, publicKeyBytes: 1952, signatureBytes: 3309 },
+  fndsa512: { byte: 4, publicKeyBytes: 897, signatureBytes: 666 }
+};
+function keySchemeV1(scheme, label) {
+  if (!Object.hasOwn(KEY_SCHEMES_V1, scheme)) throw new TypeError(`${label} names no key scheme`);
+  return KEY_SCHEMES_V1[scheme];
+}
+function encodeSchemeKeyV1(value, label) {
+  const scheme = keySchemeV1(value.scheme, label);
+  return import_buffer3.Buffer.concat([import_buffer3.Buffer.from([scheme.byte]), fixedHexV1(value.key, scheme.publicKeyBytes, label)]);
+}
+function decodeSchemeKeyV1(bytes2, label) {
+  for (const [scheme, { byte, publicKeyBytes }] of Object.entries(KEY_SCHEMES_V1))
+    if (bytes2[0] === byte && bytes2.length === 1 + publicKeyBytes)
+      return { scheme, key: import_buffer3.Buffer.from(bytes2.subarray(1)).toString("hex") };
+  throw new TypeError(`${label} is not a key of a known scheme`);
+}
+function schemeKeyIdV1(key) {
+  return sha256Bytes(import_buffer3.Buffer.from("Hydoria/key-id/v1\0"), encodeSchemeKeyV1(key, "key")).toString("hex");
+}
+function encodeSchemeSignatureV1(value, label) {
+  const scheme = keySchemeV1(value.scheme, label);
+  return import_buffer3.Buffer.concat([import_buffer3.Buffer.from([scheme.byte]), fixedHexV1(value.signature, scheme.signatureBytes, label)]);
 }
 function fixedHexV1(value, length, label, nonzero2 = false) {
   if (typeof value !== "string" || value.length !== length * 2 || !/^[0-9a-fA-F]+$/.test(value)) {
     throw new TypeError(`${label} must be ${length}-byte hex without prefix`);
   }
-  const bytes2 = import_buffer6.Buffer.from(value, "hex");
+  const bytes2 = import_buffer3.Buffer.from(value, "hex");
   if (nonzero2 && bytes2.every((byte) => byte === 0)) {
     throw new TypeError(`${label} must be nonzero`);
   }
   return bytes2;
 }
 function sha256DomainV1(domain, bytes2) {
-  return sha256Bytes(import_buffer6.Buffer.from(domain, "utf8"), bytes2);
+  return sha256Bytes(import_buffer3.Buffer.from(domain, "utf8"), bytes2);
 }
 function canonicalFrameV2(tag, schema, payload2, maximumPayloadBytes) {
   if (!/^[A-Z0-9]{4}$/.test(tag)) {
@@ -5881,10 +5757,10 @@ function canonicalFrameV2(tag, schema, payload2, maximumPayloadBytes) {
   if (!Number.isSafeInteger(maximumPayloadBytes) || maximumPayloadBytes <= 0 || payload2.byteLength > maximumPayloadBytes || payload2.byteLength > 4294967295) {
     throw new TypeError("Canonical frame payload exceeds its registered bound");
   }
-  return import_buffer6.Buffer.concat([
+  return import_buffer3.Buffer.concat([
     FRAME_V2_FORMAT,
-    import_buffer6.Buffer.from([FRAME_V2_ENVELOPE_SCHEMA, FRAME_V2_FLAGS]),
-    import_buffer6.Buffer.from(tag, "ascii"),
+    import_buffer3.Buffer.from([FRAME_V2_ENVELOPE_SCHEMA, FRAME_V2_FLAGS]),
+    import_buffer3.Buffer.from(tag, "ascii"),
     unsignedBigEndianV1(BigInt(schema), 2),
     unsignedBigEndianV1(BigInt(payload2.byteLength), 4),
     payload2
@@ -5896,8 +5772,8 @@ function encodeIntentPreconditionsV2(value) {
   if (notBefore !== void 0 && last !== void 0 && notBefore > last) {
     throw new TypeError("Invalid precondition window");
   }
-  return import_buffer6.Buffer.concat([
-    import_buffer6.Buffer.from([(value?.expectedStateRoot === void 0 ? 0 : 1) | (value?.gas === void 0 ? 0 : 2)]),
+  return import_buffer3.Buffer.concat([
+    import_buffer3.Buffer.from([(value?.expectedStateRoot === void 0 ? 0 : 1) | (value?.gas === void 0 ? 0 : 2)]),
     ...value?.expectedStateRoot === void 0 ? [] : [fixedHexV1(value.expectedStateRoot, 32, "expectedStateRoot")],
     optionalU64BigEndianV1(notBefore),
     optionalU64BigEndianV1(last),
@@ -5906,7 +5782,7 @@ function encodeIntentPreconditionsV2(value) {
 }
 function encodeNativeGasBudgetV1(value) {
   if (value.policyRevision <= 0n || value.maximumUnits <= 0n) throw new TypeError("Invalid Native gas budget");
-  return import_buffer6.Buffer.concat([unsignedBigEndianV1(value.policyRevision, 8), unsignedBigEndianV1(value.maximumUnits, 8)]);
+  return import_buffer3.Buffer.concat([unsignedBigEndianV1(value.policyRevision, 8), unsignedBigEndianV1(value.maximumUnits, 8)]);
 }
 function nativeExecutionTagV1(execution2) {
   switch (execution2) {
@@ -5943,8 +5819,8 @@ function encodeModulePaymentV1(payment) {
   if (payment.domain !== "spot" && payment.domain !== "perp" || payment.maximumAmount < 0n) {
     throw new TypeError("Invalid Native module payment allowance");
   }
-  return import_buffer6.Buffer.concat([
-    import_buffer6.Buffer.from([payment.domain === "spot" ? 1 : 2]),
+  return import_buffer3.Buffer.concat([
+    import_buffer3.Buffer.from([payment.domain === "spot" ? 1 : 2]),
     asset,
     accountBytes(payment.recipient, "payment.recipient"),
     unsignedBigEndianV1(payment.maximumAmount, 16)
@@ -5955,8 +5831,8 @@ function encodeNativeModuleBodyV2(canonicalBatch, execution2, preconditions, pay
   if (canonicalBatch.byteLength === 0 || canonicalBatch.byteLength > MAX_NATIVE_INTENT_BYTES_V2) {
     throw new TypeError("Invalid canonical module batch length");
   }
-  return import_buffer6.Buffer.concat([
-    import_buffer6.Buffer.from([payment === void 0 ? 3 : 4, nativeExecutionTagV1(execution2)]),
+  return import_buffer3.Buffer.concat([
+    import_buffer3.Buffer.from([payment === void 0 ? 3 : 4, nativeExecutionTagV1(execution2)]),
     ...payment === void 0 ? [] : [encodeModulePaymentV1(payment)],
     encodeIntentPreconditionsV2(preconditions),
     unsignedBigEndianV1(BigInt(canonicalBatch.byteLength), 4),
@@ -5996,13 +5872,13 @@ function encodeNativeKernelControlBodyV2(control) {
   if (!Number.isInteger(control.version) || control.version < 1 || control.version > 65535) {
     throw new TypeError("Invalid Native control version");
   }
-  if (control.payload.byteLength > MAX_NATIVE_CONTROL_PAYLOAD_BYTES_V2) {
-    throw new TypeError("Native control payload exceeds 64 KiB");
+  if (control.payload.byteLength > controlPayloadLimit(control.kind, control.version)) {
+    throw new TypeError("Native control payload exceeds its byte limit");
   }
-  return import_buffer6.Buffer.concat([
-    import_buffer6.Buffer.from([2]),
+  return import_buffer3.Buffer.concat([
+    import_buffer3.Buffer.from([2]),
     unsignedBigEndianV1(BigInt(owner), 2),
-    import_buffer6.Buffer.from([control.kind]),
+    import_buffer3.Buffer.from([control.kind]),
     unsignedBigEndianV1(BigInt(control.version), 2),
     optionalU64BigEndianV1(control.expectedRevision),
     encodeIntentPreconditionsV2(control.preconditions),
@@ -6020,7 +5896,7 @@ function prepareNativeIntentV2(header2, body) {
   if (typeof header2.nonce !== "bigint" || header2.nonce < 0n || header2.nonce >= 1n << 64n) {
     throw new TypeError("nonce must be an unsigned 64-bit bigint");
   }
-  const canonical = canonicalFrameV2("NUI6", NATIVE_INTENT_SCHEMA_V2, import_buffer6.Buffer.concat([
+  const canonical = canonicalFrameV2("NUI6", NATIVE_INTENT_SCHEMA_V2, import_buffer3.Buffer.concat([
     chainDomain,
     account,
     signer,
@@ -6055,18 +5931,18 @@ function nativeIntentTypedDataV2(prepared) {
     nonce: prepared.nonce,
     module: prepared.module,
     action: prepared.action,
-    payload: import_buffer6.Buffer.from(prepared.canonicalIntent, "hex")
+    payload: import_buffer3.Buffer.from(prepared.canonicalIntent, "hex")
   });
 }
 function assembleSignedNativeIntentV2(prepared, proof) {
-  const intent = import_buffer6.Buffer.from(prepared.canonicalIntent, "hex");
+  const intent = import_buffer3.Buffer.from(prepared.canonicalIntent, "hex");
   const inspected = inspectNativeIntentBytesV2(intent);
   const digest = actionDigestV1(prepared.domain, { ...inspected, payload: intent });
   if (inspected.requestId !== prepared.requestId || digest.toString("hex") !== prepared.signingDigest) {
     throw new TypeError("Native signing material does not bind the exact intent");
   }
   const encoded = encodeNativeProofV1(proof, digest, inspected.account, inspected.signer);
-  const canonicalFrame = canonicalFrameV2("NUP7", NATIVE_INTENT_SCHEMA_V2, import_buffer6.Buffer.concat([
+  const canonicalFrame = canonicalFrameV2("NUP7", NATIVE_INTENT_SCHEMA_V2, import_buffer3.Buffer.concat([
     unsignedBigEndianV1(BigInt(intent.length), 4),
     intent,
     encoded
@@ -6076,7 +5952,7 @@ function assembleSignedNativeIntentV2(prepared, proof) {
 function encodeNativeProofV1(proof, digest, account, signer) {
   if (proof?.kind === "key") {
     if (keyProofSignerV1(proof.proof, digest) !== signer) throw new TypeError("The proof is not the header signer's");
-    return import_buffer6.Buffer.concat([import_buffer6.Buffer.from([1]), encodeKeyProofV1(proof.proof)]);
+    return import_buffer3.Buffer.concat([import_buffer3.Buffer.from([1]), encodeKeyProofV1(proof.proof)]);
   }
   if (proof?.kind !== "multisig" || !Array.isArray(proof.proofs) || proof.proofs.length === 0 || proof.proofs.length > MAX_MULTISIG_MEMBERS_V1) {
     throw new TypeError(`A multisig proof carries 1 to ${MAX_MULTISIG_MEMBERS_V1} member proofs`);
@@ -6088,7 +5964,7 @@ function encodeNativeProofV1(proof, digest, account, signer) {
     if (previous !== void 0 && previous >= address) throw new TypeError("Multisig proofs must be in ascending signer order");
     previous = address;
   }
-  return import_buffer6.Buffer.concat([import_buffer6.Buffer.from([2, proof.proofs.length]), ...proof.proofs.map(encodeKeyProofV1)]);
+  return import_buffer3.Buffer.concat([import_buffer3.Buffer.from([2, proof.proofs.length]), ...proof.proofs.map(encodeKeyProofV1)]);
 }
 function prepareNativeControlV2(header2, control) {
   return prepareNativeIntentV2(header2, encodeNativeKernelControlBodyV2({
@@ -6098,9 +5974,9 @@ function prepareNativeControlV2(header2, control) {
 }
 function nativeLegIdV3(requestId, ordinal) {
   if (!Number.isInteger(ordinal) || ordinal < 0 || ordinal > 255) throw new TypeError("Invalid leg ordinal");
-  return sha256DomainV1("G6/leg/v3\0", import_buffer6.Buffer.concat([
+  return sha256DomainV1("G6/leg/v3\0", import_buffer3.Buffer.concat([
     fixedHexV1(requestId, 32, "requestId"),
-    import_buffer6.Buffer.from([ordinal])
+    import_buffer3.Buffer.from([ordinal])
   ])).toString("hex");
 }
 function inspectNativeIntentV2(canonicalIntent, maximumFrameBytes) {
@@ -6134,7 +6010,7 @@ function boundedHex(value, maximumBytes2) {
   if (!Number.isSafeInteger(maximumBytes2) || maximumBytes2 <= 0 || typeof value !== "string" || value.length === 0 || value.length / 2 > maximumBytes2 || !/^(?:[0-9a-f]{2})+$/.test(value)) {
     throw new TypeError("Expected bounded lowercase hex without prefix");
   }
-  return import_buffer6.Buffer.from(value, "hex");
+  return import_buffer3.Buffer.from(value, "hex");
 }
 function inspectNativeIntentBytesV2(intent) {
   const request = new ExactNativeReaderV3(exactFramePayloadV3(intent, "NUI6", NATIVE_INTENT_SCHEMA_V2, MAX_NATIVE_INTENT_BYTES_V2));
@@ -6208,7 +6084,7 @@ function inspectNativeIntentBytesV2(intent) {
       throw new TypeError("Native control revision mismatch");
     }
     gas = readIntentPreconditionsV2(request);
-    const payload2 = request.lengthPrefixed(MAX_NATIVE_CONTROL_PAYLOAD_BYTES_V2, 0);
+    const payload2 = request.lengthPrefixed(controlPayloadLimit(controlKind, controlVersion), 0);
     body = Object.freeze({
       kind: "kernel-control",
       ownerDomain,
@@ -6298,6 +6174,14 @@ var ExactNativeReaderV3 = class {
   address() {
     return addressFromBytes(this.take(20));
   }
+  /** A key behind its scheme byte, as long as its scheme makes it. */
+  schemeKey() {
+    const byte = this.bytes[this.offset];
+    const entry = Object.entries(KEY_SCHEMES_V1).find(([, scheme]) => scheme.byte === byte);
+    if (!entry) throw new TypeError("Unknown key scheme");
+    this.offset += 1;
+    return { scheme: entry[0], key: this.take(entry[1].publicKeyBytes).toString("hex") };
+  }
   u128() {
     const bytes2 = this.take(16);
     let value = 0n;
@@ -6330,12 +6214,1311 @@ var ExactNativeReaderV3 = class {
   }
 };
 function optionalU64BigEndianV1(value) {
-  return value === void 0 ? import_buffer6.Buffer.from([0]) : import_buffer6.Buffer.concat([import_buffer6.Buffer.from([1]), unsignedBigEndianV1(value, 8)]);
+  return value === void 0 ? import_buffer3.Buffer.from([0]) : import_buffer3.Buffer.concat([import_buffer3.Buffer.from([1]), unsignedBigEndianV1(value, 8)]);
+}
+
+// node_modules/@noble/post-quantum/utils.js
+/*! noble-post-quantum - MIT License (c) 2024 Paul Miller (paulmillr.com) */
+var abytesDoc = abytes;
+var randomBytes3 = randomBytes;
+function aarray2(item, title, inner = () => {
+}) {
+  if (!Array.isArray(item))
+    throw new TypeError(`"${title}" expected array, got type=${typeof item}`);
+  for (let i = 0; i < item.length; i++)
+    inner(item[i], `${title}[${i}]`);
+  return item;
+}
+function aobject3(value, title = "object") {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new TypeError(title === "object" ? "expected valid options object" : `"${title}" expected object, got type=${typeof value}`);
+  return value;
+}
+function equalBytes(a, b) {
+  a = abytes(a);
+  b = abytes(b);
+  if (a.length !== b.length)
+    return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++)
+    diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+function validateOpts(opts) {
+  if (isBytes(opts))
+    throw new TypeError('"opts" expected object, got Uint8Array');
+  aobject3(opts, "opts");
+  const proto = Object.getPrototypeOf(opts);
+  if (proto !== null && proto !== Object.prototype)
+    throw new TypeError('"opts" expected a plain object');
+}
+var VER_OPT_KEYS = /* @__PURE__ */ Object.freeze([
+  "context"
+]);
+var SIG_OPT_KEYS = /* @__PURE__ */ Object.freeze([
+  "context",
+  "extraEntropy"
+]);
+function checkOptKeys(opts, allowed) {
+  validateOpts(opts);
+  const normalized = Object.assign(/* @__PURE__ */ Object.create(null), opts);
+  for (const [k, v] of Object.entries(normalized)) {
+    if (v === void 0)
+      continue;
+    if (!allowed.includes(k))
+      throw new TypeError('unexpected option "' + String(k) + '"; expected one of: ' + allowed.join(", "));
+  }
+  return Object.freeze(normalized);
+}
+function validateVerOpts(opts, allowed = VER_OPT_KEYS) {
+  const normalized = checkOptKeys(opts, allowed);
+  if (normalized.context !== void 0)
+    abytes(normalized.context, void 0, "opts.context");
+  return normalized;
+}
+function validateSigOpts2(opts, allowed = SIG_OPT_KEYS) {
+  const normalized = checkOptKeys(opts, allowed);
+  if (normalized.context !== void 0)
+    abytes(normalized.context, void 0, "opts.context");
+  if (normalized.extraEntropy !== false && normalized.extraEntropy !== void 0)
+    abytes(normalized.extraEntropy, void 0, "opts.extraEntropy");
+  return normalized;
+}
+function splitCoder(label, ...lengths) {
+  const getLength = (c) => typeof c === "number" ? c : c.bytesLen;
+  const bytesLen = lengths.reduce((sum, a) => sum + getLength(a), 0);
+  return {
+    bytesLen,
+    encode: (bufs) => {
+      const res = new Uint8Array(bytesLen);
+      for (let i = 0, pos = 0; i < lengths.length; i++) {
+        const c = lengths[i];
+        const l = getLength(c);
+        const b = typeof c === "number" ? bufs[i] : c.encode(bufs[i]);
+        abytes(b, l, label);
+        res.set(b, pos);
+        if (typeof c !== "number")
+          b.fill(0);
+        pos += l;
+      }
+      return res;
+    },
+    decode: (buf) => {
+      abytes(buf, bytesLen, label);
+      const res = [];
+      for (const c of lengths) {
+        const l = getLength(c);
+        const b = buf.subarray(0, l);
+        res.push(typeof c === "number" ? b : c.decode(b));
+        buf = buf.subarray(l);
+      }
+      return res;
+    }
+  };
+}
+function vecCoder(c, vecLen) {
+  const coder = c;
+  const bytesLen = vecLen * coder.bytesLen;
+  return {
+    bytesLen,
+    encode: (u3) => {
+      const uArr = aarray2(u3, "u");
+      if (uArr.length !== vecLen)
+        throw new RangeError(`vecCoder.encode: wrong length=${uArr.length}. Expected: ${vecLen}`);
+      const res = new Uint8Array(bytesLen);
+      for (let i = 0, pos = 0; i < uArr.length; i++) {
+        const b = coder.encode(uArr[i]);
+        res.set(b, pos);
+        b.fill(0);
+        pos += b.length;
+      }
+      return res;
+    },
+    decode: (a) => {
+      abytes(a, bytesLen);
+      const r = [];
+      for (let i = 0; i < a.length; i += coder.bytesLen)
+        r.push(coder.decode(a.subarray(i, i + coder.bytesLen)));
+      return r;
+    }
+  };
+}
+function cleanBytes(...list) {
+  for (const t of list) {
+    if (Array.isArray(t))
+      for (const b of t)
+        b.fill(0);
+    else
+      t.fill(0);
+  }
+}
+function getMask(bits) {
+  anumber(bits, "bits");
+  if (bits > 32)
+    throw new RangeError('"bits" expected <= 32, got ' + bits);
+  return bits === 32 ? 4294967295 : ~(-1 << bits) >>> 0;
+}
+var EMPTY = /* @__PURE__ */ Uint8Array.of();
+function getMessage(msg, ctx = EMPTY) {
+  abytes(msg, void 0, "msg");
+  abytes(ctx, void 0, "ctx");
+  if (ctx.length > 255)
+    throw new RangeError("context should be 255 bytes or less");
+  return concatBytes(new Uint8Array([0, ctx.length]), ctx, msg);
+}
+var oidNistP = /* @__PURE__ */ Uint8Array.from([6, 9, 96, 134, 72, 1, 101, 3, 4, 2]);
+var XOF_OID_OUTPUT_LEN = /* @__PURE__ */ (() => ({
+  "060960864801650304020b": 32,
+  // id-shake128, SHAKE128(M, 256)
+  "060960864801650304020c": 64
+  // id-shake256, SHAKE256(M, 512)
+}))();
+function checkHash(hash, requiredStrength = 0) {
+  if (typeof hash !== "function" || typeof hash.create !== "function")
+    throw new TypeError('"hash" expected hash function, got type=' + typeof hash);
+  ahash(hash);
+  anumber(requiredStrength, "requiredStrength");
+  const oid = hash.oid;
+  abytes(oid, void 0, "hash.oid");
+  if (!equalBytes(oid.subarray(0, 10), oidNistP))
+    throw new Error('"hash.oid" is invalid: expected NIST hash');
+  const xofLen = XOF_OID_OUTPUT_LEN[bytesToHex(oid)];
+  if (xofLen !== void 0 && hash.outputLen !== xofLen) {
+    throw new Error("Pre-hash XOF output length must be " + xofLen + " bytes for this OID, got: " + hash.outputLen);
+  }
+  const collisionResistance = hash.outputLen * 8 / 2;
+  if (requiredStrength > collisionResistance) {
+    throw new Error("Pre-hash security strength too low: " + collisionResistance + ", required: " + requiredStrength);
+  }
+}
+function getMessagePrehash(hash, msg, ctx = EMPTY) {
+  checkHash(hash);
+  abytes(msg, void 0, "msg");
+  abytes(ctx, void 0, "ctx");
+  if (ctx.length > 255)
+    throw new RangeError("context should be 255 bytes or less");
+  const hashed = hash(msg);
+  return concatBytes(new Uint8Array([1, ctx.length]), ctx, hash.oid, hashed);
+}
+
+// node_modules/@noble/post-quantum/_crystals.js
+/*! noble-post-quantum - MIT License (c) 2024 Paul Miller (paulmillr.com) */
+var genCrystals = (opts) => {
+  const { newPoly: newPoly2, N: N2, Q: Q2, F: F2, ROOT_OF_UNITY: ROOT_OF_UNITY2, brvBits, isKyber } = opts;
+  const mod2 = (a, modulo = Q2) => {
+    const result = a % modulo | 0;
+    return (result >= 0 ? result | 0 : modulo + result | 0) | 0;
+  };
+  const smod = (a, modulo = Q2) => {
+    const r = mod2(a, modulo) | 0;
+    return (r > modulo >> 1 ? r - modulo | 0 : r) | 0;
+  };
+  function getZettas() {
+    const out = newPoly2(N2);
+    for (let i = 0; i < N2; i++) {
+      const b = reverseBits(i, brvBits);
+      const p = BigInt(ROOT_OF_UNITY2) ** BigInt(b) % BigInt(Q2);
+      out[i] = Number(p) | 0;
+    }
+    return out;
+  }
+  const nttZetas = getZettas();
+  const inv = (_a) => {
+    throw new Error("not implemented");
+  };
+  const field = isKyber ? {
+    add: (a, b) => {
+      const r = a + b | 0;
+      return r >= Q2 ? r - Q2 | 0 : r;
+    },
+    sub: (a, b) => {
+      const r = a - b | 0;
+      return r < 0 ? r + Q2 | 0 : r;
+    },
+    mul: (a, b) => mod2((a | 0) * (b | 0)) | 0,
+    inv
+  } : {
+    add: (a, b) => mod2((a | 0) + (b | 0)) | 0,
+    sub: (a, b) => mod2((a | 0) - (b | 0)) | 0,
+    mul: (a, b) => mod2((a | 0) * (b | 0)) | 0,
+    inv
+  };
+  const nttOpts = {
+    N: N2,
+    roots: nttZetas,
+    invertButterflies: true,
+    skipStages: isKyber ? 1 : 0,
+    brp: false
+  };
+  const dif = FFTCore(field, { dit: false, ...nttOpts });
+  const dit = FFTCore(field, { dit: true, ...nttOpts });
+  const NTT = {
+    encode: (r) => {
+      return dif(r);
+    },
+    decode: (r) => {
+      dit(r);
+      for (let i = 0; i < r.length; i++)
+        r[i] = mod2(F2 * r[i]);
+      return r;
+    }
+  };
+  const bitsCoder = (d, c) => {
+    for (let i = 0, bufLen = 0; i < N2; i++) {
+      bufLen += d;
+      if (bufLen > 32)
+        getMask(bufLen);
+      bufLen %= 8;
+    }
+    const mask = getMask(d);
+    const bytesLen = d * (N2 / 8);
+    return {
+      bytesLen,
+      encode: (poly_) => {
+        const poly = poly_;
+        const r = new Uint8Array(bytesLen);
+        for (let i = 0, buf = 0, bufLen = 0, pos = 0; i < poly.length; i++) {
+          buf |= (c.encode(poly[i]) & mask) << bufLen;
+          bufLen += d;
+          for (; bufLen >= 8; bufLen -= 8, buf >>= 8)
+            r[pos++] = buf & 255;
+        }
+        return r;
+      },
+      decode: (bytes2) => {
+        const r = newPoly2(N2);
+        for (let i = 0, buf = 0, bufLen = 0, pos = 0; i < bytes2.length; i++) {
+          buf |= bytes2[i] << bufLen;
+          bufLen += 8;
+          for (; bufLen >= d; bufLen -= d, buf >>= d)
+            r[pos++] = c.decode(buf & mask);
+        }
+        return r;
+      }
+    };
+  };
+  return {
+    mod: mod2,
+    smod,
+    nttZetas,
+    NTT: {
+      encode: (r) => NTT.encode(r),
+      decode: (r) => NTT.decode(r)
+    },
+    bitsCoder
+  };
+};
+var createXofShake = (shake) => (seed, blockLen) => {
+  if (!blockLen)
+    blockLen = shake.blockLen;
+  const _seed = new Uint8Array(seed.length + 2);
+  _seed.set(seed);
+  const seedLen = seed.length;
+  const buf = new Uint8Array(blockLen);
+  let h = shake.create({});
+  let calls = 0;
+  let xofs = 0;
+  return {
+    stats: () => ({ calls, xofs }),
+    get: (x, y) => {
+      _seed[seedLen + 0] = x;
+      _seed[seedLen + 1] = y;
+      h.destroy();
+      h = shake.create({}).update(_seed);
+      calls++;
+      return () => {
+        xofs++;
+        return h.xofInto(buf);
+      };
+    },
+    clean: () => {
+      h.destroy();
+      cleanBytes(buf, _seed);
+    }
+  };
+};
+var XOF128 = /* @__PURE__ */ createXofShake(shake128);
+var XOF256 = /* @__PURE__ */ createXofShake(shake256);
+
+// node_modules/@noble/post-quantum/ml-dsa.js
+/*! noble-post-quantum - MIT License (c) 2024 Paul Miller (paulmillr.com) */
+var INTERNAL_SIG_OPT_KEYS = /* @__PURE__ */ Object.freeze([
+  "extraEntropy",
+  "externalMu"
+]);
+var INTERNAL_VER_OPT_KEYS = /* @__PURE__ */ Object.freeze(["externalMu"]);
+function validateInternalOpts(opts, allowed) {
+  const normalized = checkOptKeys(opts, allowed);
+  if (normalized.externalMu !== void 0)
+    abool2(normalized.externalMu, "opts.externalMu");
+  return normalized;
+}
+var N = 256;
+var Q = 8380417;
+var ROOT_OF_UNITY = 1753;
+var F = 8347681;
+var D = 13;
+var GAMMA2_1 = Math.floor((Q - 1) / 88) | 0;
+var GAMMA2_2 = Math.floor((Q - 1) / 32) | 0;
+var PARAMS = /* @__PURE__ */ (() => Object.freeze({
+  2: Object.freeze({
+    K: 4,
+    L: 4,
+    D,
+    GAMMA1: 2 ** 17,
+    GAMMA2: GAMMA2_1,
+    TAU: 39,
+    ETA: 2,
+    OMEGA: 80
+  }),
+  3: Object.freeze({
+    K: 6,
+    L: 5,
+    D,
+    GAMMA1: 2 ** 19,
+    GAMMA2: GAMMA2_2,
+    TAU: 49,
+    ETA: 4,
+    OMEGA: 55
+  }),
+  5: Object.freeze({
+    K: 8,
+    L: 7,
+    D,
+    GAMMA1: 2 ** 19,
+    GAMMA2: GAMMA2_2,
+    TAU: 60,
+    ETA: 2,
+    OMEGA: 75
+  })
+}))();
+var newPoly = (n) => new Int32Array(n);
+var crystals = /* @__PURE__ */ genCrystals({
+  N,
+  Q,
+  F,
+  ROOT_OF_UNITY,
+  newPoly,
+  isKyber: false,
+  brvBits: 8
+});
+var id = (n) => n;
+var polyCoder = (d, compress = id, verify = id) => crystals.bitsCoder(d, {
+  encode: (i) => compress(verify(i)),
+  decode: (i) => verify(compress(i))
+});
+var polyAdd = (a_, b_) => {
+  const a = a_;
+  const b = b_;
+  for (let i = 0; i < a.length; i++)
+    a[i] = crystals.mod(a[i] + b[i]);
+  return a;
+};
+var polySub = (a_, b_) => {
+  const a = a_;
+  const b = b_;
+  for (let i = 0; i < a.length; i++)
+    a[i] = crystals.mod(a[i] - b[i]);
+  return a;
+};
+var polyShiftl = (p_) => {
+  const p = p_;
+  for (let i = 0; i < N; i++)
+    p[i] <<= D;
+  return p;
+};
+var polyChknorm = (p_, B2) => {
+  const p = p_;
+  for (let i = 0; i < N; i++)
+    if (Math.abs(crystals.smod(p[i])) >= B2)
+      return true;
+  return false;
+};
+var MultiplyNTTs = (a_, b_) => {
+  const a = a_;
+  const b = b_;
+  const c = newPoly(N);
+  for (let i = 0; i < a.length; i++)
+    c[i] = crystals.mod(a[i] * b[i]);
+  return c;
+};
+function RejNTTPoly(xof_) {
+  const xof = xof_;
+  const r = newPoly(N);
+  for (let j = 0; j < N; ) {
+    const b = xof();
+    if (b.length % 3)
+      throw new Error("RejNTTPoly: unaligned block");
+    for (let i = 0; j < N && i <= b.length - 3; i += 3) {
+      const t = (b[i + 0] | b[i + 1] << 8 | b[i + 2] << 16) & 8388607;
+      if (t < Q)
+        r[j++] = t;
+    }
+  }
+  return r;
+}
+function getDilithium(opts_) {
+  const opts = opts_;
+  const { K, L, GAMMA1, GAMMA2, TAU, ETA, OMEGA } = opts;
+  const { CRH_BYTES, TR_BYTES, C_TILDE_BYTES, XOF128: XOF1282, XOF256: XOF2562, securityLevel } = opts;
+  if (![2, 4].includes(ETA))
+    throw new Error("Wrong ETA");
+  if (![1 << 17, 1 << 19].includes(GAMMA1))
+    throw new Error("Wrong GAMMA1");
+  if (![GAMMA2_1, GAMMA2_2].includes(GAMMA2))
+    throw new Error("Wrong GAMMA2");
+  const BETA = TAU * ETA;
+  const decompose = (r) => {
+    const rPlus = crystals.mod(r);
+    const r0 = crystals.smod(rPlus, 2 * GAMMA2) | 0;
+    if (rPlus - r0 === Q - 1)
+      return { r1: 0 | 0, r0: r0 - 1 | 0 };
+    const r1 = Math.floor((rPlus - r0) / (2 * GAMMA2)) | 0;
+    return { r1, r0 };
+  };
+  const HighBits = (r) => decompose(r).r1;
+  const LowBits = (r) => decompose(r).r0;
+  const MakeHint = (z, r) => {
+    const res0 = z <= GAMMA2 || z > Q - GAMMA2 || z === Q - GAMMA2 && r === 0 ? 0 : 1;
+    return res0;
+  };
+  const HINT_M = Math.floor((Q - 1) / (2 * GAMMA2));
+  const UseHint = (h, r) => {
+    const { r1, r0 } = decompose(r);
+    if (h === 1)
+      return r0 > 0 ? crystals.mod(r1 + 1, HINT_M) | 0 : crystals.mod(r1 - 1, HINT_M) | 0;
+    return r1 | 0;
+  };
+  const Power2Round = (r) => {
+    const rPlus = crystals.mod(r);
+    const r0 = crystals.smod(rPlus, 2 ** D) | 0;
+    return { r1: Math.floor((rPlus - r0) / 2 ** D) | 0, r0 };
+  };
+  const hintCoder = {
+    bytesLen: OMEGA + K,
+    encode: (h_) => {
+      const h = h_;
+      if (h === false)
+        throw new Error("hint.encode: hint is false");
+      const res = new Uint8Array(OMEGA + K);
+      for (let i = 0, k = 0; i < K; i++) {
+        for (let j = 0; j < N; j++)
+          if (h[i][j] !== 0)
+            res[k++] = j;
+        res[OMEGA + i] = k;
+      }
+      return res;
+    },
+    decode: (buf) => {
+      const h = [];
+      let k = 0;
+      for (let i = 0; i < K; i++) {
+        const hi = newPoly(N);
+        if (buf[OMEGA + i] < k || buf[OMEGA + i] > OMEGA)
+          return false;
+        for (let j = k; j < buf[OMEGA + i]; j++) {
+          if (j > k && buf[j] <= buf[j - 1])
+            return false;
+          hi[buf[j]] = 1;
+        }
+        k = buf[OMEGA + i];
+        h.push(hi);
+      }
+      for (let j = k; j < OMEGA; j++)
+        if (buf[j] !== 0)
+          return false;
+      return h;
+    }
+  };
+  const ETACoder = polyCoder(ETA === 2 ? 3 : 4, (i) => ETA - i, (i) => {
+    if (!(-ETA <= i && i <= ETA))
+      throw new Error(`malformed key s1/s3 ${i} outside of ETA range [${-ETA}, ${ETA}]`);
+    return i;
+  });
+  const T0Coder = polyCoder(13, (i) => (1 << D - 1) - i);
+  const T1Coder = polyCoder(10);
+  const ZCoder = polyCoder(GAMMA1 === 1 << 17 ? 18 : 20, (i) => crystals.smod(GAMMA1 - i));
+  const W1Coder = polyCoder(GAMMA2 === GAMMA2_1 ? 6 : 4);
+  const W1Vec = vecCoder(W1Coder, K);
+  const publicCoder = splitCoder("publicKey", 32, vecCoder(T1Coder, K));
+  const secretCoder = splitCoder("secretKey", 32, 32, TR_BYTES, vecCoder(ETACoder, L), vecCoder(ETACoder, K), vecCoder(T0Coder, K));
+  const sigCoder = splitCoder("signature", C_TILDE_BYTES, vecCoder(ZCoder, L), hintCoder);
+  const CoefFromHalfByte = ETA === 2 ? (n) => n < 15 ? 2 - n % 5 : false : (n) => n < 9 ? 4 - n : false;
+  function RejBoundedPoly(xof_) {
+    const xof = xof_;
+    const r = newPoly(N);
+    for (let j = 0; j < N; ) {
+      const b = xof();
+      for (let i = 0; j < N && i < b.length; i += 1) {
+        const d1 = CoefFromHalfByte(b[i] & 15);
+        const d2 = CoefFromHalfByte(b[i] >> 4 & 15);
+        if (d1 !== false)
+          r[j++] = d1;
+        if (j < N && d2 !== false)
+          r[j++] = d2;
+      }
+    }
+    return r;
+  }
+  const SampleInBall = (seed) => {
+    const pre = newPoly(N);
+    const s = shake256.create({}).update(seed);
+    const buf = new Uint8Array(shake256.blockLen);
+    s.xofInto(buf);
+    const masks = buf.slice(0, 8);
+    for (let i = N - TAU, pos = 8, maskPos = 0, maskBit = 0; i < N; i++) {
+      let b = i + 1;
+      for (; b > i; ) {
+        b = buf[pos++];
+        if (pos < shake256.blockLen)
+          continue;
+        s.xofInto(buf);
+        pos = 0;
+      }
+      pre[i] = pre[b];
+      pre[b] = 1 - ((masks[maskPos] >> maskBit++ & 1) << 1);
+      if (maskBit >= 8) {
+        maskPos++;
+        maskBit = 0;
+      }
+    }
+    return pre;
+  };
+  const polyPowerRound = (p_) => {
+    const p = p_;
+    const res0 = newPoly(N);
+    const res1 = newPoly(N);
+    for (let i = 0; i < p.length; i++) {
+      const { r0, r1 } = Power2Round(p[i]);
+      res0[i] = r0;
+      res1[i] = r1;
+    }
+    return { r0: res0, r1: res1 };
+  };
+  const polyUseHint = (u_, h_) => {
+    const u3 = u_;
+    const h = h_;
+    for (let i = 0; i < N; i++)
+      u3[i] = UseHint(h[i], u3[i]);
+    return u3;
+  };
+  const polyMakeHint = (a_, b_) => {
+    const a = a_;
+    const b = b_;
+    const v = newPoly(N);
+    let cnt = 0;
+    for (let i = 0; i < N; i++) {
+      const h = MakeHint(a[i], b[i]);
+      v[i] = h;
+      cnt += h;
+    }
+    return { v, cnt };
+  };
+  const signRandBytes = 32;
+  const seedCoder = splitCoder("seed", 32, 64, 32);
+  const internal = Object.freeze({
+    info: Object.freeze({ type: "internal-ml-dsa" }),
+    lengths: Object.freeze({
+      secretKey: secretCoder.bytesLen,
+      publicKey: publicCoder.bytesLen,
+      seed: 32,
+      signature: sigCoder.bytesLen,
+      signRand: signRandBytes
+    }),
+    keygen: (seed) => {
+      const seedDst = new Uint8Array(32 + 2);
+      const randSeed = seed === void 0;
+      if (randSeed)
+        seed = randomBytes3(32);
+      abytesDoc(seed, 32, "seed");
+      seedDst.set(seed);
+      if (randSeed)
+        cleanBytes(seed);
+      seedDst[32] = K;
+      seedDst[33] = L;
+      const [rho, rhoPrime, K_] = seedCoder.decode(shake256(seedDst, { dkLen: seedCoder.bytesLen }));
+      const xofPrime = XOF2562(rhoPrime);
+      const s1 = [];
+      for (let i = 0; i < L; i++)
+        s1.push(RejBoundedPoly(xofPrime.get(i & 255, i >> 8 & 255)));
+      const s2 = [];
+      for (let i = L; i < L + K; i++)
+        s2.push(RejBoundedPoly(xofPrime.get(i & 255, i >> 8 & 255)));
+      const s1Hat = s1.map((i) => crystals.NTT.encode(i.slice()));
+      const t0 = [];
+      const t1 = [];
+      const xof = XOF1282(rho);
+      const t = newPoly(N);
+      for (let i = 0; i < K; i++) {
+        cleanBytes(t);
+        for (let j = 0; j < L; j++) {
+          const aij = RejNTTPoly(xof.get(j, i));
+          polyAdd(t, MultiplyNTTs(aij, s1Hat[j]));
+        }
+        crystals.NTT.decode(t);
+        const { r0, r1 } = polyPowerRound(polyAdd(t, s2[i]));
+        t0.push(r0);
+        t1.push(r1);
+      }
+      const publicKey = publicCoder.encode([rho, t1]);
+      const tr = shake256(publicKey, { dkLen: TR_BYTES });
+      const secretKey = secretCoder.encode([rho, K_, tr, s1, s2, t0]);
+      xof.clean();
+      xofPrime.clean();
+      cleanBytes(rho, rhoPrime, K_, s1, s2, s1Hat, t, t0, t1, tr, seedDst);
+      return {
+        publicKey,
+        secretKey
+      };
+    },
+    getPublicKey: (secretKey) => {
+      const [rho, _K, _tr, s1, s2, _t0] = secretCoder.decode(secretKey);
+      const xof = XOF1282(rho);
+      const s1Hat = s1.map((p) => crystals.NTT.encode(p.slice()));
+      const t1 = [];
+      const tmp = newPoly(N);
+      for (let i = 0; i < K; i++) {
+        tmp.fill(0);
+        for (let j = 0; j < L; j++) {
+          const aij = RejNTTPoly(xof.get(j, i));
+          polyAdd(tmp, MultiplyNTTs(aij, s1Hat[j]));
+        }
+        crystals.NTT.decode(tmp);
+        polyAdd(tmp, s2[i]);
+        const { r1 } = polyPowerRound(tmp);
+        t1.push(r1);
+      }
+      xof.clean();
+      cleanBytes(tmp, s1Hat, _t0, s1, s2);
+      return publicCoder.encode([rho, t1]);
+    },
+    // NOTE: random is optional.
+    sign: (msg, secretKey, opts2 = {}) => {
+      opts2 = validateSigOpts2(opts2, INTERNAL_SIG_OPT_KEYS);
+      opts2 = validateInternalOpts(opts2, INTERNAL_SIG_OPT_KEYS);
+      const { extraEntropy: random, externalMu = false } = opts2;
+      if (externalMu)
+        abytesDoc(msg, CRH_BYTES, "mu");
+      const ownRnd = random === false || random === void 0;
+      const rnd = random === false ? new Uint8Array(32) : random === void 0 ? randomBytes3(signRandBytes) : random;
+      abytesDoc(rnd, 32, "extraEntropy");
+      const decoded = (() => {
+        try {
+          return secretCoder.decode(secretKey);
+        } catch (error) {
+          if (ownRnd)
+            cleanBytes(rnd);
+          throw error;
+        }
+      })();
+      const [rho, _K, tr, s1, s2, t0] = decoded;
+      const A = [];
+      const xof = XOF1282(rho);
+      for (let i = 0; i < K; i++) {
+        const pv = [];
+        for (let j = 0; j < L; j++)
+          pv.push(RejNTTPoly(xof.get(j, i)));
+        A.push(pv);
+      }
+      xof.clean();
+      for (let i = 0; i < L; i++)
+        crystals.NTT.encode(s1[i]);
+      for (let i = 0; i < K; i++) {
+        crystals.NTT.encode(s2[i]);
+        crystals.NTT.encode(t0[i]);
+      }
+      const mu = externalMu ? msg : (
+        // 6: µ ← H(tr||M, 512)
+        //    ▷ Compute message representative µ
+        shake256.create({ dkLen: CRH_BYTES }).update(tr).update(msg).digest()
+      );
+      const rhoprime = shake256.create({ dkLen: CRH_BYTES }).update(_K).update(rnd).update(mu).digest();
+      if (ownRnd)
+        cleanBytes(rnd);
+      abytesDoc(rhoprime, CRH_BYTES);
+      const x256 = XOF2562(rhoprime, ZCoder.bytesLen);
+      main_loop: for (let kappa = 0; ; ) {
+        const y = [];
+        for (let i = 0; i < L; i++, kappa++)
+          y.push(ZCoder.decode(x256.get(kappa & 255, kappa >> 8)()));
+        const z = y.map((i) => crystals.NTT.encode(i.slice()));
+        const w = [];
+        for (let i = 0; i < K; i++) {
+          const wi = newPoly(N);
+          for (let j = 0; j < L; j++)
+            polyAdd(wi, MultiplyNTTs(A[i][j], z[j]));
+          crystals.NTT.decode(wi);
+          w.push(wi);
+        }
+        const w1 = w.map((j) => j.map(HighBits));
+        const cTilde = shake256.create({ dkLen: C_TILDE_BYTES }).update(mu).update(W1Vec.encode(w1)).digest();
+        const cHat = crystals.NTT.encode(SampleInBall(cTilde));
+        const cs1 = s1.map((i) => MultiplyNTTs(i, cHat));
+        for (let i = 0; i < L; i++) {
+          polyAdd(crystals.NTT.decode(cs1[i]), y[i]);
+          if (polyChknorm(cs1[i], GAMMA1 - BETA)) {
+            cleanBytes(cTilde, cs1, cHat, w1, w, z, y);
+            continue main_loop;
+          }
+        }
+        let cnt = 0;
+        const h = [];
+        for (let i = 0; i < K; i++) {
+          const cs2 = crystals.NTT.decode(MultiplyNTTs(s2[i], cHat));
+          const r0 = polySub(w[i], cs2).map(LowBits);
+          if (polyChknorm(r0, GAMMA2 - BETA)) {
+            cleanBytes(cTilde, cs1, cHat, w1, w, z, y, h, cs2, r0);
+            continue main_loop;
+          }
+          const ct0 = crystals.NTT.decode(MultiplyNTTs(t0[i], cHat));
+          if (polyChknorm(ct0, GAMMA2)) {
+            cleanBytes(cTilde, cs1, cHat, w1, w, z, y, h, cs2, r0, ct0);
+            continue main_loop;
+          }
+          polyAdd(r0, ct0);
+          const hint = polyMakeHint(r0, w1[i]);
+          h.push(hint.v);
+          cnt += hint.cnt;
+        }
+        if (cnt > OMEGA) {
+          cleanBytes(cTilde, cs1, cHat, w1, w, z, y, h);
+          continue;
+        }
+        x256.clean();
+        const res = sigCoder.encode([cTilde, cs1, h]);
+        cleanBytes(cTilde, cs1, h, cHat, w1, w, z, y, rhoprime, s1, s2, t0, ...A);
+        if (!externalMu)
+          cleanBytes(mu);
+        return res;
+      }
+      throw new Error("Unreachable code path reached, report this error");
+    },
+    verify: (sig, msg, publicKey, opts2 = {}) => {
+      opts2 = validateInternalOpts(opts2, INTERNAL_VER_OPT_KEYS);
+      const { externalMu = false } = opts2;
+      if (externalMu)
+        abytesDoc(msg, CRH_BYTES, "mu");
+      const [rho, t1] = publicCoder.decode(publicKey);
+      const tr = shake256(publicKey, { dkLen: TR_BYTES });
+      if (sig.length !== sigCoder.bytesLen)
+        return false;
+      const [cTilde, z, h] = sigCoder.decode(sig);
+      if (h === false)
+        return false;
+      for (let i = 0; i < L; i++)
+        if (polyChknorm(z[i], GAMMA1 - BETA))
+          return false;
+      const mu = externalMu ? msg : (
+        // 7: µ ← H(tr||M, 512)
+        shake256.create({ dkLen: CRH_BYTES }).update(tr).update(msg).digest()
+      );
+      const c = crystals.NTT.encode(SampleInBall(cTilde));
+      const zNtt = z.map((i) => i.slice());
+      for (let i = 0; i < L; i++)
+        crystals.NTT.encode(zNtt[i]);
+      const wTick1 = [];
+      const xof = XOF1282(rho);
+      for (let i = 0; i < K; i++) {
+        const ct12d = MultiplyNTTs(crystals.NTT.encode(polyShiftl(t1[i])), c);
+        const Az = newPoly(N);
+        for (let j = 0; j < L; j++) {
+          const aij = RejNTTPoly(xof.get(j, i));
+          polyAdd(Az, MultiplyNTTs(aij, zNtt[j]));
+        }
+        const wApprox = crystals.NTT.decode(polySub(Az, ct12d));
+        wTick1.push(polyUseHint(wApprox, h[i]));
+      }
+      xof.clean();
+      const c2 = shake256.create({ dkLen: C_TILDE_BYTES }).update(mu).update(W1Vec.encode(wTick1)).digest();
+      for (const t of h) {
+        const sum = t.reduce((acc, i) => acc + i, 0);
+        if (!(sum <= OMEGA))
+          return false;
+      }
+      for (const t of z)
+        if (polyChknorm(t, GAMMA1 - BETA))
+          return false;
+      return equalBytes(cTilde, c2);
+    }
+  });
+  return Object.freeze({
+    info: Object.freeze({ type: "ml-dsa" }),
+    internal,
+    securityLevel,
+    keygen: internal.keygen,
+    lengths: internal.lengths,
+    getPublicKey: internal.getPublicKey,
+    sign: (msg, secretKey, opts2 = {}) => {
+      opts2 = validateSigOpts2(opts2);
+      const M = getMessage(msg, opts2.context);
+      const res = internal.sign(M, secretKey, {
+        extraEntropy: opts2.extraEntropy,
+        externalMu: false
+      });
+      cleanBytes(M);
+      return res;
+    },
+    verify: (sig, msg, publicKey, opts2 = {}) => {
+      opts2 = validateVerOpts(opts2);
+      abytesDoc(sig, void 0, "signature");
+      return internal.verify(sig, getMessage(msg, opts2.context), publicKey, { externalMu: false });
+    },
+    prehash: (hash) => {
+      checkHash(hash, securityLevel);
+      const rawHash = hash;
+      return Object.freeze({
+        info: Object.freeze({ type: "hashml-dsa" }),
+        securityLevel,
+        lengths: internal.lengths,
+        keygen: internal.keygen,
+        getPublicKey: internal.getPublicKey,
+        sign: (msg, secretKey, opts2 = {}) => {
+          opts2 = validateSigOpts2(opts2);
+          const M = getMessagePrehash(rawHash, msg, opts2.context);
+          const res = internal.sign(M, secretKey, {
+            extraEntropy: opts2.extraEntropy,
+            externalMu: false
+          });
+          cleanBytes(M);
+          return res;
+        },
+        verify: (sig, msg, publicKey, opts2 = {}) => {
+          opts2 = validateVerOpts(opts2);
+          abytesDoc(sig, void 0, "signature");
+          return internal.verify(sig, getMessagePrehash(rawHash, msg, opts2.context), publicKey, {
+            externalMu: false
+          });
+        }
+      });
+    }
+  });
+}
+var ml_dsa65 = /* @__PURE__ */ (() => getDilithium({
+  ...PARAMS[3],
+  CRH_BYTES: 64,
+  TR_BYTES: 64,
+  C_TILDE_BYTES: 48,
+  XOF128,
+  XOF256,
+  securityLevel: 192
+}))();
+
+// src/keys.ts
+var import_buffer5 = __toESM(require_buffer(), 1);
+
+// src/fndsa.ts
+var import_buffer4 = __toESM(require_buffer(), 1);
+
+// src/fndsa-wasm.ts
+var FNDSA_WASM_BASE64 = "AGFzbQEAAAAB4AEcYAN/f38Bf2ACf38Bf2ACf38AYAV/f39/fwBgBH9/f38AYAN/f38AYA5/f39/f39/f39/f39/fwBgAn9+AGABfgF/YAF+AX5gA39+fgF/YAd/f39/f39/AGABfwF/YAABf2AAAGABfwBgAn5+AX5gBn9/f39/fwF/YAR/f39/AX9gBn9/f39/fwBgBX9/f39/AX9gBH9/f34AYAh/f39/f39/fwBgCH9/f39+fn5+AGAIf39/f39/f38Bf2AJf39/f39/f39/AGAKf39/f39/f39/fwBgB39/f39/f38BfwN4dwMEBQYHCAkKBQsEBQsLAwMMDAUNDgUPAgMFAgUQDw8CBREBBRISDw8FDBMFFAMFFA8DBQUFBAUDFQUMBQICDgIBDxIBFA4CDw8TBAUWDBcYGQsLCxMaEwIBDxsFBA4MAgICDw8PAQICBQQPAgABAAICAQICAgICBAUBcAESEgUDAQARBgkBfwFBgIDAAAsHKAUGbWVtb3J5AgACaW8AEwZrZXlnZW4AFARzaWduACkGdmVyaWZ5ADoJFwEAQQELEUNAamxtbnFyc3RkZWZnX2BrCoHVBXeEAQEBfyOAgICAAEEQayIFJICAgIAAIAVBCGogASACQYDIABCBgICAAAJAIANBgMgAIAUoAgwgBSgCCCIBayICa0sNAAJAIAJBA3QiAkUNACAAIANBA3RqIAAgAUEDdGogAvwKAAALIAVBEGokgICAgAAPC0HMv8CAAEErIAQQgoCAgAAAC0sAAkACQCACIANLDQAgASACSw0BIAAgAjYCBCAAIAE2AgAPC0EAIAIgA0GAn8KAABCKgICAAAALIAEgAiADQZCfwoAAEIqAgIAAAAtHAQF/I4CAgIAAQSBrIgMkgICAgAAgAyABNgIQIAMgADYCDCADQQE7ARwgAyACNgIYIAMgA0EMajYCFCADQRRqEMGAgIAAAAu3TA0Bfwt+AX8BfgR/An4CfwF+AX8FfgR/An4IfyOAgICAAEEQayIOJICAgIAAAkACQAJAAkACQAJAAkACQAJAAkACQAJAAkACQAJAAkACQAJAAkACQAJAAkACQAJAAkAgAUEBRw0AIAdFDQEgCUUNAiAJQQFGDQMgC0UNBCAGKQMAIQ8gCCkDACEQIAopAwAhESAIKQMIIRIgDkKAgICAgICA+D83AwggDkEIaiAPEISAgIAAQsgBIA4pAwgiE0IZiEL///8/g0KAgIDAAIQiFCAQQhmIQv///z+DQoCAgMAAhCIVfiAUIBBC////D4MiFn4iF0IZiKcgE0L///8PgyIYIBV+IhlCGYinaiAZp0H///8PcSAYIBZ+IhlCGYinaiAXp0H///8PcWoiGkEZdmqtfCIXIBogGadyQf///w9xQf///w9qQRl2rYQiGSAXQjeIIhuIIBlCAYOEIBNCNIinQf8PcSIcQX9qIh0gEEI0iKdB/w9xIhpBf2oiHnJBEHUiH0F/c6yDIhdCB4OIQgGDIBdCAoggEyAQhUKAgICAgICAgIB/g4R8IiBCGYhC////P4NCgICAwACEIhcgFX4gFyAWfiIhQhmIpyAgQv///w+DIhkgFX4iFUIZiKdqIBWnQf///w9xIBkgFn4iFUIZiKdqICGnQf///w9xaiIiQRl2aq18IhYgIiAVp3JB////D3FB////D2pBGXathCIVIBZCN4giFoggFUIBg4QgICAcQcxvaiIcIBpqIBunaiIiQcwXcyAfcSAic0G0CGqtQjSGfCIbQjSIp0H/D3EiIkF/aiIfIB5yQRB1IiNBf3OsgyIVQgKIIBsgEIVCgICAgICAgICAf4OEQsgBIBVCB4OIQgGDfCAiQcxvaiIeIBpqIBanaiIaQcwXcyAjcSAac0G0CGqtQjSGfCIVQv///////////wCDQsgBIBQgEkIZiEL///8/g0KAgIDAAIQiFn4gFCASQv///w+DIiB+IhBCGYinIBggFn4iFEIZiKdqIBSnQf///w9xIBggIH4iFEIZiKdqIBCnQf///w9xaiIaQRl2aq18IhAgGiAUp3JB////D3FB////D2pBGXathCIUIBBCN4giGIggFEIBg4QgHSASQjSIp0H/D3EiGkF/aiIjckEQdSIdQX9zrIMiEEIHg4hCAYMgEEICiCATIBKFQoCAgICAgICAgH+DhHwiFEIZiEL///8/g0KAgIDAAIQiECAWfiAQICB+IiFCGYinIBRC////D4MiEyAWfiIWQhmIp2ogFqdB////D3EgEyAgfiIWQhmIp2ogIadB////D3FqIiJBGXZqrXwiICAiIBanckH///8PcUH///8PakEZdq2EIhYgIEI3iCIgiCAWQgGDhCAUIBwgGmogGKdqIhxBzBdzIB1xIBxzQbQIaq1CNIZ8IiRCNIinQf8PcSIdQX9qIiIgI3JBEHUiHEF/c6yDIhRCAoggJCAShUKAgICAgICAgIB/g4RCyAEgFEIHg4hCAYN8IBogHWogIKdqQcxvaiIaQcwXcyAccSAac0G0CGqtQjSGfCISQv///////////wCDfSIUQn98IBWDIBSEQj+HIBUgEoWDIhYgFYUiFEI0iCIVp0H/D3EhGiARIBEgEUL///////////8AgyAaIBpB/w9qQQt2rUI3hiAUQgOGQvj///////8/g4RCACAaIBYgEoUiEkI0iCIWp0H/D3EiI2siHEEFdkEBca19IhhCgYCAgBCDQgGFIBxBH3GtIiCGQn98IiEgI0H/D2pBC3atQjeGIBJCA4ZC+P///////z+DhCAcQURqQRB1rIMiEoMgIXwgEoQiEkIgiCAShSAYgyAShSAgiCISfCASQgGGQgAgFSAWhUILiH2DfSISQgGEEIWAgIAAIhxrQYcgaiASQiCGIBKFQgAgHEEFdq19gyAShSAcQR9xrYYiEkI/h6dxrUI0hiASQguIfELIASASQv8Dg0L/A3wgEoRCCYhCB4OIQgGDfCISQv///////////wCDfSIVQn98gyAVhEI/hyARIBIgFEKAgICAgICAgIB/g3xCgICAgICAgICAf4UiEoWDIhWFIhRCNIgiEadB/w9xIhxB/w9qQQt2rUI3hiAUQgOGQvj///////8/g4RCACAcIBUgEoUiEkI0iCIVp0H/D3EiI2siGkEFdkEBca19IhZCgYCAgBCDQgGFIBpBH3GtIhiGQn98IiAgI0H/D2pBC3atQjeGIBJCA4ZC+P///////z+DhCAaQURqQRB1rIMiEoMgIHwgEoQiEkIgiCAShSAWgyAShSAYiCISfCASQgGGQgAgESAVhUILiH2DfSIRQgGEEIWAgIAAIRogBUUNBSAFQQFGDQYgBCkDACESIBwgGmtBhyBqIBFCIIYgEYVCACAaQQV2rX2DIBGFIBpBH3GthiIRQj+Hp3GtQjSGIBFCC4h8QsgBIBFC/wODQv8DfCARhEIJiEIHg4hCAYN8IBRCgICAgICAgICAf4N8EIaAgIAAIRQgACgC4AIiGkELTw0HIAQpAwghESAAIBIgGkEDdCkD2JHAgAAiFUIZiEL///8/g0KAgIDAAIQiFiAUQhmIQv///z+DQoCAgMAAhCIYfiAWIBRC////D4MiIH4iFkIZiKcgFUL///8PgyIhIBh+IhhCGYinaiAYp0H///8PcSAhICB+IhhCGYinaiAWp0H///8PcWoiGkEZdmqtfCIWIBogGKdyQf///w9xQf///w9qQRl2rYQiGCAWQjeIIhaIIBhCAYOEIBVCNIinQf8PcSIaQX9qIBRCNIinQf8PcSIcQX9qckEQdSIjQX9zrIMiGEICiCAVIBSFQoCAgICAgICAgH+DhELIASAYQgeDiEIBg3wgHCAaaiAWp2pBzG9qIhpBzBdzICNxIBpzQbQIaq1CNIZ8IhQQh4CAgACsIhggGEI/hyIVhSAVfSIVQgGEEIWAgIAAIRogACARIBQQh4CAgACsIiAgIEI/hyIUhSAUfSIWQgGEEIWAgIAAIRwgA0UNCCADQQFGDQkgAikDACEUIAQgFkIghiAWhEIAIBxBBXatfYMgFoUgHEEfca2GIhZCC4ggIEKAgICAgICAgIB/g4RBvQggHGsgFkI/h6dxrUI0hnxCyAEgFkL/A4NC/wN8IBaEQgmIQgeDiEIBg3wiIDcDCCAEIBVCIIYgFYRCACAaQQV2rX2DIBWFIBpBH3GthiIVQguIIBhCgICAgICAgICAf4OEQb0IIBprIBVCP4enca1CNIZ8QsgBIBVC/wODQv8DfCAVhEIJiEIHg4hCAYN8Ihg3AwAgAikDCCEVIA8QhoCAgAAhFiAAKALgAiIlQQtPDQogEkL///////////8AgyAYQv///////////wCDfSIPQn98IBKDIA+EQj+HIBhCgICAgICAgICAf4UiDyAShYMiJiAShSIYQjSIIienQf8PcSEaIBFC////////////AIMgIEL///////////8Ag30iEkJ/fCARgyAShEI/hyAgQoCAgICAgICAgH+FIiggEYWDIikgEYUiIUI0iCIqp0H/D3EhHCAaIBpB/w9qQQt2rUI3hiAYQgOGQvj///////8/g4RCACAaICYgD4UiEkI0iCIRp0H/D3EiK2siI0EFdkEBca19IiBCgYCAgBCDQgGFICNBH3GtIg+GQn98IiYgK0H/D2pBC3atQjeGIBJCA4ZC+P///////z+DhCAjQURqQRB1rIMiEoMgJnwgEoQiEkIgiCAShSAggyAShSAPiCISfCASQgGGQgAgJyARhUILiH2DfSISQgGEEIWAgIAAIiNrQYcgaiASQiCGIBKFQgAgI0EFdq19gyAShSAjQR9xrYYiEkI/h6dxrUI0hiASQguIfCAYQoCAgICAgICAgH+DfELIASASQv8Dg0L/A3wgEoRCCYhCB4OIQgGDfCISQhmIQv///z+DQoCAgMAAhCIYIBd+IBggGX4iEUIZiKcgEkL///8PgyIgIBd+Ig9CGYinaiAPp0H///8PcSAgIBl+Ig9CGYinaiARp0H///8PcWoiGkEZdmqtfCIRIBogD6dyQf///w9xQf///w9qQRl2rYQiDyARQjeIIhGIIA9CAYOEIBJCNIinQf8PcSIjQX9qIisgH3JBEHUiGkF/c6yDIg9CAoggEiAbhUKAgICAgICAgIB/g4RCyAEgD0IHg4hCAYN8ICMgHmogEadqIixBzBdzIBpxICxzQbQIaq1CNIZ8Ig9C////////////AIMgHCAcQf8PakELdq1CN4YgIUIDhkL4////////P4OEQgAgHCApICiFIhFCNIgiJqdB/w9xIixrIhpBBXZBAXGtfSInQoGAgIAQg0IBhSAaQR9xrSIohkJ/fCIpICxB/w9qQQt2rUI3hiARQgOGQvj///////8/g4QgGkFEakEQdayDIhGDICl8IBGEIhFCIIggEYUgJ4MgEYUgKIgiEXwgEUIBhkIAICogJoVCC4h9g30iEUIBhBCFgICAACIaa0GHIGogEUIghiARhUIAIBpBBXatfYMgEYUgGkEfca2GIhFCP4enca1CNIYgEUILiHwgIUKAgICAgICAgIB/g3xCyAEgEUL/A4NC/wN8IBGEQgmIQgeDiEIBg3wiEUIZiEL///8/g0KAgIDAAIQiISAQfiAhIBN+IidCGYinIBFC////D4MiJiAQfiIoQhmIp2ogKKdB////D3EgJiATfiIoQhmIp2ogJ6dB////D3FqIhpBGXZqrXwiJyAaICinckH///8PcUH///8PakEZdq2EIiggJ0I3iCIniCAoQgGDhCARQjSIp0H/D3EiHEF/aiIsICJyQRB1IhpBf3OsgyIoQgKIIBEgJEKAgICAgICAgIB/hSIphUKAgICAgICAgIB/g4RCyAEgKEIHg4hCAYN8IBwgHUHMb2oiLWogJ6dqIh1BzBdzIBpxIB1zQbQIaq1CNIZ8IiRC////////////AIN9IidCf3wgD4MgJ4RCP4cgJEKAgICAgICAgIB/hSInIA+FgyIoIA+FIiRCNIgiKqdB/w9xIRogFEL///////////8AgyAaIBpB/w9qQQt2rUI3hiAkQgOGQvj///////8/g4RCACAaICggJ4UiD0I0iCInp0H/D3EiLmsiHUEFdkEBca19IihCgYCAgBCDQgGFIB1BH3GtIi+GQn98IjAgLkH/D2pBC3atQjeGIA9CA4ZC+P///////z+DhCAdQURqQRB1rIMiD4MgMHwgD4QiD0IgiCAPhSAogyAPhSAviCIPfCAPQgGGQgAgKiAnhUILiH2DfSIPQgGEEIWAgIAAIh1rQYcgaiAPQiCGIA+FQgAgHUEFdq19gyAPhSAdQR9xrYYiD0I/h6dxrUI0hiAPQguIfELIASAPQv8Dg0L/A3wgD4RCCYhCB4OIQgGDfCIPQv///////////wCDfSInQn98IBSDICeEQj+HIBQgDyAkQoCAgICAgICAgH+DfCIkhYMiJyAUhSIPQjSIIiinQf8PcSIdQf8PakELdq1CN4YgD0IDhkL4////////P4OEQgAgHSAnICSFIhRCNIgiJKdB/w9xIi5rIhpBBXZBAXGtfSInQoGAgIAQg0IBhSAaQR9xrSIqhkJ/fCIvIC5B/w9qQQt2rUI3hiAUQgOGQvj///////8/g4QgGkFEakEQdayDIhSDIC98IBSEIhRCIIggFIUgJ4MgFIUgKogiFHwgFEIBhkIAICggJIVCC4h9g30iFEIBhBCFgICAACEaIBggEH4gGCATfiIYQhmIpyAgIBB+IhBCGYinaiAQp0H///8PcSAgIBN+IhBCGYinaiAYp0H///8PcWoiLkEZdmqtfCITIC4gEKdyQf///w9xQf///w9qQRl2rYQiECATQjeIIhOIIBBCAYOEICsgInJBEHUiIkF/c6yDIhBCAoggEiAphUKAgICAgICAgIB/g4RCyAEgEEIHg4hCAYN8ICMgLWogE6dqIiNBzBdzICJxICNzQbQIaq1CNIZ8IhBC////////////AIMgISAXfiAhIBl+IhJCGYinICYgF34iF0IZiKdqIBenQf///w9xICYgGX4iF0IZiKdqIBKnQf///w9xaiIiQRl2aq18IhIgIiAXp3JB////D3FB////D2pBGXathCIXIBJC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IiUgEEI0iKdB/w9xIh1Bf2oiK3JBEHUiLEF/c6yDIhhCB4OIQgGDIBhCAoggGSAQhUKAgICAgICAgIB/g4R8IiAgI0HMb2oiIyAdaiAWp2oiLUHMF3MgLHEgLXNBtAhqrUI0hnwiGzcDACAiQsgBIBMgEkIZiEL///8/g0KAgIDAAIQiFn4gEyASQv///w+DIhh+IhNCGYinIBUgFn4iD0IZiKdqIA+nQf///w9xIBUgGH4iFUIZiKdqIBOnQf///w9xaiIfQRl2aq18IhMgHyAVp3JB////D3FB////D2pBGXathCIVIBNCN4giE4ggFUIBg4QgJSASQjSIp0H/D3EiH0F/aiIsckEQdSIlQX9zrIMiFUIHg4hCAYMgFUICiCAZIBKFQoCAgICAgICAgH+DhHwiGSAjIB9qIBOnaiIjQcwXcyAlcSAjc0G0CGqtQjSGfCITQoCAgICAgICAgH+FNwMAIB4gFyAXIBdC////////////AIMgIEIZiEL///8/g0KAgIDAAIQiFSARfiAVIBR+IhVCGYinICBC////D4MiICARfiIRQhmIp2ogEadB////D3EgICAUfiIRQhmIp2ogFadB////D3FqIiJBGXZqrXwiFCAiIBGnckH///8PcUH///8PakEZdq2EIhEgFEI3iCIUiCARQgGDhCAbQjSIp0H/D3EiIkF/aiArckEQdSIjQX9zrIMiEUICiCAbIBCFQoCAgICAgICAgH+DhELIASARQgeDiEIBg3wgHSAiaiAUp2pBzG9qIh1BzBdzICNxIB1zQbQIaq1CNIZ8IhBC////////////AIMgGUIZiEL///8/g0KAgIDAAIQiESAWfiARIBh+IhFCGYinIBlC////D4MiGSAWfiIUQhmIp2ogFKdB////D3EgGSAYfiIZQhmIp2ogEadB////D3FqIh1BGXZqrXwiESAdIBmnckH///8PcUH///8PakEZdq2EIhkgEUI3iCIRiCAZQgGDhCATQjSIp0H/D3EiHUF/aiAsckEQdSIiQX9zrIMiGUICiCATIBKFQoCAgICAgICAgH+DhELIASAZQgeDiEIBg3wgHyAdaiARp2pBzG9qIh1BzBdzICJxIB1zQbQIaq1CNIZ8IhJC////////////AIN9IhlCf3wgEIMgGYRCP4cgECAShYMiEyAQhSIZQjSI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fYMgAYUgC0Efca2GIgFCP4enca1CNIYgAUILiHxCyAEgAUL/A4NC/wN8IAGEQgmIQgeDiEIBg3wiAUL///////////8AgyEOIAEgBEKAgICAgICAgIB/g3xCgICAgICAgICAf4UhDCADQQN0KQOAlcCAACIHQhmIQv///z+DQoCAgMAAhCIIIAJCGYhC////P4NCgICAwACEIgF+IAggAkL///8PgyIEfiIIQhmIpyAHQv///w+DIgkgAX4iDUIZiKdqIA2nQf///w9xIAkgBH4iCUIZiKdqIAinQf///w9xaiIFQRl2aq18IgggBSAJp3JB////D3FB////D2pBGXathCIJIAhCN4giCIggCUIBg4QgB0I0iKdB/w9xIgtBf2ogAkI0iKdB/w9xIgVBf2oiA3JBEHUiCkF/c6yDIglCAoggByAChUKAgICAgICAgIB/g4RCyAEgCUIHg4hCAYN8IgdCCoZCgPj///////8/g0KAgICAgICAgMAAhCICQiCIIAKFQgAgByAFIAtqIAinakHMb2oiC0HMF3MgCnEgC3NBtAhqrUI0hnwiB0KAgICAgICA+P8Ag0KAgICAgICA+P8AfEILh0KAgICAgICA+AODIAd8IgdCNIinIgtB/g9xQYL4/wFqQRB2QT0gC2tyIgtBBXZBAXGtfYMgAoUgC0Efca2IIAdCP4ciAoUgAn1CAYYiAkL+////D4MhDSACQiCIIQ9CyAEgASABfiABIAR+IgGnQQF0Qf7//x9xIAQgBH4iAkIZiKdqIgtBGXYgAUIYiKdB/v///wFxaq18IgEgCyACp3JB////D3FB////D2pBGXathCICIAFCN4giBIggAkIBg4QgA0EQdSILQX9zrIMiAUIHg4hCAYMgAUICiHwiAUL///8PgyEQIAFCGYhC////P4NCgICAwACEIREgASAFQQF0IASnakHMb2oiBUHMF3MgC3EgBXNBtAhqrUI0hnwiAUKAgICAgICAeHwiAiABhUILiEKAgICAgICACIMgAnwiEkI0iKdB/w9xIgVBf2ohEyAFQcxvaiEUA0ACQAJAIAAoAtgCIgVBgQFJDQBCACECQgAhAQNAIAAQkICAgACtQv8BgyABhiAChCECIAFCCHwiAULAAFINAAwCCwsgACAFaikAACECIAAgBUEIajYC2AILIAAQkYCAgABB//8DcUEPdCACQjGIp3IhAyACQhmIp0H///8HcSEKIAKnIhVBAXZB////B3EhFkEAIQtBqH4hBQNAIAMgBUHAl8CAAGooAgBrIAogBUHEl8CAAGooAgBrIBYgBUHIl8CAAGooAgBrQR91akEfdWpBH3YgC2ohCyAFQQxqIgUNAAsgCyAVQQFxIgVBAXRBf2psIAVqIhasIgIgAkI/hyIBhSABfSIBQiCGIAGEQgAgAUIBhBCFgICAACIFQQV2rX2DIAGFIAVBH3GthiIBQguIIAJCgICAgICAgICAf4OEQb0IIAVrIAFCP4enca1CNIZ8QsgBIAFC/wODQv8DfCABhEIJiEIHg4hCAYN8IgFC////////////AIMgDn0iAkJ/fCABgyAChEI/hyABIAyFgyICIAGFIgFCNIgiBKdB/w9xIQVCyAEgBSAFQf8PakELdq1CN4YgAUIDhkL4////////P4OEQgAgBSACIAyFIgFCNIgiAqdB/w9xIgprIgNBBXZBAXGtfSIHQoGAgIAQg0IBhSADQR9xrSIIhkJ/fCIJIApB/w9qQQt2rUI3hiABQgOGQvj///////8/g4QgA0FEakEQdayDIgGDIAl8IAGEIgFCIIggAYUgB4MgAYUgCIgiAXwgAUIBhkIAIAQgAoVCC4h9g30iAUIBhBCFgICAACIDa0GHIGogAUIghiABhUIAIANBBXatfYMgAYUgA0Efca2GIgFCP4enca1CNIYgAUILiHxCyAEgAUL/A4NC/wN8IAGEQgmIQgeDiEIBg3wiAUIZiEL///8/g0KAgIDAAIQiAiACfiACIAFC////D4MiBH4iAqdBAXRB/v//H3EgBCAEfiIEQhmIp2oiBUEZdiACQhiIp0H+////AXFqrXwiAiAFIASnckH///8PcUH///8PakEZdq2EIgQgAkI3iCICiCAEQgGDhCABQjSIp0H/D3EiBUF/akEQdSIDQX9zrIMiAUIHg4hCAYMgAUICiHwiAUIZiEL///8/g0KAgIDAAIQiBCARfiAEIBB+IgRCGYinIAFC////D4MiByARfiIIQhmIp2ogCKdB////D3EgByAQfiIHQhmIp2ogBKdB////D3FqIgpBGXZqrXwiBCAKIAenckH///8PcUH///8PakEZdq2EIgcgBEI3iCIEiCAHQgGDhCABIAVBAXQgAqdqQcxvaiIFQcwXcyADcSAFc0G0CGqtQjSGfCIBQjSIp0H/D3EiBUF/aiATckEQdSIDQX9zrIMiAkICiCABIBKFQoCAgICAgICAgH+DhELIASACQgeDiEIBg3wgFCAFaiAEp2oiBUHMF3MgA3EgBXNBtAhqrUI0hnwiAUL///////////8AgyALIAtsrCIEIARCP4ciAoUgAn0iAkIghiAChEIAIAJCAYQQhYCAgAAiBUEFdq19gyAChSAFQR9xrYYiAkILiCAEQoCAgICAgICAgH+DhEG9CCAFayACQj+Hp3GtQjSGfELIASACQv8Dg0L/A3wgAoRCCYhCB4OIQgGDfCICQhmIQv///z+DQoCAgMAAhCIEQuCLn80AfiAEQsL3jgx+IgRCGYinIAJC////D4MiB0Lgi5/NAH4iCEIZiKdqIAinQeD//w9xIAdCwveODH4iB0IZiKdqIASnQf7//w9xaiIFQRl2aq18IgQgBSAHp3JB////D3FB////D2pBGXathCIHIARCN4giBIggB0IBg4QgAkI0iKdB/w9xIgVBf2pBEHUiC0F/c6yDIgdCAoggAkKAgICAgICAgIB/g4RCyAEgB0IHg4hCAYN8IAUgBKdqQch3aiIFQcwXcyALcSAFc0G0CGqtQjSGfCICQv///////////wCDfSIEQn98IAGDIASEQj+HIAEgAkKAgICAgICAgIB/hSIEhYMiByABhSICQjSIIginQf8PcSEFIAUgBUH/D2pBC3atQjeGIAJCA4ZC+P///////z+DhEIAIAUgByAEhSIBQjSIIgSnQf8PcSIDayILQQV2QQFxrX0iB0KBgICAEINCAYUgC0Efca0iCYZCf3wiFyADQf8PakELdq1CN4YgAUIDhkL4////////P4OEIAtBRGpBEHWsgyIBgyAXfCABhCIBQiCIIAGFIAeDIAGFIAmIIgF8IAFCAYZCACAIIASFQguIfYN9IgFCAYQQhYCAgAAiC2tBhyBqIAFCIIYgAYVCACALQQV2rX2DIAGFIAtBH3GthiIBQj+Hp3GtQjSGIAFCC4h8QsgBIAFC/wODQv8DfCABhEIJiEIHg4hCAYN8IgFC////////////AINBvQhCyAEgAUIZiEL///8/g0KAgIDAAIQiBEKyx6rcAH4gBEL+ha4JfiIEQhmIpyABQv///w+DIgdCsseq3AB+IghCGYinaiAIp0H+//8PcSAHQv6Frgl+IgdCGYinaiAEp0H+//8PcWoiBUEZdmqtfCIEIAUgB6dyQf///w9xQf///w9qQRl2rYQiByAEQjeIIgSIIAdCAYOEIAFCNIinQf8PcSIFQX9qQRB1IgtBf3OsgyIHQgeDiEIBgyAHQgKIIAEgAkKAgICAgICAgIB/g3wiAUKAgICAgICAgIB/g4R8IgdCCoZCgPj///////8/g0KAgICAgICAgMAAhCICQiCIIAKFQgAgByAFIASnakHLd2oiBUHMF3MgC3EgBXNBtAhqrUI0hnwiBEI0iKciBUH+D3FBgvj/AWpBEHZBPSAFa3IiBUEFdkEBca19gyAChSAFQR9xrYggBEI/hyIChSACfSIJIAlCP4ciAoUgAn0iAkIBhBCFgICAACIFayACQiCGIAKFQgAgBUEFdq19gyAChSAFQR9xrYYiAkI/h6dxrUI0hiACQguIfELIASACQv8Dg0L/A3wgAoRCCYhCB4OIQgGDfCICQhmIQv///z+DQoCAgMAAhCIEQv/C3NgAfiAEQu/z6Ad+IgRCGYinIAJC////D4MiB0L/wtzYAH4iCEIZiKdqIAinQf///w9xIAdC7/PoB34iB0IZiKdqIASnQf///w9xaiIFQRl2aq18IgQgBSAHp3JB////D3FB////D2pBGXathCIHIARCN4giBIggB0IBg4QgAkI0iKdB/w9xIgVBf2pBEHUiC0F/c6yDIgdCAoggAiAJQoCAgICAgICAgH+DfEKAgICAgICAgIB/g4RCyAEgB0IHg4hCAYN8IAUgBKdqQcp3aiIFQcwXcyALcSAFc0G0CGqtQjSGfCICQv///////////wCDfSIEQn98IAGDIASEQj+HIAJCgICAgICAgICAf4UiBCABhYMiByABhSICQjSIIginQf8PcSEFIAUgBUH/D2pBC3atQjeGIAJCA4ZC+P///////z+DhEIAIAUgByAEhSIBQjSIIgSnQf8PcSIDayILQQV2QQFxrX0iB0KBgICAEINCAYUgC0Efca0iF4ZCf3wiGCADQf8PakELdq1CN4YgAUIDhkL4////////P4OEIAtBRGpBEHWsgyIBgyAYfCABhCIBQiCIIAGFIAeDIAGFIBeIIgF8IAFCAYZCACAIIASFQguIfYN9IgFCAYQQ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g3wgHyAVQcxvaiIpaiAZp2oiFUHMF3MgIHEgFXNBtAhqrUI0hnwiGUL///////////8AgyAlIBdCgICAgICAgICAf4UiIiAWhYMiIyAWhSIXQjSIIhunQf8PcSIVQf8PakELdq1CN4YgF0IDhkL4////////P4OEQgAgFSAjICKFIhZCNIgiIqdB/w9xIiprIiBBBXZBAXGtfSIjQoGAgIAQg0IBhSAgQR9xrSIlhkJ/fCIrICpB/w9qQQt2rUI3hiAWQgOGQvj///////8/g4QgIEFEakEQdayDIhaDICt8IBaEIhZCIIggFoUgI4MgFoUgJYgiFiAWQgGGQgAgGyAihUILiH2DfXwiFkIghiAWhUIAIBZCAYQQhYCAgAAiIEEFdq19gyAWhSAgQR9xrYYiFkILiCAXQoCAgICAgICAgH+DhCAVICBrQQdqIBZCP4enca1CNIZ8QsgBIBZC/wODQv8DfCAWhEIJiEIHg4hCAYN8IhZCGYhC////P4NCgICAwACEIiIgJkEIaikDACIXQhmIQv///z+DQoCAgMAAhCIjfiAiIBdC////D4MiG34iK0IZiKcgFkL///8PgyIlICN+IixCGYinaiAsp0H///8PcSAlIBt+IixCGYinaiArp0H///8PcWoiFUEZdmqtfCIrIBUgLKdyQf///w9xQf///w9qQRl2rYQiLCArQjeIIiuIICxCAYOEIBZCNIinQf8PcSImQX9qIi0gF0I0iKdB/w9xIhVBf2oiLnJBEHUiIEF/c6yDIixCAoggFiAXQoCAgICAgICAgH+FIi+FQoCAgICAgICAgH+DhELIASAsQgeDiEIBg3wgJiAVQcxvaiIwaiArp2oiFUHMF3MgIHEgFXNBtAhqrUI0hnwiF0L///////////8Ag30iK0J/fCAZgyArhEI/hyAXQoCAgICAgICAgH+FIhcgGYWDIisgGYUiGUI0iCIsp0H/D3EiFUH/D2pBC3atQjeGIBlCA4ZC+P///////z+DhEIAIBUgKyAXhSIXQjSIIiunQf8PcSIqayIgQQV2QQFxrX0iMUKBgICAEINCAYUgIEEfca0iMoZCf3wiMyAqQf8PakELdq1CN4YgF0IDhkL4////////P4OEICBBRGpBEHWsgyIXgyAzfCAXhCIXQiCIIBeFIDGDIBeFIDKIIhcgF0IBhkIAICwgK4VCC4h9g318IhdCIIYgF4VCACAXQgGEEIWAgIAAIiBBBXatfYMgF4UgIEEfca2GIhdCC4ggGUKAgICAgICAgIB/g4QgFSAga0EHaiAXQj+Hp3GtQjSGfELIASAXQv8Dg0L/A3wgF4RCCYhCB4OIQgGDfCIXQoCAgICAgIB4fCIZIBeFQguIQoCAgICAgIAIgyAZfDcDACAKIAlGDQIgAyANaiAcICN+IBwgG34iF0IZiKcgISAjfiIZQhmIp2ogGadB////D3EgISAbfiIZQhmIp2ogF6dB////D3FqIhVBGXZqrXwiFyAVIBmnckH///8PcUH///8PakEZdq2EIhkgF0I3iCIXiCAZQgGDhCAnIC5yQRB1IhVBf3OsgyIZQgKIIBggL4VCgICAgICAgICAf4OEQsgBIBlCB4OIQgGDfCAfIDBqIBenaiIgQcwXcyAVcSAgc0G0CGqtQjSGfCIYQv///////////wCDICIgHX4gIiAefiIXQhmIpyAlIB1+IhlCGYinaiAZp0H///8PcSAlIB5+IhlCGYinaiAXp0H///8PcWoiFUEZdmqtfCIXIBUgGadyQf///w9xQf///w9qQRl2rYQiGSAXQjeIIheIIBlCAYOEIC0gKHJBEHUiFUF/c6yDIhlCAoggFiAahUKAgICAgICAgIB/g4RCyAEgGUIHg4hCAYN8ICYgKWogF6dqIiBBzBdzIBVxICBzQbQIaq1CNIZ8IhZC////////////AIN9IhdCf3wgGIMgF4RCP4cgFiAYhYMiFyAYhSIYQjSIIhqnQf8PcSIVQf8PakELdq1CN4YgGEIDhkL4////////P4OEQgAgFSAXIBaFIhZCNIgiF6dB/w9xIh9rIiBBBXZBAXGtfSIZQoGAgIAQg0IBhSAgQR9xrSIchkJ/fCIdIB9B/w9qQQt2rUI3hiAWQgOGQvj///////8/g4QgIEFEakEQdayDIhaDIB18IBaEIhZCIIggFoUgGYMgFoUgHIgiFiAWQgGGQgAgGiAXhUILiH2DfXwiFkIghiAWhUIAIBZCAYQQhYCAgAAiIEEFdq19gyAWhSAgQR9xrYYiFkILiCAYQoCAgICAgICAgH+DhCAVICBrQQdqIBZCP4enca1CNIZ8QsgBIBZC/wODQv8DfCAWhEIJiEIHg4hCAYN8IhZCgICAgICAgHh8IhggFoVCC4hCgICAgICAgAiDIBh8NwMAIAFBCGohASAAQRBqIQAgFEECaiEUIANBCGohAyAIIAlBAWoiCUcNAAsLDwsgJCAEQZilw4AAEIiAgIAAAAsgFCAGQZikw4AAEIiAgIAAAAsgFSAGQaikw4AAEIiAgIAAAAsgFEEBaiAGQbikw4AAEIiAgIAAAAsgFSAGQcikw4AAEIiAgIAAAAsgAiACQdikw4AAEIiAgIAAAAsgJCACQeikw4AAEIiAgIAAAAsgFUGAEEH4pMOAABCIgICAAAALIAQgBEGIpcOAABCIgICAAAAL0xsID38KfgZ/B34DfwJ+AX8CfgJAAkACQAJAAkACQAJAAkACQAJAQQEgAEF/anQiB0EBdiIIRQ0AQQAhCUEAIAYgCGsiACAAIAZLGyEKQQAgBCAIayIAIAAgBEsbIQsgBEEEdCEMIAhBA3QhDSAGQQR0IQ4gB0EBdCEPIAEgB0EDdGohECAHQQR0QaijwoAAaiERIAJBA3QiAEFwcSESIABBCGpBcHEhE0EAIQBBACEUA0AgDCAARg0DIAggFGohFSALIBRGDQQgDiAARg0FIAogFEYNBiAPIAlqIhVBgBBPDQcgAykDACEWIAMgDWopAwAhFyARIABqIhUpAwAiGEIZiEL///8/g0KAgIDAAIQiGSAFKQMAIhpCGYhC////P4NCgICAwACEIht+IBkgGkL///8PgyIcfiIdQhmIpyAYQv///w+DIh4gG34iH0IZiKdqIB+nQf///w9xIB4gHH4iH0IZiKdqIB2nQf///w9xaiIgQRl2aq18Ih0gICAfp3JB////D3FB////D2pBGXathCIfIB1CN4giHYggH0IBg4QgGEI0iKdB/w9xIiFBf2oiIiAaQjSIp0H/D3EiIEF/aiIjckEQdSIkQX9zrIMiH0ICiCAYIBqFQoCAgICAgICAgH+DhELIASAfQgeDiEIBg3wgIUHMb2oiJSAgaiAdp2oiIUHMF3MgJHEgIXNBtAhqrUI0hnwiJkL///////////8AgyAVQQhqKQMAIh1CGYhC////P4NCgICAwACEIicgBSANaikDACIfQhmIQv///z+DQoCAgMAAhCIofiAnIB9C////D4MiKX4iKkIZiKcgKCAdQv///w+DIit+IixCGYinaiAsp0H///8PcSArICl+IixCGYinaiAqp0H///8PcWoiFUEZdmqtfCIqIBUgLKdyQf///w9xQf///w9qQRl2rYQiLCAqQjeIIiqIICxCAYOEIB1CNIinQf8PcSIVQX9qIi0gH0I0iKdB/w9xIiFBf2oiLnJBEHUiJEF/c6yDIixCAoggHSAfhUKAgICAgICAgIB/g4RCyAEgLEIHg4hCAYN8IBVBzG9qIi8gIWogKqdqIhVBzBdzICRxIBVzQbQIaq1CNIZ8IipC////////////AIN9IixCf3wgJoMgLIRCP4cgKkKAgICAgICAgIB/hSIsICaFgyIwICaFIipCNIgiMadB/w9xIiRB/w9qQQt2rUI3hiAqQgOGQvj///////8/g4RCACAkIDAgLIUiJkI0iCIsp0H/D3EiMmsiFUEFdkEBca19IjBCgYCAgBCDQgGFIBVBH3GtIjOGQn98IjQgMkH/D2pBC3atQjeGICZCA4ZC+P///////z+DhCAVQURqQRB1rIMiJoMgNHwgJoQiJkIgiCAmhSAwgyAmhSAziCImICZCAYZCACAxICyFQguIfYN9fCImQgGEEIWAgIAAIRUgJyAbfiAnIBx+IidCGYinICsgG34iG0IZiKdqIBunQf///w9xICsgHH4iG0IZiKdqICenQf///w9xaiIyQRl2aq18IhwgMiAbp3JB////D3FB////D2pBGXathCIbIBxCN4giHIggG0IBg4QgLSAjckEQdSIjQX9zrIMiG0ICiCAdIBqFQoCAgICAgICAgH+DhELIASAbQgeDiEIBg3wgLyAgaiAcp2oiIEHMF3MgI3EgIHNBtAhqrUI0hnwiGkL///////////8AgyAZICh+IBkgKX4iHUIZiKcgKCAefiIZQhmIp2ogGadB////D3EgHiApfiIZQhmIp2ogHadB////D3FqIiBBGXZqrXwiHSAgIBmnckH///8PcUH///8PakEZdq2EIhkgHUI3iCIdiCAZQgGDhCAiIC5yQRB1IiBBf3OsgyIZQgKIIBggH4VCgICAgICAgICAf4OEQsgBIBlCB4OIQgGDfCAlICFqIB2naiIhQcwXcyAgcSAhc0G0CGqtQjSGfCIYQv///////////wCDfSIdQn98IBqDIB2EQj+HIBogGIWDIh0gGoUiH0I0iCIap0H/D3EiIUH/D2pBC3atQjeGIB9CA4ZC+P///////z+DhEIAICEgHSAYhSIYQjSIIh2nQf8PcSIiayIgQQV2QQFxrX0iGUKBgICAEINCAYUgIEEfca0iG4ZCf3wiHCAiQf8PakELdq1CN4YgGEIDhkL4////////P4OEICBBRGpBEHWsgyIYgyAcfCAYhCIYQiCIIBiFIBmDIBiFIBuIIhggGEIBhkIAIBogHYVCC4h9g318IhpCAYQQhYCAgAAhICATIABGDQggASAAaiIjIBZC////////////AIMgJkIghiAmhUIAIBVBBXatfYMgJoUgFUEfca2GIhhCC4ggKkKAgICAgICAgIB/g4QgJCAVa0EHaiAYQj+Hp3GtQjSGfELIASAYQv8Dg0L/A3wgGIRCCYhCB4OIQgGDfCIdQv///////////wCDfSIYQn98IBaDIBiEQj+HIiggHSAWhYMiGCAWhSIZQjSIIhunQf8PcSIVQf8PakELdq1CN4YgGUIDhkL4////////P4OEQgAgFSAYIB2FIhhCNIgiHKdB/w9xIiJrIiRBBXZBAXGtfSIeQoGAgIAQg0IBhSAkQR9xrSImhkJ/fCInICJB/w9qQQt2rUI3hiAYQgOGQvj///////8/g4QgJEFEakEQdayDIhiDICd8IBiEIhhCIIggGIUgHoMgGIUgJogiGCAYQgGGQgAgGyAchUILiH2DfXwiGEIghiAYhUIAIBhCAYQQhYCAgAAiJEEFdq19gyAYhSAkQR9xrYYiGEILiCAZQoCAgICAgICAgH+DhCAVICRrQQdqIBhCP4enca1CNIZ8QsgBIBhC/wODQv8DfCAYhEIJiEIHg4hCAYN8NwMAIAcgCWoiJCACTw0JIBAgAGoiIiAXQv///////////wCDIBpCIIYgGoVCACAgQQV2rX2DIBqFICBBH3GthiIYQguIIB9CgICAgICAgICAf4OEICEgIGtBB2ogGEI/h6dxrUI0hnxCyAEgGEL/A4NC/wN8IBiEQgmIQgeDiEIBg3wiGkL///////////8Ag30iGEJ/fCAXgyAYhEI/hyInIBogF4WDIhggF4UiH0I0iCIZp0H/D3EiFUH/D2pBC3atQjeGIB9CA4ZC+P///////z+DhEIAIBUgGCAahSIYQjSIIhunQf8PcSIhayIgQQV2QQFxrX0iHEKBgICAEINCAYUgIEEfca0iHoZCf3wiJiAhQf8PakELdq1CN4YgGEIDhkL4////////P4OEICBBRGpBEHWsgyIYgyAmfCAYhCIYQiCIIBiFIByDIBiFIB6IIhggGEIBhkIAIBkgG4VCC4h9g318IhhCIIYgGIVCACAYQgGEEIWAgIAAIiBBBXatfYMgGIUgIEEfca2GIhhCC4ggH0KAgICAgICAgIB/g4QgFSAga0EHaiAYQj+Hp3GtQjSGfELIASAYQv8Dg0L/A3wgGIRCCYhCB4OIQgGDfDcDACASIABGDQogI0EIaiAoIB1CgICAgICAgICAf4UiHSAWhYMiHyAWhSIYQjSIIhmnQf8PcSIVQf8PakELdq1CN4YgGEIDhkL4////////P4OEQgAgFSAfIB2FIhZCNIgiHadB/w9xIiFrIiBBBXZBAXGtfSIfQoGAgIAQg0IBhSAgQR9xrSIbhkJ/fCIcICFB/w9qQQt2rUI3hiAWQgOGQvj///////8/g4QgIEFEakEQdayDIhaDIBx8IBaEIhZCIIggFoUgH4MgFoUgG4giFiAWQgGGQgAgGSAdhUILiH2DfXwiFkIghiAWhUIAIBZCAYQQhYCAgAAiIEEFdq19gyAWhSAgQR9xrYYiFkILiCAYQoCAgICAgICAgH+DhCAVICBrQQdqIBZCP4enca1CNIZ8QsgBIBZC/wODQv8DfCAWhEIJiEIHg4hCAYN8NwMAICRBAWoiFSACTw0CICJBCGogJyAaQoCAgICAgICAgH+FIhYgF4WDIhggF4UiF0I0iCIap0H/D3EiFUH/D2pBC3atQjeGIBdCA4ZC+P///////z+DhEIAIBUgGCAWhSIWQjSIIhinQf8PcSIhayIgQQV2QQFxrX0iHUKBgICAEINCAYUgIEEfca0iH4ZCf3wiGSAhQf8PakELdq1CN4YgFkIDhkL4////////P4OEICBBRGpBEHWsgyIWgyAZfCAWhCIWQiCIIBaFIB2DIBaFIB+IIhYgFkIBhkIAIBogGIVCC4h9g318IhZCIIYgFoVCACAWQgGEEIWAgIAAIiBBBXatfYMgFoUgIEEfca2GIhZCC4ggF0KAgICAgICAgIB/g4QgFSAga0EHaiAWQj+Hp3GtQjSGfELIASAWQv8Dg0L/A3wgFoRCCYhCB4OIQgGDfDcDACADQQhqIQMgBUEIaiEFIAlBAmohCSAAQRBqIQAgCCAUQQFqIhRHDQALCw8LIBUgAkHoo8OAABCIgICAAAALIAQgBEHoosKAABCIgICAAAALIBUgBEH4osKAABCIgICAAAALIAYgBkGIo8KAABCIgICAAAALIBUgBkGYo8KAABCIgICAAAALIBVBgBBBqKPDgAAQiICAgAAACyAJIAJBuKPDgAAQiICAgAAACyAkIAJByKPDgAAQiICAgAAACyAJQQFqIAJB2KPDgAAQiICAgAAAC4kPCgl/CH4FfwJ+AX8FfgR/An4BfwJ+QQAhBUEAIARBASAAQX9qdCIGayIAIAAgBEsbIQdBACACIAZrIgAgACACSxshCCACQQN0IQkgBEEDdCEKIAEgBkEDdCIAaiELIAMgAGohDEEAIQACQAJAAkACQANAIAkgBUYNAiAGIABqIQ0gCCAARg0DIAogBUYNBCAHIABGDQEgASAFaiINIAMgBWopAwAiDkIZiEL///8/g0KAgIDAAIQiDyANKQMAIhBCGYhC////P4NCgICAwACEIhF+IA8gEEL///8PgyISfiITQhmIpyAOQv///w+DIhQgEX4iFUIZiKdqIBWnQf///w9xIBQgEn4iFUIZiKdqIBOnQf///w9xaiINQRl2aq18IhMgDSAVp3JB////D3FB////D2pBGXathCIVIBNCN4giE4ggFUIBg4QgDkI0iKdB/w9xIhZBf2oiFyAQQjSIp0H/D3EiDUF/aiIYckEQdSIZQX9zrIMiFUICiCAOIBCFQoCAgICAgICAgH+DhELIASAVQgeDiEIBg3wgFkHMb2oiGiANaiATp2oiFkHMF3MgGXEgFnNBtAhqrUI0hnwiG0L///////////8AgyAMIAVqKQMAIhNCGYhC////P4NCgICAwACEIhwgCyAFaiIdKQMAIhVCGYhC////P4NCgICAwACEIh5+IBwgFUL///8PgyIffiIgQhmIpyATQv///w+DIiEgHn4iIkIZiKdqICKnQf///w9xICEgH34iIkIZiKdqICCnQf///w9xaiIWQRl2aq18IiAgFiAip3JB////D3FB////D2pBGXathCIiICBCN4giIIggIkIBg4QgE0I0iKdB/w9xIhlBf2oiIyAVQjSIp0H/D3EiFkF/aiIkckEQdSIlQX9zrIMiIkICiCATIBWFQoCAgICAgICAgH+DhELIASAiQgeDiEIBg3wgGUHMb2oiJiAWaiAgp2oiGUHMF3MgJXEgGXNBtAhqrUI0hnwiIEL///////////8Ag30iIkJ/fCAbgyAihEI/hyAgQoCAgICAgICAgH+FIiIgG4WDIicgG4UiIEI0iCIop0H/D3EiGUH/D2pBC3atQjeGICBCA4ZC+P///////z+DhEIAIBkgJyAihSIbQjSIIiKnQf8PcSIpayIlQQV2QQFxrX0iJ0KBgICAEINCAYUgJUEfca0iKoZCf3wiKyApQf8PakELdq1CN4YgG0IDhkL4////////P4OEICVBRGpBEHWsgyIbgyArfCAbhCIbQiCIIBuFICeDIBuFICqIIhsgG0IBhkIAICggIoVCC4h9g318IhtCIIYgG4VCACAbQgGEEIWAgIAAIiVBBXatfYMgG4UgJUEfca2GIhtCC4ggIEKAgICAgICAgIB/g4QgGSAla0EHaiAbQj+Hp3GtQjSGfELIASAbQv8Dg0L/A3wgG4RCCYhCB4OIQgGDfDcDACAdIBwgEX4gHCASfiIbQhmIpyAhIBF+IhFCGYinaiARp0H///8PcSAhIBJ+IhFCGYinaiAbp0H///8PcWoiGUEZdmqtfCISIBkgEadyQf///w9xQf///w9qQRl2rYQiESASQjeIIhKIIBFCAYOEICMgGHJBEHUiGUF/c6yDIhFCAoggEyAQhUKAgICAgICAgIB/g4RCyAEgEUIHg4hCAYN8ICYgDWogEqdqIg1BzBdzIBlxIA1zQbQIaq1CNIZ8IhBC////////////AIMgDyAefiAPIB9+IhNCGYinIBQgHn4iD0IZiKdqIA+nQf///w9xIBQgH34iD0IZiKdqIBOnQf///w9xaiINQRl2aq18IhMgDSAPp3JB////D3FB////D2pBGXathCIPIBNCN4giE4ggD0IBg4QgFyAkckEQdSINQX9zrIMiD0ICiCAOIBWFQoCAgICAgICAgH+DhELIASAPQgeDiEIBg3wgGiAWaiATp2oiFkHMF3MgDXEgFnNBtAhqrUI0hnwiDkL///////////8Ag30iE0J/fCAQgyAThEI/hyAQIA6FgyITIBCFIhBCNIgiFadB/w9xIg1B/w9qQQt2rUI3hiAQQgOGQvj///////8/g4RCACANIBMgDoUiDkI0iCITp0H/D3EiGWsiFkEFdkEBca19Ig9CgYCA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ChCPgICAACAJIB0gChC5gICAACAJIB4gChC5gICAAEEAIQIgCiEIIBAhBSAdIQRBACEAA0AgBS8BACAEKQMAIgxCP4ciDSANQsgBIAxCCoZCgPj///////8/g0KAgICAgICAgMAAhEH9ByAMQjSIpyIDQf8PcWtBDnWsgyIMQiCGIAyFQgBBPSADayIDQT9xIgdBP3MiBkEFdq19gyAMhSAGQR9xrYYiDkL//////////z+DQv//////////P3xCPoggDkI9iISIQgGDIAxCIIggDIVCACAHQQV2rX2DIAyFIANBH3GtiHyFfadqwSIDQcgGaiACckHIBiADa3IgAyADbCAAaiIAciECIAVBAmohBSAEQQhqIQQgCEF/aiIIDQALIAohBCAeIQMgESEFIDUNFwNAIAUgAykDACIMQj+HIg0gDULIASAMQgqGQoD4////////P4NCgICAgICAgIDAAIRB/QcgDEI0iKciCEH/D3FrQQ51rIMiDEIghiAMhUIAQT0gCGsiCEE/cSIHQT9zIgZBBXatfYMgDIUgBkEfca2GIg5C//////////8/g0L//////////z98Qj6IIA5CPYiEiEIBgyAMQiCIIAyFQgAgB0EFdq19gyAMhSAIQR9xrYh8hX2nIgg7AQAgCMEiCCAIbCAAaiIAIAJyIQIgA0EIaiEDIAVBAmohBSAEQX9qIgQNAAsgNg0VAkACQCACQR91IAByICYoAgBLDQBBACEFQQAhAkEAIQNBACEIA0AgESAIQQF0ai4BACIEQRB1IgAgBHMgAGsiBEHIBksNASAIQQFqIQhBASAEQQd2IANqIgdBCGp0IAJyIARBAXRB/gFxIABrIAN0ciECIAVB8QQgBUHxBEsbIQQgB0EJaiEDA0AgBCAFIgBGDQIgAEHrvsOAAGogAjoAACACQQh2IQIgAEEBaiEFIANBeGoiA0EHSw0ACyAIIApHDQALAkAgA0UNACAFQfEETw0BIAUgAjoA677DgAAgAEECaiEFCwJAIAVB8ARLDQBB8QQgBWsiAkUNACAFQeu+w4AAakEAIAL8CwALQQAgCUEwcjoAwr7DgABBw77DgAAgAUGgww5qQSj8CgAADAELIDhB/wFxQRpJDQELC0EAQgA3AtzFw4AAQQBCADcC5MXDgABBAEIANwLsxcOAAEEAQgA3AvTFw4AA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LadB////D3FqIh9BGXZqrXwiLSAfIC+nckH///8PcUH///8PakEZdq2EIi8gLUI3iCItiCAvQgGDhCAlQjSIp0H/D3EiKkF/aiIwIBpyQRB1Ih9Bf3OsgyIvQgKIICUgFIVCgICAgICAgICAf4OEQsgBIC9CB4OIQgGDfCAqIBtqIC2naiIxQcwXcyAfcSAxc0G0CGqtQjSGfCItQv///////////wCDfSIvQn98ICeDIC+EQj+HIC1CgICAgICAgICAf4UiLyAnhYMiMiAnhSItQjSIIjOnQf8PcSIxQf8PakELdq1CN4YgLUIDhkL4////////P4OEQgAgMSAyIC+FIidCNIgiL6dB/w9xIjRrIh9BBXZBAXGtfSIyQoGAgIAQg0IBhSAfQR9xrSI1hkJ/fCI2IDRB/w9qQQt2rUI3hiAnQgOGQvj///////8/g4QgH0FEakEQdayDIieDIDZ8ICeEIidCIIggJ4UgMoMgJ4UgNYgiJyAnQgGGQgAgMyAvhUILiH2DfXwiJ0IBhBCFgICAACEfICQgGH4gJCAVfiIkQhmIpyAmIBh+Ii9CGYinaiAvp0H///8PcSAmIBV+IiZCGYinaiAkp0H///8PcWoiNEEZdmqtfCIkIDQgJqdyQf///w9xQf///w9qQRl2rYQiJiAkQjeIIiSIICZCAYOEICkgGnJBEHUiKUF/c6yDIiZCAoggIyAUhUKAgICAgICAgIB/g4RCyAEgJkIHg4hCAYN8ICggG2ogJKdqIihBzBdzIClxIChzQbQIaq1CNIZ8IiNC////////////AIMgLCAZfiAsIBd+IiRCGYinIC4gGX4iJkIZiKdqICanQf///w9xIC4gF34iJkIZiKdqICSnQf///w9xaiIoQRl2aq18IiQgKCAmp3JB////D3FB////D2pBGXathCImICRCN4giJIggJkIBg4QgMCAcckEQdSIoQX9zrIMiJkICiCAlIBaFQoCAgICAgICAgH+DhELIASAmQgeDiEIBg3wgKiAdaiAkp2oiKkHMF3MgKHEgKnNBtAhqrUI0hnwiJUL///////////8Ag30iJEJ/fCAjgyAkhEI/hyAlICOFgyIkICOFIixCNIgiJqdB/w9xIipB/w9qQQt2rUI3hiAsQgOGQvj///////8/g4RCACAqICQgJYUiI0I0iCIlp0H/D3EiKWsiKEEFdkEBca19IiRCgYCAgBCDQgGFIChBH3GtIi6GQn98Ii8gKUH/D2pBC3atQjeGICNCA4ZC+P///////z+DhCAoQURqQRB1rIMiI4MgL3wgI4QiI0IgiCAjhSAkgyAjhSAuiCIjICNCAYZCACAmICWFQguIfYN9fCIlQgGEEIWAgIAAISggEyATKQMAIiNC////////////AIMgJ0IghiAnhUIAIB9BBXatfYMgJ4UgH0Efca2GIiRCC4ggLUKAgICAgICAgIB/g4QgMSAfa0EHaiAkQj+Hp3GtQjSGfELIASAkQv8Dg0L/A3wgJIRCCYhCB4OIQgGDfCIkQv///////////wCDfSImQn98ICODICaEQj+HIi4gJCAjhYMiJiAjhSInQjSIIi2nQf8PcSIfQf8PakELdq1CN4YgJ0IDhkL4////////P4OEQgAgHyAmICSFIiZCNIgiL6dB/w9xIilrIjFBBXZBAXGtfSIyQoGAgIAQg0IBhSAxQR9xrSIzhkJ/fCI1IClB/w9qQQt2rUI3hiAmQgOGQvj///////8/g4QgMUFEakEQdayDIiaDIDV8ICaEIiZCIIggJoUgMoMgJoUgM4giJiAmQgGGQgAgLSAvhUILiH2DfXwiJkIghiAmhUIAICZCAYQQhYCAgAAiMUEFdq19gyAmhSAxQR9xrYYiJkILiCAnQoCAgICAgICAgH+DhCAfIDFrQQdqICZCP4enca1CNIZ8QsgBICZC/wODQv8DfCAmhEIJiEIHg4hCAYN8NwMAICAgISAhICFC////////////AIMgJUIghiAlhUIAIChBBXatfYMgJYUgKEEfca2GIiVCC4ggLEKAgICAgICAgIB/g4QgKiAoa0EHaiAlQj+Hp3GtQjSGfELIASAlQv8Dg0L/A3wgJYRCCYhCB4OIQgGDfCIlQv///////////wCDfSImQn98gyAmhEI/hyIsICUgIYWDIiaFIidCNIgiLadB/w9xIh9B/w9qQQt2rUI3hiAnQgOGQvj///////8/g4RCACAfICYgJYUiJkI0iCIvp0H/D3EiKmsiKEEFdkEBca19IjJCgYCAgBCDQgGFIChBH3GtIjOGQn98IjUgKkH/D2pBC3atQjeGICZCA4ZC+P///////z+DhCAoQURqQRB1rIMiJoMgNXwgJoQiJkIgiCAmhSAygyAmhSAziCImICZCAYZCACAtIC+FQguIfYN9fCImQiCGICaFQgAgJkIBhBCFgICAACIoQQV2rX2DICaFIChBH3GthiImQguIICdCgICAgICAgICAf4OEIB8gKGtBB2ogJkI/h6dxrUI0hnxCyAEgJkL/A4NC/wN8ICaEQgmIQgeDiEIBg3w3AwAgIiAjIC4gIyAkQoCAgICAgICAgH+FIiaFgyInhSIkQjSIIi6nQf8PcSIfQf8PakELdq1CN4YgJEIDhkL4////////P4OEQgAgHyAnICaFIiNCNIgiJqdB/w9xIiprIihBBXZBAXGtfSInQoGAgIAQg0IBhSAoQR9xrSIthkJ/fCIvICpB/w9qQQt2rUI3hiAjQgOGQvj///////8/g4QgKEFEakEQdayDIiODIC98ICOEIiNCIIggI4UgJ4MgI4UgLYgiIyAjQgGGQgAgLiAmhUILiH2DfXwiI0IghiAjhUIAICNCAYQQhYCAgAAiKEEFdq19gyAjhSAoQR9xrYYiI0ILiCAkQoCAgICAgICAgH+DhCAfIChrQQdqICNCP4enca1CNIZ8QsgBICNC/wODQv8DfCAjhEIJiEIHg4hCAYN8NwMAICsgISAsICEgJUKAgICAgICAgIB/hSIlhYMiJIUiI0I0iCImp0H/D3EiH0H/D2pBC3atQjeGICNCA4ZC+P///////z+DhEIAIB8gJCAlhSIhQjSIIiWnQf8PcSIqayIoQQV2QQFxrX0iJEKBgICAEINCAYUgKEEfca0iJ4ZCf3wiLCAqQf8PakELdq1CN4YgIUIDhkL4////////P4OEIChBRGpBEHWsgyIhgyAsfCAhhCIhQiCIICGFICSDICGFICeIIiEgIUIBhkIAICYgJYVCC4h9g318IiFCIIYgIYVCACAhQgGEEIWAgIAAIihBBXatfYMgIYUgKEEfca2GIiFCC4ggI0KAgICAgICAgIB/g4QgHyAoa0EHaiAhQj+Hp3GtQjSGfELIASAhQv8Dg0L/A3wgIYRCCYhCB4OIQgGDfDcDACATQQhqIRMgBSAeQQFqIh5HDQALCyAMIAdqIQwgDyAHaiEPIBAgB2ohECARIAtqIREgDiAHaiEOIBJBAWoiEiAJRg0GDAELCyAfIAJB5KfDgAAQiICAgAAACyATQYAQQaSnw4AAEIiAgIAAAAsgHyACQbSnw4AAEIiAgIAAAAsgHyACQcSnw4AAEIiAgIAAAAsgHyACQdSnw4AAEIiAgIAAAAsgBkEBaiIGIABHDQALCw8LQfimw4AAQRtBlKfDgAAQqICAgAAAC1gBAX8gAEEfcSEDQQAhAAJAA0AgAiAARg0BIAEgASkDAEKAgICAgICAgIB/hTcDACABQQhqIQEgAEEBaiIAIAN2RQ0ACw8LIAIgAkGEqcOAABCIgICAAAAL0gEBAX8jgICAgABBkAJrIgMkgICAgAAgA0EAQc0B/AsAIAMgAUHAABCVgICAACADQQA6ANABIAMgA0HQAWpBARCVgICAACADQQA6ANABIAMgA0HQAWpBARCVgICAAAJAIAMtAMwBQQFHDQBBgJvAgABBH0HQm8CAABCogICAAAALIANB3MPDgAAgAhCVgICAACADEJaAgIAAIANB0AFqQQBBwAD8CwAgAyADQdABakHAABCrgICAACAAIANB0AFqQcAA/AoAACADQZACaiSAgICAAAvmAQEEfyOAgICAAEHgAWsiBCSAgICAACAEQQhqQQBBzQH8CwAgBEEIaiAAQSgQlYCAgAAgBEEIaiABQcAAEJWAgIAAIARBCGoQloCAgABBACEAA0AgBEEAOwHeASAEQQhqIARB3gFqQQIQq4CAgAACQCAELQDfAUEIdCIFIAQtAN4BIgZyIgdB//8DcSIBQYTgA0sNACACIABBAXRqIAUgBmogAUGA4AAgAUGA4ABJG2tBgOAAaiIBQf//A3FBgeAAcCABayAHajsBACAAQQFqIQALIAAgA0kNAAsgBEHgAWokgICAgAALhgcGBH8DfgJ/An4BfwJ+QQAhA0EAIAJBASAAQX9qdCIEayIAIAAgAksbIQUgBEEDdCEGAkACQANAIAIgA0YNAiAFIANGDQEgAULIASABKQMAIgdCGYhC////P4NCgICAwACEIgggCH4gCCAHQv///w+DIgl+IginQQF0Qf7//x9xIAkgCX4iCUIZiKdqIgBBGXYgCEIYiKdB/v///wFxaq18IgggACAJp3JB////D3FB////D2pBGXathCIJIAhCN4giCIggCUIBg4QgB0I0iKdB/w9xIgBBf2pBEHUiCkF/c6yDIgdCB4OIQgGDIAdCAoh8IABBAXQgCKdqQcxvaiIAQcwXcyAKcSAAc0G0CGqtQjSGfCIHQv///////////wCDQsgBIAEgBmoiCykDACIIQhmIQv///z+DQoCAgMAAhCIJIAl+IAkgCEL///8PgyIMfiIJp0EBdEH+//8fcSAMIAx+IgxCGYinaiIAQRl2IAlCGIinQf7///8BcWqtfCIJIAAgDKdyQf///w9xQf///w9qQRl2rYQiDCAJQjeIIgmIIAxCAYOEIAhCNIinQf8PcSIAQX9qQRB1IgpBf3OsgyIIQgeDiEIBgyAIQgKIfCAAQQF0IAmnakHMb2oiAEHMF3MgCnEgAHNBtAhqrUI0hnwiCEL///////////8Ag30iCUJ/fCAHgyAJhEI/hyAIIAeFgyIMIAeFIglCNIgiDadB/w9xIgBB/w9qQQt2rUI3hiAJQgOGQvj///////8/g4RCACAAIAwgCIUiB0I0iCIIp0H/D3EiDmsiCkEFdkEBca19IgxCgYCAgBCDQgGFIApBH3GtIg+GQn98IhAgDkH/D2pBC3atQjeGIAdCA4ZC+P///////z+DhCAKQURqQRB1rIMiB4MgEHwgB4QiB0IgiCAHhSAMgyAHhSAPiCIHIAdCAYZCACANIAiFQguIfYN9fCIHQiCGIAeFQgAgB0IBhBCFgICAACIKQQV2rX2DIAeFIApBH3GthiIHQguIIAlCgICAgICAgICAf4OEIAAgCmtBB2ogB0I/h6dxrUI0hnxCyAEgB0L/A4NC/wN8IAeEQgmIQgeDiEIBg3w3AwAgC0IANwMAIAFBCGohASAEIANBAWoiA0cNAAsPCyAEIANqIAJB+KXDgAAQiICAgAAACyACIAJB6KXDgAAQiICAgAAAC5sPDAl/CH4FfwJ+AX8FfgN/AX4BfwF+AX8CfkEAIQVBACAEQQEgAEF/anQiBmsiACAAIARLGyEHQQAgAiAGayIAIAAgAksbIQggAkEDdCEJIARBA3QhCiABIAZBA3QiAGohCyADIABqIQxBACEAAkACQAJAAkADQCAJIAVGDQIgBiAAaiENIAggAEYNAyAKIAVGDQQgByAARg0BIAEgBWoiDSADIAVqKQMAIg5CGYhC////P4NCgICAwACEIg8gDSkDACIQQhmIQv///z+DQoCAgMAAhCIRfiAPIBBC////D4MiEn4iE0IZiKcgDkL///8PgyIUIBF+IhVCGYinaiAVp0H///8PcSAUIBJ+IhVCGYinaiATp0H///8PcWoiDUEZdmqtfCITIA0gFadyQf///w9xQf///w9qQRl2rYQiFSATQjeIIhOIIBVCAYOEIA5CNIinQf8PcSIWQX9qIhcgEEI0iKdB/w9xIg1Bf2oiGHJBEHUiGUF/c6yDIhVCAoggDiAQhUKAgICAgICAgIB/g4RCyAEgFUIHg4hCAYN8IBZBzG9qIhogDWogE6dqIhZBzBdzIBlxIBZzQbQIaq1CNIZ8IhVC////////////AIMgDCAFaikDACIbQhmIQv///z+DQoCAgMAAhCIcIAsgBWoiHSkDACITQhmIQv///z+DQoCAgMAAhCIefiAcIBNC////D4MiH34iIEIZiKcgG0L///8PgyIhIB5+IiJCGYinaiAip0H///8PcSAhIB9+IiJCGYinaiAgp0H///8PcWoiFkEZdmqtfCIgIBYgIqdyQf///w9xQf///w9qQRl2rYQiIiAgQjeIIiCIICJCAYOEIBtCNIinQf8PcSIZQX9qIiMgE0I0iKdB/w9xIhZBf2oiJHJBEHUiJUF/c6yDIiJCAoggG0KAgICAgICAgIB/hSImIBOFQoCAgICAgICAgH+DhELIASAiQgeDiEIBg3wgGUHMb2oiJyAWaiAgp2oiGUHMF3MgJXEgGXNBtAhqrUI0hnwiG0L///////////8Ag30iIEJ/fCAVgyAghEI/hyAbQoCAgICAgICAgH+FIiAgFYWDIiIgFYUiG0I0iCIop0H/D3EiGUH/D2pBC3atQjeGIBtCA4ZC+P///////z+DhEIAIBkgIiAghSIVQjSIIiCnQf8PcSIpayIlQQV2QQFxrX0iIkKBgICAEINCAYUgJUEfca0iKoZCf3wiKyApQf8PakELdq1CN4YgFUIDhkL4////////P4OEICVBRGpBEHWsgyIVgyArfCAVhCIVQiCIIBWFICKDIBWFICqIIhUgFUIBhkIAICggIIVCC4h9g318IhVCIIYgFYVCACAVQgGEEIWAgIAAIiVBBXatfYMgFYUgJUEfca2GIhVCC4ggG0KAgICAgICAgIB/g4QgGSAla0EHaiAVQj+Hp3GtQjSGfELIASAVQv8Dg0L/A3wgFYRCCYhCB4OIQgGDfDcDACAdIBwgEX4gHCASfiIVQhmIpyAhIBF+IhFCGYinaiARp0H///8PcSAhIBJ+IhFCGYinaiAVp0H///8PcWoiGUEZdmqtfCISIBkgEadyQf///w9xQf///w9qQRl2rYQiESASQjeIIhKIIBFCAYOEICMgGHJBEHUiGUF/c6yDIhFCAoggJiAQhUKAgICAgICAgIB/g4RCyAEgEUIHg4hCAYN8ICcgDWogEqdqIg1BzBdzIBlxIA1zQbQIaq1CNIZ8IhBC////////////AIMgDyAefiAPIB9+Ig9CGYinIBQgHn4iEUIZiKdqIBGnQf///w9xIBQgH34iEUIZiKdqIA+nQf///w9xaiINQRl2aq18Ig8gDSARp3JB////D3FB////D2pBGXathCIRIA9CN4giD4ggEUIBg4QgFyAkckEQdSINQX9zrIMiEUICiCAOIBOFQoCAgICAgICAgH+DhELIASARQgeDiEIBg3wgGiAWaiAPp2oiFkHMF3MgDXEgFnNBtAhqrUI0hnwiDkL///////////8Ag30iE0J/fCAQgyAThEI/hyAQIA6FgyITIBCFIhBCNIgiD6dB/w9xIg1B/w9qQQt2rUI3hiAQQgOGQvj///////8/g4RCACANIBMgDoUiDkI0iCITp0H/D3EiGWsiFkEFdkEBca19IhFCgYCAgBCDQgGFIBZBH3GtIhKGQn98IhQgGUH/D2pBC3atQjeGIA5CA4ZC+P///////z+DhCAWQURqQRB1rIMiDoMgFHwgDoQiDkIgiCAOhSARgyAOhSASiCIOIA5CAYZCACAPIBOFQguIfYN9fCIOQiCGIA6FQgAgDkIBhBCFgICAACIWQQV2rX2DIA6FIBZBH3GthiIOQguIIBBCgICAgICAgICAf4OEIA0gFmtBB2ogDkI/h6dxrUI0hnxCyAEgDkL/A4NC/wN8IA6EQgmIQgeDiEIBg3w3AwAgBUEIaiEFIAYgAEEBaiIARw0ACw8LIA0gBEHYpcOAABCIgICAAAALIAIgAkGopcOAABCIgICAAAALIA0gAkG4pcOAABCIgICAAAALIAQgBEHIpcOAABCIgICAAAAL8QIGAX4BfwF+An8EfgJ/IANC////D4MhBCAAQR9xIQUgA0IZiEL///8/g0KAgIDAAIQhBiADQjSIp0H/D3EiAEF/aiEHIABBzG9qIQhBACEAAkADQCACIABGDQEgASABKQMAIglCGYhC////P4NCgICAwACEIgogBn4gCiAEfiIKQhmIpyAJQv///w+DIgsgBn4iDEIZiKdqIAynQf///w9xIAsgBH4iC0IZiKdqIAqnQf///w9xaiINQRl2aq18IgogDSALp3JB////D3FB////D2pBGXathCILIApCN4giCoggC0IBg4QgCUI0iKdB/w9xIg1Bf2ogB3JBEHUiDkF/c6yDIgtCAoggCSADhUKAgICAgICAgIB/g4RCyAEgC0IHg4hCAYN8IAggDWogCqdqIg1BzBdzIA5xIA1zQbQIaq1CNIZ8NwMAIAFBCGohASAAQQFqIgAgBXZFDQALDwsgAiACQdiiwoAAEIiAgIAAAAudHAkSfwd+CH8CfgF/Bn4CfwR+A38CQCAARQ0AQQEgAHQhAwJAIABBAUYNACADQQF2IgRBA3QhBUEBIQZBASEHA0AgBiIIQQF0IQYCQEEBIAAgB2t0IglBAXYiCkUNACAIQQN0IQsgCEEEdCEMIAQgCGoiDUEDdCEOQQAhDyAIIRAgBCERIAEhEkEAIRMCQAJAAkACQANAIBMgCWpBAXQiFEH/D0sNAQJAAkAgCEUNACAUQQN0IhQpA7CjwoAAIhVCgICAgICAgICAf4UhFiAVQv///w+DIRcgFCkDqKPCgAAiGEL///8PgyEZIBVCGYhC////P4NCgICAwACEIRogGEIZiEL///8/g0KAgIDAAIQhGyAVQjSIp0H/D3EiFEF/aiEcIBRBzG9qIR0gGEI0iKdB/w9xIhRBf2ohHiAUQcxvaiEfQQAhICASIRQDQCAPICBqIiEgAk8NBSARICBqIiEgAk8NBiAQICBqIiEgAk8NByANICBqIiEgAk8NAiAUIAVqIiIpAwAhFSAUIA5qIiMpAwAhJCAUIBQpAwAiJUL///////////8AgyAUIAtqIiYpAwAiJ0L///////////8Ag30iKEJ/fCAlgyAohEI/hyIpICcgJYWDIiggJYUiKkI0iCIrp0H/D3EiIUH/D2pBC3atQjeGICpCA4ZC+P///////z+DhEIAICEgKCAnhSIoQjSIIiynQf8PcSItayIuQQV2QQFxrX0iL0KBgICAEINCAYUgLkEfca0iMIZCf3wiMSAtQf8PakELdq1CN4YgKEIDhkL4////////P4OEIC5BRGpBEHWsgyIogyAxfCAohCIoQiCIICiFIC+DICiFIDCIIiggKEIBhkIAICsgLIVCC4h9g318IihCIIYgKIVCACAoQgGEEIWAgIAAIi5BBXatfYMgKIUgLkEfca2GIihCC4ggKkKAgICAgICAgIB/g4QgISAua0EHaiAoQj+Hp3GtQjSGfELIASAoQv8Dg0L/A3wgKIRCCYhCB4OIQgGDfDcDACAiIBUgFSAVQv///////////wCDICRC////////////AIN9IihCf3yDICiEQj+HIisgJCAVhYMiKIUiKkI0iCIsp0H/D3EiIUH/D2pBC3atQjeGICpCA4ZC+P///////z+DhEIAICEgKCAkhSIoQjSIIi+nQf8PcSItayIuQQV2QQFxrX0iMEKBgICAEINCAYUgLkEfca0iMYZCf3wiMiAtQf8PakELdq1CN4YgKEIDhkL4////////P4OEIC5BRGpBEHWsgyIogyAyfCAohCIoQiCIICiFIDCDICiFIDGIIiggKEIBhkIAICwgL4VCC4h9g318IihCIIYgKIVCACAoQgGEEIWAgIAAIi5BBXatfYMgKIUgLkEfca2GIihCC4ggKkKAgICAgICAgIB/g4QgISAua0EHaiAoQj+Hp3GtQjSGfELIASAoQv8Dg0L/A3wgKIRCCYhCB4OIQgGDfDcDACAmICUgKSAlICdCgICAgICAgICAf4UiKIWDIiqFIidCNIgiKadB/w9xIiFB/w9qQQt2rUI3hiAnQgOGQvj///////8/g4RCACAhICogKIUiJUI0iCIop0H/D3EiImsiLkEFdkEBca19IipCgYCAgBCDQgGFIC5BH3GtIiyGQn98Ii8gIkH/D2pBC3atQjeGICVCA4ZC+P///////z+DhCAuQURqQRB1rIMiJYMgL3wgJYQiJUIgiCAlhSAqgyAlhSAsiCIlICVCAYZCACApICiFQguIfYN9fCIlQiCGICWFQgAgJUIBhBCFgICAACIuQQV2rX2DICWFIC5BH3GthiIlQguIICdCgICAgICAgICAf4OEICEgLmtBB2ogJUI/h6dxrUI0hnxCyAEgJUL/A4NC/wN8ICWEQgmIQgeDiEIBg3wiJUIZiEL///8/g0KAgIDAAIQiJyAbfiAnIBl+IipCGYinICVC////D4MiKCAbfiIpQhmIp2ogKadB////D3EgKCAZfiIpQhmIp2ogKqdB////D3FqIiFBGXZqrXwiKiAhICmnckH///8PcUH///8PakEZdq2EIikgKkI3iCIqiCApQgGDhCAlQjSIp0H/D3EiIUF/aiIzIB5yQRB1Ii5Bf3OsgyIpQgKIICUgGIVCgICAgICAgICAf4OEQsgBIClCB4OIQgGDfCAhIB9qICqnaiIiQcwXcyAucSAic0G0CGqtQjSGfCIqQv///////////wCDIBUgKyAVICRCgICAgICAgICAf4UiKYWDIiuFIiRCNIgiLKdB/w9xIi5B/w9qQQt2rUI3hiAkQgOGQvj///////8/g4RCACAuICsgKYUiFUI0iCIpp0H/D3EiLWsiIkEFdkEBca19IitCgYCAgBCDQgGFICJBH3GtIi+GQn98IjAgLUH/D2pBC3atQjeGIBVCA4ZC+P///////z+DhCAiQURqQRB1rIMiFYMgMHwgFYQiFUIgiCAVhSArgyAVhSAviCIVIBVCAYZCACAsICmFQguIfYN9fCIVQiCGIBWFQgAgFUIBhBCFgICAACIiQQV2rX2DIBWFICJBH3GthiIVQguIICRCgICAgICAgICAf4OEIC4gImtBB2ogFUI/h6dxrUI0hnxCyAEgFUL/A4NC/wN8IBWEQgmIQgeDiEIBg3wiFUIZiEL///8/g0KAgIDAAIQiJCAafiAkIBd+IitCGYinIBVC////D4MiKSAafiIsQhmIp2ogLKdB////D3EgKSAXfiIsQhmIp2ogK6dB////D3FqIi5BGXZqrXwiKyAuICynckH///8PcUH///8PakEZdq2EIiwgK0I3iCIriCAsQgGDhCAVQjSIp0H/D3EiLkF/aiI0IBxyQRB1IiJBf3OsgyIsQgKIIBUgFoVCgICAgICAgICAf4OEQsgBICxCB4OIQgGDfCAuIB1qICunaiItQcwXcyAicSAtc0G0CGqtQjSGfCIrQv///////////wCDfSIsQn98ICqDICyEQj+HICtCgICAgICAgICAf4UiLCAqhYMiLyAqhSIrQjSIIjCnQf8PcSIiQf8PakELdq1CN4YgK0IDhkL4////////P4OEQgAgIiAvICyFIipCNIgiLKdB/w9xIjVrIi1BBXZBAXGtfSIvQoGAgIAQg0IBhSAtQR9xrSIxhkJ/fCIyIDVB/w9qQQt2rUI3hiAqQgOGQvj///////8/g4QgLUFEakEQdayDIiqDIDJ8ICqEIipCIIggKoUgL4MgKoUgMYgiKiAqQgGGQgAgMCAshUILiH2DfXwiKkIghiAqhUIAICpCAYQQhYCAgAAiLUEFdq19gyAqhSAtQR9xrYYiKkILiCArQoCAgICAgICAgH+DhCAiIC1rQQdqICpCP4enca1CNIZ8QsgBICpC/wODQv8DfCAqhEIJiEIHg4hCAYN8NwMAICMgJyAafiAnIBd+IidCGYinICggGn4iKkIZiKdqICqnQf///w9xICggF34iKEIZiKdqICenQf///w9xaiIiQRl2aq18IicgIiAop3JB////D3FB////D2pBGXathCIoICdCN4giJ4ggKEIBg4QgMyAcckEQdSIiQX9zrIMiKEICiCAlIBaFQoCAgICAgICAgH+DhELIASAoQgeDiEIBg3wgISAdaiAnp2oiIUHMF3MgInEgIXNBtAhqrUI0hnwiJUL///////////8AgyAkIBt+ICQgGX4iJEIZiKcgKSAbfiInQhmIp2ogJ6dB////D3EgKSAZfiInQhmIp2ogJKdB////D3FqIiFBGXZqrXwiJCAhICenckH///8PcUH///8PakEZdq2EIicgJEI3iCIkiCAnQgGDhCA0IB5yQRB1IiFBf3OsgyInQgKIIBUgGIVCgICAgICAgICAf4OEQsgBICdCB4OIQgGDfCAuIB9qICSnaiIuQcwXcyAhcSAuc0G0CGqtQjSGfCIVQv///////////wCDfSIkQn98ICWDICSEQj+HIBUgJYWDIiQgJYUiJUI0iCInp0H/D3EiIUH/D2pBC3atQjeGICVCA4ZC+P///////z+DhEIAICEgJCAVhSIVQjSIIiSnQf8PcSIiayIuQQV2QQFxrX0iKEKBgICAEINCAYUgLkEfca0iKoZCf3wiKSAiQf8PakELdq1CN4YgFUIDhkL4////////P4OEIC5BRGpBEHWsgyIVgyApfCAVhCIVQiCIIBWFICiDIBWFICqIIhUgFUIBhkIAICcgJIVCC4h9g318IhVCIIYgFYVCACAVQgGEEIWAgIAAIi5BBXatfYMgFYUgLkEfca2GIhVCC4ggJUKAgICAgICAgIB/g4QgISAua0EHaiAVQj+Hp3GtQjSGfELIASAVQv8Dg0L/A3wgFYRCCYhCB4OIQgGDfDcDACAUQQhqIRQgCCAgQQFqIiBHDQALCyAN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IARB////AHEhCiABKAIEIQkgASgCACEIAkACQANAIABB//8DcSAGQf//A3FPDQFBASEFIABBAWohACAIIAogCSgCEBGBgICAAICAgIAARQ0ADAILC0EBIQUgCCADIAIgCSgCDBGAgICAAICAgIAADQAgByAGa0H//wNxIQZBACEAA0ACQCAAQf//A3EgBkkNAEEADwtBASEFIABBAWohACAIIAogCSgCEBGBgICAAICAgIAARQ0ACwsgBQs4AgF/AX4jgICAgABBEGsiASSAgICAACAAKQIAIQIgASAANgIMIAEgAjcCBCABQQRqEOKAgIAAAAv0BAEIfyOAgICAAEEQayIEJICAgIAAAkACQAJAIANBAXENACACLQAAIgUNAUEAIQUMAgsgACACIANBAXYgASgCDBGAgICAAICAgIAAIQUMAQsgASgCDCEGQQAhBwNAIAJBAWohCAJAAkACQAJAAkAgBcBBf0oNACAFQf8BcSIJQYABRg0BIAlBwAFHDQMgBCABNgIEIAQgADYCACAEQqCAgIAGNwIIIAMgB0EDdGoiBSgCACAEIAUoAgQRgYCAgACAgICAAEUNAkEBIQUMBgsCQCAAIAggBUH/AXEiBSAGEYCAgIAAgICAgAANACAIIAVqIQIMBAtBASEFDAULAkAgACACQQNqIgUgAi8AASICIAYRgICAgACAgICAAA0AIAUgAmohAgwDC0EBIQUMBAsgB0EBaiEHIAghAgwBC0GggICABiEKAkAgBUEBcUUNACACQQVqIQggAigAASEKC0EAIQkCQAJAIAVBAnENAEEAIQsgCCECDAELIAhBAmohAiAILwAAIQsLAkACQCAFQQRxDQAgAiEIDAELIAJBAmohCCACLwAAIQkLAkACQCAFQQhxDQAgCCECDAELIAhBAmohAiAILwAAIQcLAkAgBUEQcUUNACADIAtB//8DcUEDdGovAQQhCwsCQCAFQSBxRQ0AIAMgCUH//wNxQQN0ai8BBCEJCyAEIAk7AQ4gBCALOwEMIAQgCjYCCCAEIAE2AgQgBCAANgIAAkAgAyAHQQN0aiIFKAIAIAQgBSgCBBGBgICAAICAgIAARQ0AQQEhBQwDCyAHQQFqIQcLIAItAAAiBQ0AC0EAIQULIARBEGokgICAgAAgBQvlBgILfwF+I4CAgIAAQRBrIgIkgICAgABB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AgAAHwAAAKAGEABXAAAAnwIAABwAAACgBhAAVwAAAMkCAAAeAAAAoAYQAFcAAADZAgAAEgAAABZzbGljZSBpbmRleCBzdGFydHMgYXQgwA0gYnV0IGVuZHMgYXQgwAAgaW5kZXggb3V0IG9mIGJvdW5kczogdGhlIGxlbiBpcyDAEiBidXQgdGhlIGluZGV4IGlzIMAAEnJhbmdlIHN0YXJ0IGluZGV4IMAiIG91dCBvZiByYW5nZSBmb3Igc2xpY2Ugb2YgbGVuZ3RoIMAAEHJhbmdlIGVuZCBpbmRleCDAIiBvdXQgb2YgcmFuZ2UgZm9yIHNsaWNlIG9mIGxlbmd0aCDAAC9yb290Ly5jYXJnby9yZWdpc3RyeS9zcmMvaW5kZXguY3JhdGVzLmlvLTE5NDljZjhjNmI1YjU1N2YvZm4tZHNhLXNpZ24tMC40LjAvc3JjL3BvbHkucnMAL3Jvb3QvLmNhcmdvL3JlZ2lzdHJ5L3NyYy9pbmRleC5jcmF0ZXMuaW8tMTk0OWNmOGM2YjViNTU3Zi9mbi1kc2Eta2dlbi0wLjQuMC9zcmMvcG9seS5ycwAvcnVzdGMvMmQ4MTQ0Yjc4ODA1OTdiNmU2ZDNkZmQ2M2E5YTllZmFlM2Y1MzNkMy9saWJyYXJ5L2NvcmUvc3JjL3NsaWNlL2luZGV4LnJzAC9yb290Ly5jYXJnby9yZWdpc3RyeS9zcmMvaW5kZXguY3JhdGVzLmlvLTE5NDljZjhjNmI1YjU1N2YvZm4tZHNhLWtnZW4tMC40LjAvc3JjL250cnUucnMAL3Jvb3QvLmNhcmdvL3JlZ2lzdHJ5L3NyYy9pbmRleC5jcmF0ZXMuaW8tMTk0OWNmOGM2YjViNTU3Zi9mbi1kc2Eta2dlbi0wLjQuMC9zcmMvdmVjdC5ycwAvcm9vdC8uY2FyZ28vcmVnaXN0cnkvc3JjL2luZGV4LmNyYXRlcy5pby0xOTQ5Y2Y4YzZiNWI1NTdmL3JhbmRfY29yZS0wLjYuNC9zcmMvaW1wbHMucnMAL3J1c3RjLzJkODE0NGI3ODgwNTk3YjZlNmQzZGZkNjNhOWE5ZWZhZTNmNTMzZDMvbGlicmFyeS9zdGQvc3JjL3N5cy9zeW5jL3J3bG9jay9ub190aHJlYWRzLnJzAC9yb290Ly5jYXJnby9yZWdpc3RyeS9zcmMvaW5kZXguY3JhdGVzLmlvLTE5NDljZjhjNmI1YjU1N2YvZm4tZHNhLXNpZ24tMC40LjAvc3JjL3NhbXBsZXIucnMAL3Jvb3QvLmNhcmdvL3JlZ2lzdHJ5L3NyYy9pbmRleC5jcmF0ZXMuaW8tMTk0OWNmOGM2YjViNTU3Zi9mbi1kc2EtY29tbS0wLjQuMC9zcmMvbXEucnMAL3Jvb3QvLmNhcmdvL3JlZ2lzdHJ5L3NyYy9pbmRleC5jcmF0ZXMuaW8tMTk0OWNmOGM2YjViNTU3Zi9mbi1kc2EtY29tbS0wLjQuMC9zcmMvc2hha2UucnMAL3J1c3RjLzJkODE0NGI3ODgwNTk3YjZlNmQzZGZkNjNhOWE5ZWZhZTNmNTMzZDMvbGlicmFyeS9hbGxvYy9zcmMvcmF3X3ZlYy9tb2QucnMAL3J1c3QvZGVwcy9kbG1hbGxvYy0wLjIuMTMvc3JjL2RsbWFsbG9jLnJzAC9yb290Ly5jYXJnby9yZWdpc3RyeS9zcmMvaW5kZXguY3JhdGVzLmlvLTE5NDljZjhjNmI1YjU1N2YvZm4tZHNhLWNvbW0tMC40LjAvc3JjL2NvZGVjLnJzAC9yb290Ly5jYXJnby9yZWdpc3RyeS9zcmMvaW5kZXguY3JhdGVzLmlvLTE5NDljZjhjNmI1YjU1N2YvZm4tZHNhLXNpZ24tMC40LjAvc3JjL2xpYi5ycwAvcm9vdC8uY2FyZ28vcmVnaXN0cnkvc3JjL2luZGV4LmNyYXRlcy5pby0xOTQ5Y2Y4YzZiNWI1NTdmL2ZuLWRzYS1rZ2VuLTAuNC4wL3NyYy9saWIucnMAL3Jvb3QvLmNhcmdvL3JlZ2lzdHJ5L3NyYy9pbmRleC5jcmF0ZXMuaW8tMTk0OWNmOGM2YjViNTU3Zi9mbi1kc2Eta2dlbi0wLjQuMC9zcmMvemludDMxLnJzACZjb3B5X2Zyb21fc2xpY2U6IHNvdXJjZSBzbGljZSBsZW5ndGggKMArKSBkb2VzIG5vdCBtYXRjaCBkZXN0aW5hdGlvbiBzbGljZSBsZW5ndGggKMABKQBhc3NlcnRpb24gZmFpbGVkOiBqID09IHZyZnlfa2V5Lmxlbigp+AYQAFcAAADwAAAABQAAAPgGEABXAAAA+wAAAEEAAAD4BhAAVwAAAPwAAAA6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ANIC0gHSAzIAMgIyATIDsgCyArIBsgNyAHICcgFyA/IA8gLyAfIDCgAKAgoBCgOKAIoCigGKA0oASgJKAUoDygDKAsoBygMqACoCKgEqA6oAqgKqAaoDagBqAmoBagPqAOoC6gHqAxoAGgIaARoDmgCaApoBmgNaAFoCWgFaA9oA2gLaAdoDOgA6AjoBOgO6ALoCugG6A3oAegJ6AXoD+gD6AvoB+gMGAAYCBgEGA4YAhgKGAYYDRgBGAkYBRgPGAMYCxgHGAyYAJgImASYDpgCmAqYBpgNmAGYCZgFmA+YA5gLmAeYDFgAWAhYBFgOWAJYClgGWA1YAVgJWAVYD1gDWAtYB1gM2ADYCNgE2A7YAtgK2AbYDdgB2AnYBdgP2APYC9gH2Aw4ADgIOAQ4DjgCOAo4BjgNOAE4CTgFOA84AzgLOAc4DLgAuAi4BLgOuAK4CrgGuA24AbgJuAW4D7gDuAu4B7gMeAB4CHgEeA54AngKeAZ4DXgBeAl4BXgPeAN4C3gHeAz4APgI+AT4DvgC+Ar4BvgN+AH4CfgF+A/4A/gL+Af4DAQABAgEBAQOBAIECgQGBA0EAQQJBAUEDwQDBAsEBwQMhACECIQEhA6EAoQKhAaEDYQBhAmEBYQPhAOEC4QHhAxEAEQIRAREDkQCRApEBkQNRAFECUQFRA9EA0QLRAdEDMQAxAjEBMQOxALECsQGxA3EAcQJxAXED8QDxAvEB8QMJAAkCCQEJA4kAiQKJAYkDSQBJAkkBSQPJAMkCyQHJAykAKQIpASkDqQCpAqkBqQNpAGkCaQFpA+kA6QLpAekDGQAZAhkBGQOZAJkCmQGZA1kAWQJZAVkD2QDZAtkB2QM5ADkCOQE5A7kAuQK5AbkDeQB5AnkBeQP5APkC+QH5AwUABQIFAQUDhQCFAoUBhQNFAEUCRQFFA8UAxQLFAcUDJQAlAiUBJQOlAKUCpQGlA2UAZQJlAWUD5QDlAuUB5QMVABUCFQEVA5UAlQKVAZUDVQBVAlUBVQPVANUC1QHVAzUANQI1ATUDtQC1ArUBtQN1AHUCdQF1A/UA9QL1AfUDDQANAg0BDQONAI0CjQGNA00ATQJNAU0DzQDNAs0BzQMtAC0CLQEtA60ArQKtAa0DbQBtAm0BbQPtAO0C7QHtAx0AHQIdAR0DnQCdAp0BnQNdAF0CXQFdA90A3QLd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////eXDxMQAAAAAfbcT+AAAAALymFxkAAAAARFno5v////8fbcT+AAAAACiZZ6IAAAAAWQPkxQAAAACn/Bs6/////yiZZ6IAAAAAjJfF4QAAAADgdK14AAAAACCLUof/////jJfF4QAAAAC7GFBKAAAAALYK+vQAAAAASvUFC/////+7GFBKAAAAALYK+vQAAAAAuxhQSgAAAABF56+1/////7YK+vQAAAAA4HSteAAAAACMl8XhAAAAAHRoOh7/////4HSteAAAAABZA+TFAAAAACiZZ6IAAAAA2GaYXf////9ZA+TFAAAAALymFxkAAAAAH23E/gAAAADhkjsB/////7ymFxkAAAAAHA+x/wAAAAD5so8MAAAAAAdNcPP/////HA+x/wAAAACkSeurAAAAABP5rr0AAAAA7QZRQv////+kSeurAAAAAKLXa+cAAAAAKEB0bQAAAADYv4uS/////6LXa+cAAAAA12k+VgAAAAAoCAnxAAAAANj39g7/////12k+VgAAAADd91P4AAAAAPbyMz4AAAAACg3Mwf/////d91P4AAAAAMk8nIMAAAAAKRqU2wAAAADX5Wsk/////8k8nIMAAAAAQAKfzQAAAADnv3+YAAAAABlAgGf/////QAKfzQAAAADdIJAlAAAAAPirOv0AAAAACFTFAv/////dIJAlAAAAAPirOv0AAAAA3SCQJQAAAAAj32/a//////irOv0AAAAA579/mAAAAABAAp/NAAAAAMD9YDL/////579/mAAAAAApGpTbAAAAAMk8nIMAAAAAN8NjfP////8pGpTbAAAAAPbyMz4AAAAA3fdT+AAAAAAjCKwH//////byMz4AAAAAKAgJ8QAAAADXaT5WAAAAACmWwan/////KAgJ8QAAAAAoQHRtAAAAAKLXa+cAAAAAXiiUGP////8oQHRtAAAAABP5rr0AAAAApEnrqwAAAABcthRU/////xP5rr0AAAAA+bKPDAAAAAAcD7H/AAAAAOTwTgD/////+bKPDAAAAAAEQ+z/AAAAAH5VSAYAAAAAgqq3+f////8EQ+z/AAAAAKm6hbAAAAAAv0FouQAAAABBvpdG/////6m6hbAAAAAAiqYJ6gAAAAAP5b1nAAAAAPEaQpj/////iqYJ6gAAAADEFCJcAAAAALad2O4AAAAASmInEf/////EFCJcAAAAAGOdx/kAAAAA1QQXOAAAAAAr++jH/////2Odx/kAAAAAoZr1iAAAAADBUkjYAAAAAD+ttyf/////oZr1iAAAAAACPU3RAAAAAGcqaJMAAAAAmdWXbP////8CPU3RAAAAAIkoxCsAAAAA1Cc7/AAAAAAs2MQD/////4koxCsAAAAAhyMT/gAAAABXTlYfAAAAAKmxqeD/////hyMT/gAAAABJ0X+dAAAAAE0S0ckAAAAAs+0uNv////9J0X+dAAAAAGMFvt4AAAAAcJMufgAAAACQbNGB/////2MFvt4AAAAAi0lHRAAAAAA7B7r2AAAAAMX4RQn/////i0lHRAAAAABiRxTzAAAAAFByTVAAAAAAsI2yr/////9iRxTzAAAAAGW6GXMAAAAAClmq5AAAAAD2plUb/////2W6GXMAAAAAYHDYwQAAAADfVTanAAAAACGqyVj/////YHDYwQAAAACTINUSAAAAAGhtTv8AAAAAmJKxAP////+TINUSAAAAAGhtTv8AAAAAkyDVEgAAAABt3yrt/////2htTv8AAAAA31U2pwAAAABgcNjBAAAAAKCPJz7/////31U2pwAAAAAKWarkAAAAAGW6GXMAAAAAm0XmjP////8KWarkAAAAAFByTVAAAAAAYkcU8wAAAACeuOsM/////1ByTVAAAAAAOwe69gAAAACLSUdEAAAAAHW2uLv/////Owe69gAAAABwky5+AAAAAGMFvt4AAAAAnfpBIf////9wky5+AAAAAE0S0ckAAAAASdF/nQAAAAC3LoBi/////00S0ckAAAAAV05WHwAAAACHIxP+AAAAAHnc7AH/////V05WHwAAAADUJzv8AAAAAIkoxCsAAAAAd9c71P/////UJzv8AAAAAGcqaJMAAAAAAj1N0QAAAAD+wrIu/////2cqaJMAAAAAwVJI2AAAAAChmvWIAAAAAF9lCnf/////wVJI2AAAAADVBBc4AAAAAGOdx/kAAAAAnWI4Bv/////VBBc4AAAAALad2O4AAAAAxBQiXAAAAAA8692j/////7ad2O4AAAAAD+W9ZwAAAACKpgnqAAAAAHZZ9hX/////D+W9ZwAAAAC/QWi5AAAAAKm6hbAAAAAAV0V6T/////+/QWi5AAAAAH5VSAYAAAAABEPs/wAAAAD8vBMA/////35VSAYAAAAAtRD7/wAAAABAOiQDAAAAAMDF2/z/////tRD7/wAAAAAwyciyAAAAAKciOrcAAAAAWd3FSP////8wyciyAAAAAJ4LS+sAAAAAj6ncZAAAAABxViOb/////54LS+sAAAAAxKQOXwAAAAASk7LtAAAAAO5sTRL/////xKQOXwAAAADYAXP6AAAAAEtABTUAAAAAtb/6yv/////YAXP6AAAAAB9rmosAAAAA8eSV1gAAAAAPG2op/////x9rmosAAAAA2EgY0wAAAADKzNOQAAAAADYzLG//////2EgY0wAAAAC9s9suAAAAAB3NrPsAAAAA4zJTBP////+9s9suAAAAAOuvcP4AAAAAyIU3HAAAAAA4esjj/////+uvcP4AAAAAmsr2nwAAAAAfZd7HAAAAAOGaITj/////msr2nwAAAAA0IUbgAAAAAExlcHsAAAAAtJqPhP////80IUbgAAAAAP0QTUcAAAAAR8be9QAAAAC5OSEK//////0QTUcAAAAAWt0L9AAAAAAMQ1BNAAAAAPS8r7L/////Wt0L9AAAAABu3eV1AAAAAKRZPOMAAAAAXKbDHP////9u3eV1AAAAAH4A4sMAAAAA3STSpAAAAAAj2y1b/////34A4sMAAAAAC9D2FQAAAADmVw7/AAAAABqo8QD/////C9D2FQAAAAAsq4T/AAAAAD23sg8AAAAAw0hN8P////8sq4T/AAAAAJUUlKkAAAAAG2fHvwAAAADlmDhA/////5UUlKkAAAAAoIcP5gAAAABgJ0lwAAAAAKDYto//////oIcP5gAAAAAKiUdTAAAAAFlSE/IAAAAAp63sDf////8KiUdTAAAAAB/Fi/cAAAAAOeA+QQAAAADHH8G+/////x/Fi/cAAAAAOuTngAAAAAA6Uy3dAAAAAMas0iL/////OuTngAAAAACm97vLAAAAAIjFApsAAAAAeDr9ZP////+m97vLAAAAAJ7hcyIAAAAAjcur/QAAAABzNFQC/////57hcyIAAAAAJsm//AAAAABi7aooAAAAAJ4SVdf/////Jsm//AAAAAAw2faVAAAAAHkfes8AAAAAh+CFMP////8w2faVAAAAAPhp8tkAAAAAa4JLhgAAAACVfbR5//////hp8tkAAAAAy58mOwAAAAC8lxL5AAAAAERo7Qb/////y58mOwAAAAARc/XvAAAAAHX3MVkAAAAAiwjOpv////8Rc/XvAAAAAK4gm2oAAAAAoju/6AAAAABexEAX/////64gm2oAAAAA+DqPuwAAAADz3TuuAAAAAA0ixFH/////+DqPuwAAAAC7MmwJAAAAAICX0/8AAAAAgGgsAP////+7MmwJAAAAAICX0/8AAAAAuzJsCQAAAABFzZP2/////4CX0/8AAAAA8907rgAAAAD4Oo+7AAAAAAjFcET/////8907rgAAAACiO7/oAAAAAK4gm2oAAAAAUt9klf////+iO7/oAAAAAHX3MVkAAAAAEXP17wAAAADvjAoQ/////3X3MVkAAAAAvJcS+QAAAADLnyY7AAAAADVg2cT/////vJcS+QAAAABrgkuGAAAAAPhp8tkAAAAACJYNJv////9rgkuGAAAAAHkfes8AAAAAMNn2lQAAAADQJglq/////3kfes8AAAAAYu2qKAAAAAAmyb/8AAAAANo2QAP/////Yu2qKAAAAACNy6v9AAAAAJ7hcyIAAAAAYh6M3f////+Ny6v9AAAAAIjFApsAAAAApve7ywAAAABaCEQ0/////4jFApsAAAAAOlMt3QAAAAA65OeAAAAAAMYbGH//////OlMt3QAAAAA54D5BAAAAAB/Fi/cAAAAA4Tp0CP////854D5BAAAAAFlSE/IAAAAAColHUwAAAAD2dris/////1lSE/IAAAAAYCdJcAAAAACghw/mAAAAAGB48Bn/////YCdJcAAAAAAbZ8e/AAAAAJUUlKkAAAAAa+trVv////8bZ8e/AAAAAD23sg8AAAAALKuE/wAAAADUVHsA/////z23sg8AAAAA5lcO/wAAAAAL0PYVAAAAAPUvCer/////5lcO/wAAAADdJNKkAAAAAH4A4sMAAAAAgv8dPP/////dJNKkAAAAAKRZPOMAAAAAbt3ldQAAAACSIhqK/////6RZPOMAAAAADENQTQAAAABa3Qv0AAAAAKYi9Av/////DENQTQAAAABHxt71AAAAAP0QTUcAAAAAA++yuP////9Hxt71AAAAAExlcHsAAAAANCFG4AAAAADM3rkf/////0xlcHsAAAAAH2XexwAAAACayvafAAAAAGY1CWD/////H2XexwAAAADIhTccAAAAAOuvcP4AAAAAFVCPAf/////IhTccAAAAAB3NrPsAAAAAvbPbLgAAAABDTCTR/////x3NrPsAAAAAyszTkAAAAADYSBjTAAAAACi35yz/////yszTkAAAAADx5JXWAAAAAB9rmosAAAAA4ZRldP/////x5JXWAAAAAEtABTUAAAAA2AFz+gAAAAAo/owF/////0tABTUAAAAAEpOy7QAAAADEpA5fAAAAADxb8aD/////EpOy7QAAAACPqdxkAAAAAJ4LS+sAAAAAYvS0FP////+PqdxkAAAAAKciOrcAAAAAMMnIsgAAAADQNjdN/////6ciOrcAAAAAQDokAwAAAAC1EPv/AAAAAEvvBAD/////QDokAwAAAAAsxP7/AAAAABAfkgEAAAAA8OBt/v////8sxP7/AAAAACW857MAAAAAnmsgtgAAAABilN9J/////yW857MAAAAAFljo6wAAAAC7lGpjAAAAAEVrlZz/////Fljo6wAAAADBjoNgAAAAAEsdHO0AAAAAteLjEv/////BjoNgAAAAAIwVxfoAAAAA5pd7MwAAAAAaaITM/////4wVxfoAAAAAUNDqjAAAAADJkrnVAAAAADdtRir/////UNDqjAAAAACVwvrTAAAAAF6Eh48AAAAAont4cP////+VwvrTAAAAANHNZjAAAAAA8Pth+wAAAAAQBJ4E/////9HNZjAAAAAAocib/gAAAAAkt6caAAAAANxIWOX/////ocib/gAAAAC8+C+hAAAAAJkp4sYAAAAAZ9YdOf////+8+C+hAAAAAP3xBuEAAAAArIMPegAAAABUfPCF//////3xBuEAAAAAr+7OSAAAAABHl231AAAAALlokgr/////r+7OSAAAAACxIYT0AAAAAGyL0EsAAAAAlHQvtP////+xIYT0AAAAAFI8SncAAAAACRCC4gAAAAD3730d/////1I8SncAAAAA0vTjxAAAAADdqJ2jAAAAACNXYlz/////0vTjxAAAAABqWIcXAAAAAACd6v4AAAAAAGMVAf////9qWIcXAAAAAHwYnP8AAAAAiUYhDgAAAAB3ud7x/////3wYnP8AAAAAxYHAqgAAAABmG7y+AAAAAJrkQ0H/////xYHAqgAAAABMzL7mAAAAAIw8324AAAAAdMMgkf////9MzL7mAAAAAANiw1QAAAAARFeP8QAAAAC8qHAO/////wNiw1QAAAAAYBDx9wAAAAA2uLk/AAAAAMpHRsD/////YBDx9wAAAAA1sUKCAAAAAJTGYdwAAAAAbDmeI/////81sUKCAAAAAHd5rswAAAAAaADCmQAAAACY/z1m/////3d5rswAAAAAqi0CJAAAAABydHT9AAAAAI6LiwL/////qi0CJAAAAACtcv78AAAAAGK3HScAAAAAnkji2P////+tcv78AAAAAB8HPJcAAAAAr4+NzgAAAABRcHIx/////x8HPJcAAAAA9U/E2gAAAAChg/SEAAAAAF98C3v/////9U/E2gAAAAA8lK08AAAAAKB6tPgAAAAAYIVLB/////88lK08AAAAAFFmgPAAAAAA3py4VwAAAAAiY0eo/////1FmgPAAAAAAsjUIbAAAAAD2pxboAAAAAApY6Rf/////sjUIbAAAAAC6AqC8AAAAAFNpFK0AAAAArZbrUv////+6AqC8AAAAAGkA/goAAAAA147D/wAAAAApcTwA/////2kA/goAAAAA8Cjh/wAAAADMTdoHAAAAADSyJfj/////8Cjh/wAAAACspGGvAAAAAG2kfLoAAAAAk1uDRf////+spGGvAAAAAAeRZekAAAAAnwQtaQAAAABh+9KW/////weRZekAAAAA93WqWgAAAAC/L2jvAAAAAEHQlxD/////93WqWgAAAABITm75AAAAAGYZnzkAAAAAmuZgxv////9ITm75AAAAANk1oYcAAAAAOGoe2QAAAADIleEm/////9k1oYcAAAAAVq9k0AAAAAA7ObCUAAAAAMXGT2v/////Vq9k0AAAAAALvzcqAAAAAP2vfvwAAAAAA1CBA/////8LvzcqAAAAAL+w4P0AAAAAj0DlIAAAAABxvxrf/////7+w4P0AAAAALwxCnAAAAAAkf8fKAAAAANyAODX/////LwxCnAAAAAAlvvbdAAAAADDZi38AAAAA0CZ0gP////8lvvbdAAAAAD9nw0IAAAAAExck9wAAAADt6NsI/////z9nw0IAAAAAJPiU8gAAAACV4spRAAAAAGsdNa7/////JPiU8gAAAAAm/bFxAAAAAE0LXuUAAAAAs/ShGv////8m/bFxAAAAAJ7Z0MAAAAAA+wRmqAAAAAAF+5lX/////57Z0MAAAAAANQFEEQAAAABmx2r/AAAAAJo4lQD/////NQFEEQAAAAB5nS//AAAAAHkRZhQAAAAAh+6Z6/////95nS//AAAAAC8KBaYAAAAA1yjewgAAAAAp1yE9/////y8KBaYAAAAAkXL04wAAAACkW4B0AAAAAFykf4v/////kXL04wAAAADoO89OAAAAANs+kfMAAAAAJcFuDP/////oO89OAAAAAJ6WTfYAAAAAXoPKRQAAAACifDW6/////56WTfYAAAAAWRbQfAAAAAALJ4PfAAAAAPXYfCD/////WRbQfAAAAAB/s9jIAAAAAMYRvJ4AAAAAOu5DYf////9/s9jIAAAAAMwOxx0AAAAAaCND/gAAAACY3LwB/////8wOxx0AAAAATzH1+wAAAAAKJlAtAAAAAPbZr9L/////TzH1+wAAAADdrx6SAAAAAEHGM9IAAAAAvznMLf/////drx6SAAAAAKIlcNcAAAAAeq1IigAAAACGUrd1/////6IlcNcAAAAA3mWONgAAAAAwhB76AAAAANB74QX/////3mWONgAAAABavkbuAAAAAD3QmF0AAAAAwy9nov////9avkbuAAAAAIXFTWYAAAAAl3qr6gAAAABphVQV/////4XFTWYAAAAAmRVSuAAAAAAZHaixAAAAAOfiV07/////mRVSuAAAAACvTbYEAAAAAKLl9P8AAAAAXhoLAP////+vTbYEAAAAAKLl9P8AAAAAr022BAAAAABRskn7/////6Ll9P8AAAAAGR2osQAAAACZFVK4AAAAAGfqrUf/////GR2osQAAAACXeqvqAAAAAIXFTWYAAAAAezqymf////+XeqvqAAAAAD3QmF0AAAAAWr5G7gAAAACmQbkR/////z3QmF0AAAAAMIQe+gAAAADeZY42AAAAACKaccn/////MIQe+gAAAAB6rUiKAAAAAKIlcNcAAAAAXtqPKP////96rUiKAAAAAEHGM9IAAAAA3a8ekgAAAAAjUOFt/////0HGM9IAAAAACiZQLQAAAABPMfX7AAAAALHOCgT/////CiZQLQAAAABoI0P+AAAAAMwOxx0AAAAANPE44v////9oI0P+AAAAAMYRvJ4AAAAAf7PYyAAAAACBTCc3/////8YRvJ4AAAAACyeD3wAAAABZFtB8AAAAAKfpL4P/////CyeD3wAAAABeg8pFAAAAAJ6WTfYAAAAAYmmyCf////9eg8pFAAAAANs+kfMAAAAA6DvPTgAAAAAYxDCx/////9s+kfMAAAAApFuAdAAAAACRcvTjAAAAAG+NCxz/////pFuAdAAAAADXKN7CAAAAAC8KBaYAAAAA0fX6Wf/////XKN7CAAAAAHkRZhQAAAAAeZ0v/wAAAACHYtAA/////3kRZhQAAAAAZsdq/wAAAAA1AUQRAAAAAMv+u+7/////Zsdq/wAAAAD7BGaoAAAAAJ7Z0MAAAAAAYiYvP//////7BGaoAAAAAE0LXuUAAAAAJv2xcQAAAADaAk6O/////00LXuUAAAAAleLKUQAAAAAk+JTyAAAAANwHaw3/////leLKUQAAAAATFyT3AAAAAD9nw0IAAAAAwZg8vf////8TFyT3AAAAADDZi38AAAAAJb723QAAAADbQQki/////zDZi38AAAAAJH/HygAAAAAvDEKcAAAAANHzvWP/////JH/HygAAAACPQOUgAAAAAL+w4P0AAAAAQU8fAv////+PQOUgAAAAAP2vfvwAAAAAC783KgAAAAD1QMjV//////2vfvwAAAAAOzmwlAAAAABWr2TQAAAAAKpQmy//////OzmwlAAAAAA4ah7ZAAAAANk1oYcAAAAAJ8peeP////84ah7ZAAAAAGYZnzkAAAAASE5u+QAAAAC4sZEG/////2YZnzkAAAAAvy9o7wAAAAD3dapaAAAAAAmKVaX/////vy9o7wAAAACfBC1pAAAAAAeRZekAAAAA+W6aFv////+fBC1pAAAAAG2kfLoAAAAArKRhrwAAAABUW55Q/////22kfLoAAAAAzE3aBwAAAADwKOH/AAAAABDXHgD/////zE3aBwAAAADXjsP/AAAAAGkA/goAAAAAl/8B9f/////XjsP/AAAAAFNpFK0AAAAAugKgvAAAAABG/V9D/////1NpFK0AAAAA9qcW6AAAAACyNQhsAAAAAE7K95P/////9qcW6AAAAADenLhXAAAAAFFmgPAAAAAAr5l/D//////enLhXAAAAAKB6tPgAAAAAPJStPAAAAADEa1LD/////6B6tPgAAAAAoYP0hAAAAAD1T8TaAAAAAAuwOyX/////oYP0hAAAAACvj43OAAAAAB8HPJcAAAAA4fjDaP////+vj43OAAAAAGK3HScAAAAArXL+/AAAAABTjQED/////2K3HScAAAAAcnR0/QAAAACqLQIkAAAAAFbS/dv/////cnR0/QAAAABoAMKZAAAAAHd5rswAAAAAiYZRM/////9oAMKZAAAAAJTGYdwAAAAANbFCggAAAADLTr19/////5TGYdwAAAAANri5PwAAAABgEPH3AAAAAKDvDgj/////Nri5PwAAAABEV4/xAAAAAANiw1QAAAAA/Z08q/////9EV4/xAAAAAIw8324AAAAATMy+5gAAAAC0M0EZ/////4w8324AAAAAZhu8vgAAAADFgcCqAAAAADt+P1X/////Zhu8vgAAAACJRiEOAAAAAHwYnP8AAAAAhOdjAP////+JRiEOAAAAAACd6v4AAAAAaliHFwAAAACWp3jo/////wCd6v4AAAAA3aidowAAAADS9OPEAAAAAC4LHDv/////3aidowAAAAAJEILiAAAAAFI8SncAAAAArsO1iP////8JEILiAAAAAGyL0EsAAAAAsSGE9AAAAABP3nsL/////2yL0EsAAAAAR5dt9QAAAACv7s5IAAAAAFERMbf/////R5dt9QAAAACsgw96AAAAAP3xBuEAAAAAAw75Hv////+sgw96AAAAAJkp4sYAAAAAvPgvoQAAAABEB9Be/////5kp4sYAAAAAJLenGgAAAAChyJv+AAAAAF83ZAH/////JLenGgAAAADw+2H7AAAAANHNZjAAAAAALzKZz//////w+2H7AAAAAF6Eh48AAAAAlcL60wAAAABrPQUs/////16Eh48AAAAAyZK51QAAAABQ0OqMAAAAALAvFXP/////yZK51QAAAADml3szAAAAAIwVxfoAAAAAdOo6Bf/////ml3szAAAAAEsdHO0AAAAAwY6DYAAAAAA/cXyf/////0sdHO0AAAAAu5RqYwAAAAAWWOjrAAAAAOqnFxT/////u5RqYwAAAACeayC2AAAAACW857MAAAAA20MYTP////+eayC2AAAAABAfkgEAAAAALMT+/wAAAADUOwEA/////xAfkgEAAAAAC7H//wAAAADGD8kAAAAAADrwNv//////C7H//wAAAABVj3a0AAAAAGnnkrUAAAAAlxhtSv////9Vj3a0AAAAACIkNuwAAAAAGy6xYgAAAADl0U6d/////yIkNuwAAAAArKo9YQAAAADsBtDsAAAAABT5LxP/////rKo9YQAAAABqN+36AAAAANOTtjIAAAAALWxJzf////9qN+36AAAAALmAko0AAAAA0aNK1QAAAAAvXLUq/////7mAko0AAAAAcztr1AAAAAAn2+COAAAAANkkH3H/////cztr1AAAAABQLiwxAAAAALSqO/sAAAAATFXEBP////9QLiwxAAAAAG1psP4AAAAA67bfGQAAAAAVSSDm/////21psP4AAAAA2frLoQAAAACpU2PGAAAAAFesnDn/////2frLoQAAAABKimbhAAAAALWhXnkAAAAAS16hhv////9KimbhAAAAAGWaj0kAAAAAnxw09QAAAABh48sK/////2Waj0kAAAAAsGG/9AAAAAA6aRBLAAAAAMaW77T/////sGG/9AAAAACb/ft3AAAAAIoZJOIAAAAAdubbHf////+b/ft3AAAAAPc4ZMUAAAAASdMCowAAAAC3LP1c//////c4ZMUAAAAAE4dPGAAAAACp09f+AAAAAFcsKAH/////E4dPGAAAAACm4qb/AAAAAN+AWA0AAAAAIX+n8v////+m4qb/AAAAAI0aVqsAAAAA58Q1vgAAAAAZO8pB/////40aVqsAAAAAPZkV5wAAAABU4CluAAAAAKwf1pH/////PZkV5wAAAABMAIFVAAAAACJ6TPEAAAAA3oWzDv////9MAIFVAAAAAKbQIvgAAAAAAen2PgAAAAD/FgnB/////6bQIvgAAAAAYp/vggAAAAA3NPvbAAAAAMnLBCT/////Yp/vggAAAAAh/SbNAAAAAGIPIZkAAAAAnvDeZv////8h/SbNAAAAAJwyySQAAAAAWN5X/QAAAACoIagC/////5wyySQAAAAAZN0c/QAAAADz91YmAAAAAA0Iqdn/////ZN0c/QAAAABaEt6XAAAAAIiIFs4AAAAAeHfpMf////9aEt6XAAAAAKh4LNsAAAAAAolIhAAAAAD+drd7/////6h4LNsAAAAAjNZwPQAAAADkhYT4AAAAABx6ewf/////jNZwPQAAAAB/AcXwAAAAAC6e+1YAAAAA0mEEqf////9/AcXwAAAAAHdcvmwAAAAARofB5wAAAAC6eD4Y/////3dcvmwAAAAAPrgnvQAAAACwDoCsAAAAAFDxf1P/////PrgnvQAAAABT3cYLAAAAANmduv8AAAAAJ2JFAP////9T3cYLAAAAAOcE5/8AAAAA01MRBwAAAAAtrO74/////+cE5/8AAAAA7+XzrwAAAABwrPK5AAAAAJBTDUb/////7+XzrwAAAADe47fpAAAAAA+VdWgAAAAA8WqKl//////e47fpAAAAAI5hZlsAAAAAe7Ag7wAAAACFT98Q/////45hZlsAAAAA0kKb+QAAAACnINs4AAAAAFnfJMf/////0kKb+QAAAABHkkuIAAAAAFKhs9gAAAAArl5MJ/////9HkkuIAAAAAJY22dAAAAAAel8MlAAAAACGoPNr/////5Y22dAAAAAADQH+KgAAAAC+OV38AAAAAELGogP/////DQH+KgAAAAB4OPr9AAAAAFvRHSAAAAAApS7i3/////94OPr9AAAAAB8f4ZwAAAAAHYdMygAAAADjeLM1/////x8f4ZwAAAAAWKZa3gAAAABxXd1+AAAAAI+iIoH/////WKZa3gAAAAA4bYVDAAAAAFBb7/YAAAAAsKQQCf////84bYVDAAAAAKjq1PIAAAAAckMMUQAAAACOvPOu/////6jq1PIAAAAADv9lcgAAAADOeATlAAAAADKH+xr/////Dv9lcgAAAACg4FTBAAAAAC5hzqcAAAAA0p4xWP////+g4FTBAAAAAHWWDBIAAAAAKulc/wAAAADWFqMA/////3WWDBIAAAAAKlQ//wAAAAATn50TAAAAAO1gYuz/////KlQ//wAAAABr452mAAAAAI2IW8IAAAAAc3ekPf////9r452mAAAAADisT+QAAAAAvC7NcwAAAABE0TKM/////zisT+QAAAAApm+OTwAAAAArDlPzAAAAANXxrAz/////pm+OTwAAAAD1GoT2AAAAAL/7CEUAAAAAQQT3uv/////1GoT2AAAAAJl7f30AAAAACdsg3wAAAAD3JN8g/////5l7f30AAAAA/iBVyQAAAABMIh6eAAAAALTd4WH//////iBVyQAAAAD+t44eAAAAANxxK/4AAAAAJI7UAf/////+t44eAAAAAFJ6GPwAAAAABjWKLAAAAAD6ynXT/////1J6GPwAAAAAZprDkgAAAABTwsDRAAAAAK09Py7/////ZprDkgAAAADFftzXAAAAAH9On4kAAAAAgbFgdv/////FftzXAAAAAGrGUjcAAAAA4V3z+QAAAAAfogwG/////2rGUjcAAAAAnPeP7gAAAAAlj91cAAAAANtwIqP/////nPeP7gAAAAAQ9QVnAAAAANnYWuoAAAAAJyelFf////8Q9QVnAAAAALBk3bgAAAAAfyIXsQAAAACB3ehO/////7Bk3bgAAAAASFN/BQAAAABE4/D/AAAAALwcDwD/////SFN/BQAAAAAeSvj/AAAAAC1F7QMAAAAA07oS/P////8eSvj/AAAAAByqOLIAAAAAzlTGtwAAAAAyqzlI/////xyqOLIAAAAAlIv76gAAAADfVpVlAAAAACGpapr/////lIv76gAAAACY11NeAAAAAB3y/O0AAAAA4w0DEv////+Y11NeAAAAADYQSfoAAAAArOPJNQAAAABUHDbK/////zYQSfoAAAAAJ7fxigAAAACaRwPXAAAAAGa4/Cj/////J7fxigAAAACFSKbSAAAAADFreZEAAAAAz5SGbv////+FSKbSAAAAABr7FS4AAAAA4UzR+wAAAAAfsy4E/////xr7FS4AAAAAHTha/gAAAAA7U/8cAAAAAMWsAOP/////HTha/gAAAABWn1mfAAAAABvKW8gAAAAA5TWkN/////9Wn1mfAAAAAC3p5N8AAAAAG2QgfAAAAADlm9+D/////y3p5N8AAAAA8N+LRgAAAABZehb2AAAAAKeF6Qn/////8N+LRgAAAABN2c7zAAAAAI3XD04AAAAAcyjwsf////9N2c7zAAAAAK9AM3UAAAAATayY4wAAAACzU2cc/////69AM3UAAAAA7VBgwwAAAACLymulAAAAAHU1lFr/////7VBgwwAAAABKdy4VAAAAAF9JH/8AAAAAobbgAP////9Kdy4VAAAAABQIeP8AAAAATmF7EAAAAACynoTv/////xQIeP8AAAAA50D9qAAAAACrW0zAAAAAAFWksz//////50D9qAAAAABQELflAAAAAB21/XAAAAAA40oCj/////9QELflAAAAAERPiVIAAAAA/G9U8gAAAAAEkKsN/////0RPiVIAAAAAYzpY9wAAAAAYOAFCAAAAAOjH/r3/////YzpY9wAAAABBBjqAAAAAAAZNkt0AAAAA+rJtIv////9BBjqAAAAAABb6QcsAAAAA3JiimwAAAAAkZ11k/////xb6QcsAAAAAeZusIQAAAABrjMb9AAAAAJVzOQL/////eZusIQAAAAB8ip/8AAAAAP9icSkAAAAAAZ2O1v////98ip/8AAAAAES3U5UAAAAAiqfvzwAAAAB2WBAw/////0S3U5UAAAAAMK2I2QAAAADChfaGAAAAAD56CXn/////MK2I2QAAAACa7mI6AAAAAOK/QPkAAAAAHkC/Bv////+a7mI6AAAAAFUbr+8AAAAAc1LuWQAAAACNrRGm/////1Ubr+8AAAAATzPkaQAAAAA3rhLpAAAAAMlR7Rb/////TzPkaQAAAABiKQa7AAAAADr3zq4AAAAAxggxUf////9iKQa7AAAAAO5CowgAAAAAIa/a/wAAAADfUCUA/////+5CowgAAAAAEOLL/wAAAAC4HDUKAAAAAEjjyvX/////EOLL/wAAAAAyWaitAAAAAN3YF7wAAAAAIyfoQ/////8yWaitAAAAAHs5a+gAAAAAScxRawAAAAC3M66U/////3s5a+gAAAAAcmV1WAAAAADJNjvwAAAAADfJxA//////cmV1WAAAAADx1eP4AAAAAH4s6jsAAAAAgtMVxP/////x1eP4AAAAADwsoIUAAAAAT6Bb2gAAAACxX6Ql/////zwsoIUAAAAAbhcEzwAAAACanpmWAAAAAGZhZmn/////bhcEzwAAAACwXuQnAAAAAOhr3/wAAAAAGJQgA/////+wXuQnAAAAADRukP0AAAAAgRI7IwAAAAB/7cTc/////zRukP0AAAAAlpJimgAAAACKdzXMAAAAAHaIyjP/////lpJimgAAAAD/0MfcAAAAAK9ylYEAAAAAUY1qfv//////0MfcAAAAABtgfEAAAAAAKbe+9wAAAADXSEEI/////xtgfEAAAAAAZJ/R8QAAAABwjwVUAAAAAJBw+qv/////ZJ/R8QAAAABgVJRvAAAAAAZxZ+YAAAAA+o6YGf////9gVJRvAAAAAD78Qb8AAAAAqX8qqgAAAABXgNVV/////z78Qb8AAAAAfQPqDgAAAACnsJD/AAAAAFlPbwD/////fQPqDgAAAAAYyfz+AAAAAD4bvxYAAAAAwuRA6f////8Yyfz+AAAAAIMZOKQAAAAAOjdjxAAAAADGyJw7/////4MZOKQAAAAA0Hrf4gAAAAB0MZh2AAAAAIzOZ4n/////0Hrf4gAAAADZfpBMAAAAAN1KSPQAAAAAI7W3C//////ZfpBMAAAAAIt6pvUAAAAADxYOSAAAAADx6fG3/////4t6pvUAAAAAWBrAegAAAADizqbgAAAAAB4xWR//////WBrAegAAAADahGDHAAAAADKTk6AAAAAAzmxsX//////ahGDHAAAAAOymbxsAAAAAx4qG/gAAAAA5dXkB/////+ymbxsAAAAAGrKH+wAAAAB4T6EvAAAAAIiwXtD/////GrKH+wAAAAAM1S2QAAAAAPXGidMAAAAACzl2LP////8M1S2QAAAAAOr9J9YAAAAA+shCjAAAAAAGN71z/////+r9J9YAAAAANnxANAAAAAD9WJz6AAAAAAOnYwX/////NnxANAAAAABnoWftAAAAAE43yV8AAAAAssg2oP////9noWftAAAAAAi+I2QAAAAAhPqZ6wAAAAB8BWYU/////wi+I2QAAAAAen+ttgAAAAD7eVizAAAAAAWGp0z/////en+ttgAAAABiLVsCAAAAAGU5/f8AAAAAm8YCAP////9iLVsCAAAAAGU5/f8AAAAAYi1bAgAAAACe0qT9/////2U5/f8AAAAA+3lYswAAAAB6f622AAAAAIaAUkn/////+3lYswAAAACE+pnrAAAAAAi+I2QAAAAA+EHcm/////+E+pnrAAAAAE43yV8AAAAAZ6Fn7QAAAACZXpgS/////043yV8AAAAA/Vic+gAAAAA2fEA0AAAAAMqDv8v//////Vic+gAAAAD6yEKMAAAAAOr9J9YAAAAAFgLYKf/////6yEKMAAAAAPXGidMAAAAADNUtkAAAAAD0KtJv//////XGidMAAAAAeE+hLwAAAAAasof7AAAAAOZNeAT/////eE+hLwAAAADHiob+AAAAAOymbxsAAAAAFFmQ5P/////Hiob+AAAAADKTk6AAAAAA2oRgxwAAAAAme584/////zKTk6AAAAAA4s6m4AAAAABYGsB6AAAAAKjlP4X/////4s6m4AAAAAAPFg5IAAAAAIt6pvUAAAAAdYVZCv////8PFg5IAAAAAN1KSPQAAAAA2X6QTAAAAAAngW+z/////91KSPQAAAAAdDGYdgAAAADQet/iAAAAADCFIB3/////dDGYdgAAAAA6N2PEAAAAAIMZOKQAAAAAfebHW/////86N2PEAAAAAD4bvxYAAAAAGMn8/gAAAADoNgMB/////z4bvxYAAAAAp7CQ/wAAAAB9A+oOAAAAAIP8FfH/////p7CQ/wAAAACpfyqqAAAAAD78Qb8AAAAAwgO+QP////+pfyqqAAAAAAZxZ+YAAAAAYFSUbwAAAACgq2uQ/////wZxZ+YAAAAAcI8FVAAAAABkn9HxAAAAAJxgLg7/////cI8FVAAAAAApt773AAAAABtgfEAAAAAA5Z+Dv/////8pt773AAAAAK9ylYEAAAAA/9DH3AAAAAABLzgj/////69ylYEAAAAAinc1zAAAAACWkmKaAAAAAGptnWX/////inc1zAAAAACBEjsjAAAAADRukP0AAAAAzJFvAv////+BEjsjAAAAAOhr3/wAAAAAsF7kJwAAAABQoRvY/////+hr3/wAAAAAmp6ZlgAAAABuFwTPAAAAAJLo+zD/////mp6ZlgAAAABPoFvaAAAAADwsoIUAAAAAxNNfev////9PoFvaAAAAAH4s6jsAAAAA8dXj+AAAAAAPKhwH/////34s6jsAAAAAyTY78AAAAAByZXVYAAAAAI6aiqf/////yTY78AAAAABJzFFrAAAAAHs5a+gAAAAAhcaUF/////9JzFFrAAAAAN3YF7wAAAAAMlmorQAAAADOpldS/////93YF7wAAAAAuBw1CgAAAAAQ4sv/AAAAAPAdNAD/////uBw1CgAAAAAhr9r/AAAAAO5CowgAAAAAEr1c9/////8hr9r/AAAAADr3zq4AAAAAYikGuwAAAACe1vlE/////zr3zq4AAAAAN64S6QAAAABPM+RpAAAAALHMG5b/////N64S6QAAAABzUu5ZAAAAAFUbr+8AAAAAq+RQEP////9zUu5ZAAAAAOK/QPkAAAAAmu5iOgAAAABmEZ3F/////+K/QPkAAAAAwoX2hgAAAAAwrYjZAAAAANBSdyb/////woX2hgAAAACKp+/PAAAAAES3U5UAAAAAvEisav////+Kp+/PAAAAAP9icSkAAAAAfIqf/AAAAACEdWAD//////9icSkAAAAAa4zG/QAAAAB5m6whAAAAAIdkU97/////a4zG/QAAAADcmKKbAAAAABb6QcsAAAAA6gW+NP/////cmKKbAAAAAAZNkt0AAAAAQQY6gAAAAAC/+cV//////wZNkt0AAAAAGDgBQgAAAABjOlj3AAAAAJ3Fpwj/////GDgBQgAAAAD8b1TyAAAAAERPiVIAAAAAvLB2rf/////8b1TyAAAAAB21/XAAAAAAUBC35QAAAACw70ga/////x21/XAAAAAAq1tMwAAAAADnQP2oAAAAABm/Alf/////q1tMwAAAAABOYXsQAAAAABQIeP8AAAAA7PeHAP////9OYXsQAAAAAF9JH/8AAAAASncuFQAAAAC2iNHq/////19JH/8AAAAAi8prpQAAAADtUGDDAAAAABOvnzz/////i8prpQAAAABNrJjjAAAAAK9AM3UAAAAAUb/Miv////9NrJjjAAAAAI3XD04AAAAATdnO8wAAAACzJjEM/////43XD04AAAAAWXoW9gAAAADw34tGAAAAABAgdLn/////WXoW9gAAAAAbZCB8AAAAAC3p5N8AAAAA0xYbIP////8bZCB8AAAAABvKW8gAAAAAVp9ZnwAAAACqYKZg/////xvKW8gAAAAAO1P/HAAAAAAdOFr+AAAAAOPHpQH/////O1P/HAAAAADhTNH7AAAAABr7FS4AAAAA5gTq0f/////hTNH7AAAAADFreZEAAAAAhUim0gAAAAB7t1kt/////zFreZEAAAAAmkcD1wAAAAAnt/GKAAAAANlIDnX/////mkcD1wAAAACs48k1AAAAADYQSfoAAAAAyu+2Bf////+s48k1AAAAAB3y/O0AAAAAmNdTXgAAAABoKKyh/////x3y/O0AAAAA31aVZQAAAACUi/vqAAAAAGx0BBX/////31aVZQAAAADOVMa3AAAAAByqOLIAAAAA5FXHTf/////OVMa3AAAAAC1F7QMAAAAAHkr4/wAAAADitQcA/////y1F7QMAAAAAROPw/wAAAABIU38FAAAAALisgPr/////ROPw/wAAAAB/IhexAAAAALBk3bgAAAAAUJsiR/////9/IhexAAAAANnYWuoAAAAAEPUFZwAAAADwCvqY/////9nYWuoAAAAAJY/dXAAAAACc94/uAAAAAGQIcBH/////JY/dXAAAAADhXfP5AAAAAGrGUjcAAAAAljmtyP/////hXfP5AAAAAH9On4kAAAAAxX7c1wAAAAA7gSMo/////39On4kAAAAAU8LA0QAAAABmmsOSAAAAAJplPG3/////U8LA0QAAAAAGNYosAAAAAFJ6GPwAAAAAroXnA/////8GNYosAAAAANxxK/4AAAAA/reOHgAAAAACSHHh/////9xxK/4AAAAATCIengAAAAD+IFXJAAAAAALfqjb/////TCIengAAAAAJ2yDfAAAAAJl7f30AAAAAZ4SAgv////8J2yDfAAAAAL/7CEUAAAAA9RqE9gAAAAAL5XsJ/////7/7CEUAAAAAKw5T8wAAAACmb45PAAAAAFqQcbD/////Kw5T8wAAAAC8Ls1zAAAAADisT+QAAAAAyFOwG/////+8Ls1zAAAAAI2IW8IAAAAAa+OdpgAAAACVHGJZ/////42IW8IAAAAAE5+dEwAAAAAqVD//AAAAANarwAD/////E5+dEwAAAAAq6Vz/AAAAAHWWDBIAAAAAi2nz7f////8q6Vz/AAAAAC5hzqcAAAAAoOBUwQAAAABgH6s+/////y5hzqcAAAAAzngE5QAAAAAO/2VyAAAAAPIAmo3/////zngE5QAAAAByQwxRAAAAAKjq1PIAAAAAWBUrDf////9yQwxRAAAAAFBb7/YAAAAAOG2FQwAAAADIknq8/////1Bb7/YAAAAAcV3dfgAAAABYplreAAAAAKhZpSH/////cV3dfgAAAAAdh0zKAAAAAB8f4ZwAAAAA4eAeY/////8dh0zKAAAAAFvRHSAAAAAAeDj6/QAAAACIxwUC/////1vRHSAAAAAAvjld/AAAAAANAf4qAAAAAPP+AdX/////vjld/AAAAAB6XwyUAAAAAJY22dAAAAAAaskmL/////96XwyUAAAAAFKhs9gAAAAAR5JLiAAAAAC5bbR3/////1Khs9gAAAAApyDbOAAAAADSQpv5AAAAAC69ZAb/////pyDbOAAAAAB7sCDvAAAAAI5hZlsAAAAAcp6ZpP////97sCDvAAAAAA+VdWgAAAAA3uO36QAAAAAiHEgW/////w+VdWgAAAAAcKzyuQAAAADv5fOvAAAAABEaDFD/////cKzyuQAAAADTUxEHAAAAAOcE5/8AAAAAGfsYAP/////TUxEHAAAAANmduv8AAAAAU93GCwAAAACtIjn0/////9mduv8AAAAAsA6ArAAAAAA+uCe9AAAAAMJH2EL/////sA6ArAAAAABGh8HnAAAAAHdcvmwAAAAAiaNBk/////9Gh8HnAAAAAC6e+1YAAAAAfwHF8AAAAACB/joP/////y6e+1YAAAAA5IWE+AAAAACM1nA9AAAAAHQpj8L/////5IWE+AAAAAACiUiEAAAAAKh4LNsAAAAAWIfTJP////8CiUiEAAAAAIiIFs4AAAAAWhLelwAAAACm7SFo/////4iIFs4AAAAA8/dWJgAAAABk3Rz9AAAAAJwi4wL/////8/dWJgAAAABY3lf9AAAAAJwyySQAAAAAZM022/////9Y3lf9AAAAAGIPIZkAAAAAIf0mzQAAAADfAtky/////2IPIZkAAAAANzT72wAAAABin++CAAAAAJ5gEH3/////NzT72wAAAAAB6fY+AAAAAKbQIvgAAAAAWi/dB/////8B6fY+AAAAACJ6TPEAAAAATACBVQAAAAC0/36q/////yJ6TPEAAAAAVOApbgAAAAA9mRXnAAAAAMNm6hj/////VOApbgAAAADnxDW+AAAAAI0aVqsAAAAAc+WpVP/////nxDW+AAAAAN+AWA0AAAAApuKm/wAAAABaHVkA/////9+AWA0AAAAAqdPX/gAAAAATh08YAAAAAO14sOf/////qdPX/gAAAABJ0wKjAAAAAPc4ZMUAAAAACcebOv////9J0wKjAAAAAIoZJOIAAAAAm/37dwAAAABlAgSI/////4oZJOIAAAAAOmkQSwAAAACwYb/0AAAAAFCeQAv/////OmkQSwAAAACfHDT1AAAAAGWaj0kAAAAAm2Vwtv////+fHDT1AAAAALWhXnkAAAAASopm4QAAAAC2dZke/////7WhXnkAAAAAqVNjxgAAAADZ+suhAAAAACcFNF7/////qVNjxgAAAADrtt8ZAAAAAG1psP4AAAAAk5ZPAf/////rtt8ZAAAAALSqO/sAAAAAUC4sMQAAAACw0dPO/////7SqO/sAAAAAJ9vgjgAAAABzO2vUAAAAAI3ElCv/////J9vgjgAAAADRo0rVAAAAALmAko0AAAAAR39tcv/////Ro0rVAAAAANOTtjIAAAAAajft+gAAAACWyBIF/////9OTtjIAAAAA7AbQ7AAAAACsqj1hAAAAAFRVwp7/////7AbQ7AAAAAAbLrFiAAAAACIkNuwAAAAA3tvJE/////8bLrFiAAAAAGnnkrUAAAAAVY92tAAAAACrcIlL/////2nnkrUAAAAAxg/JAAAAAAALsf//AAAAAPVOAAD/////xg/JAAAAAACuAxAAWAAAABgAAAAVAAAArgMQAFgAAAAaAAAAIwAAAK4DEABYAAAAGgAAAC0AAACuAxAAWAAAABsAAAAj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";
+
+// src/fndsa.ts
+var SECRET = 1345;
+var PUBLIC = 897;
+var SIGNATURE = 666;
+var MESSAGE = 256;
+var IO = SECRET + PUBLIC + SIGNATURE + MESSAGE + 32;
+var loaded;
+function wasm() {
+  if (!loaded) {
+    const bytes2 = import_buffer4.Buffer.from(FNDSA_WASM_BASE64, "base64");
+    loaded = new WebAssembly.Instance(new WebAssembly.Module(bytes2), {}).exports;
+  }
+  return loaded;
+}
+function window() {
+  const instance = wasm();
+  return new Uint8Array(instance.memory.buffer, instance.io(), IO);
+}
+function fnDsa512KeyPair(seed) {
+  if (seed.length !== 32) throw new TypeError("An FN-DSA seed is 32 bytes");
+  const io = window();
+  io.set(seed, 0);
+  wasm().keygen();
+  const out = window();
+  const keys = { secretKey: out.slice(0, SECRET), publicKey: out.slice(SECRET, SECRET + PUBLIC) };
+  out.fill(0, 0, SECRET);
+  return keys;
+}
+function fnDsa512Sign(secretKey, message) {
+  if (secretKey.length !== SECRET || message.length > MESSAGE) throw new TypeError("Invalid FN-DSA signing input");
+  if (!globalThis.crypto?.getRandomValues) throw new Error("FN-DSA signing requires Web Crypto randomness");
+  const io = window();
+  io.set(secretKey, 0);
+  io.set(message, SECRET + PUBLIC + SIGNATURE);
+  io.set(globalThis.crypto.getRandomValues(new Uint8Array(32)), SECRET + PUBLIC + SIGNATURE + MESSAGE);
+  const signed = wasm().sign(message.length) === 1;
+  const out = window();
+  const signature = out.slice(SECRET + PUBLIC, SECRET + PUBLIC + SIGNATURE);
+  out.fill(0, 0, SECRET);
+  if (!signed) throw new TypeError("Not an FN-DSA secret key");
+  return signature;
+}
+function fnDsa512Verify(publicKey, message, signature) {
+  if (publicKey.length !== PUBLIC || signature.length !== SIGNATURE || message.length > MESSAGE) return false;
+  const io = window();
+  io.set(publicKey, SECRET);
+  io.set(signature, SECRET + PUBLIC);
+  io.set(message, SECRET + PUBLIC + SIGNATURE);
+  return wasm().verify(message.length) === 1;
+}
+
+// src/keys.ts
+function schemeKeyAddressV1(key) {
+  const scheme = KEY_SCHEMES_V1[key.scheme];
+  if (!scheme) throw new TypeError("Unknown key scheme");
+  const bytes2 = fixedHexV1(key.key, scheme.publicKeyBytes, "key");
+  switch (key.scheme) {
+    case "secp256k1":
+      return walletAddress(bytes2);
+    case "ed25519":
+      return ed25519Address(bytes2);
+    case "fndsa512":
+      return fnDsa512Address(bytes2);
+    case "mldsa65":
+      return mlDsa65Address(bytes2);
+  }
+}
+function verifySchemeSignatureV1(key, message, signature) {
+  const scheme = KEY_SCHEMES_V1[key.scheme];
+  if (!scheme || signature.length !== scheme.signatureBytes) return false;
+  const bytes2 = import_buffer5.Buffer.from(key.key, "hex");
+  if (bytes2.length !== scheme.publicKeyBytes) return false;
+  switch (key.scheme) {
+    case "secp256k1":
+      if (message.length !== 32) return false;
+      try {
+        return secp256k1.verify(signature, message, bytes2, { prehash: false, lowS: true });
+      } catch {
+        return false;
+      }
+    case "ed25519":
+      return verifyEd25519(message, bytes2, signature);
+    case "fndsa512":
+      return fnDsa512Verify(bytes2, message, signature);
+    case "mldsa65":
+      return ml_dsa65.verify(signature, message, bytes2);
+  }
+}
+function secp256k1SignerV1(privateKey) {
+  if (privateKey.length !== 32) throw new TypeError("A secp256k1 private key is 32 bytes");
+  const secret = Uint8Array.from(privateKey);
+  const key = { scheme: "secp256k1", key: import_buffer5.Buffer.from(secp256k1.getPublicKey(secret, true)).toString("hex") };
+  const signMessage = (message) => {
+    if (message.length !== 32) throw new TypeError("A secp256k1 key signs a 32-byte digest");
+    return secp256k1.sign(message, secret, { prehash: false, lowS: true, format: "compact" });
+  };
+  return Object.freeze({ key: Object.freeze(key), address: schemeKeyAddressV1(key), signMessage });
+}
+function mlDsa65SignerV1(seed) {
+  if (seed.length !== 32) throw new TypeError("Expected a 32-byte ML-DSA-65 seed");
+  const { secretKey, publicKey } = ml_dsa65.keygen(seed);
+  const key = { scheme: "mldsa65", key: import_buffer5.Buffer.from(publicKey).toString("hex") };
+  return Object.freeze({ key: Object.freeze(key), address: schemeKeyAddressV1(key), signMessage: (message) => ml_dsa65.sign(message, secretKey) });
+}
+function fnDsa512SignerV1(seed) {
+  const { secretKey, publicKey } = fnDsa512KeyPair(seed);
+  const key = { scheme: "fndsa512", key: import_buffer5.Buffer.from(publicKey).toString("hex") };
+  return Object.freeze({ key: Object.freeze(key), address: schemeKeyAddressV1(key), signMessage: (message) => fnDsa512Sign(secretKey, message) });
+}
+var AGENT_KEY_ID_BYTES_V1 = 32;
+function agentKeyIdV1(key) {
+  const scheme = KEY_SCHEMES_V1[key.scheme];
+  if (!scheme) throw new TypeError("Unknown key scheme");
+  return sha256Bytes(import_buffer5.Buffer.from([scheme.byte]), fixedHexV1(key.key, scheme.publicKeyBytes, "key"));
+}
+
+// src/signing.ts
+var MAX_MULTISIG_MEMBERS_V1 = 16;
+var DOMAIN_TYPE = "EIP712Domain(string name,string version,uint256 chainId,bytes32 salt)";
+var ACTION_TYPE = "Action(address account,address signer,uint64 nonce,uint16 module,uint16 action,bytes32 payload)";
+var ED25519_ACTION_PREFIX = import_buffer6.Buffer.from("Hydoria/action/v1\0", "ascii");
+var keccak256 = (...parts) => import_buffer6.Buffer.from(keccak_256(import_buffer6.Buffer.concat(parts)));
+var ascii = (text) => import_buffer6.Buffer.from(text, "ascii");
+function word(value) {
+  if (value < 0n || value >= 1n << 256n) throw new TypeError("EIP-712 word out of range");
+  return import_buffer6.Buffer.from(value.toString(16).padStart(64, "0"), "hex");
+}
+function domainParts(domain) {
+  if (typeof domain?.evmChainId !== "bigint" || domain.evmChainId <= 0n || domain.evmChainId >= 1n << 64n || typeof domain.chainDomain !== "string" || !/^[0-9a-f]{64}$/.test(domain.chainDomain) || /^0+$/.test(domain.chainDomain)) {
+    throw new TypeError("Signing domain needs a nonzero u64 EVM chain ID and a nonzero 32-byte chain domain");
+  }
+  return { chainId: domain.evmChainId, salt: import_buffer6.Buffer.from(domain.chainDomain, "hex") };
+}
+function signingDomainSeparatorV1(domain) {
+  const { chainId, salt } = domainParts(domain);
+  return keccak256(keccak256(ascii(DOMAIN_TYPE)), keccak256(ascii("Hydoria")), keccak256(ascii("1")), word(chainId), salt);
+}
+function actionFields(action) {
+  if (typeof action.nonce !== "bigint" || action.nonce < 0n || action.nonce >= 1n << 64n || !Number.isInteger(action.module) || action.module < 0 || action.module > 65535 || !Number.isInteger(action.action) || action.action < 0 || action.action > 65535) {
+    throw new TypeError("Invalid action identity");
+  }
+  return { account: addressBytes(action.account), signer: addressBytes(action.signer), payload: keccak256(action.payload) };
+}
+function actionDigestV1(domain, action) {
+  const fields2 = actionFields(action);
+  const struct = keccak256(
+    keccak256(ascii(ACTION_TYPE)),
+    word(BigInt(`0x${fields2.account.toString("hex")}`)),
+    word(BigInt(`0x${fields2.signer.toString("hex")}`)),
+    word(action.nonce),
+    word(BigInt(action.module)),
+    word(BigInt(action.action)),
+    fields2.payload
+  );
+  return keccak256(import_buffer6.Buffer.from([25, 1]), signingDomainSeparatorV1(domain), struct);
+}
+function actionTypedDataV1(domain, action) {
+  const { chainId, salt } = domainParts(domain);
+  const fields2 = actionFields(action);
+  return {
+    types: {
+      EIP712Domain: [
+        { name: "name", type: "string" },
+        { name: "version", type: "string" },
+        { name: "chainId", type: "uint256" },
+        { name: "salt", type: "bytes32" }
+      ],
+      Action: [
+        { name: "account", type: "address" },
+        { name: "signer", type: "address" },
+        { name: "nonce", type: "uint64" },
+        { name: "module", type: "uint16" },
+        { name: "action", type: "uint16" },
+        { name: "payload", type: "bytes32" }
+      ]
+    },
+    primaryType: "Action",
+    domain: { name: "Hydoria", version: "1", chainId: chainId.toString(), salt: `0x${salt.toString("hex")}` },
+    message: {
+      account: parseAddress(action.account),
+      signer: parseAddress(action.signer),
+      nonce: action.nonce.toString(),
+      module: action.module,
+      action: action.action,
+      payload: `0x${fields2.payload.toString("hex")}`
+    }
+  };
+}
+function ed25519ActionMessageV1(digest) {
+  if (digest.length !== 32) throw new TypeError("Expected a 32-byte digest");
+  return import_buffer6.Buffer.concat([ED25519_ACTION_PREFIX, digest]);
+}
+var PROOF_SCHEMES = { wallet: "secp256k1", ed25519: "ed25519", mldsa65: "mldsa65", fndsa512: "fndsa512" };
+function proofKey(proof) {
+  const scheme = Object.hasOwn(PROOF_SCHEMES, proof?.kind) ? PROOF_SCHEMES[proof.kind] : void 0;
+  const sizes = scheme && KEY_SCHEMES_V1[scheme];
+  if (!scheme || !sizes || typeof proof.publicKey !== "string" || !new RegExp(`^[0-9a-f]{${sizes.publicKeyBytes * 2}}$`).test(proof.publicKey) || typeof proof.signature !== "string" || !new RegExp(`^[0-9a-f]{${sizes.signatureBytes * 2}}$`).test(proof.signature)) {
+    throw new TypeError("Invalid key proof");
+  }
+  return { key: { scheme, key: proof.publicKey }, signature: import_buffer6.Buffer.from(proof.signature, "hex") };
+}
+function keyProofMessageV1(scheme, digest) {
+  if (digest.length !== 32) throw new TypeError("Expected a 32-byte digest");
+  return scheme === "secp256k1" ? import_buffer6.Buffer.from(digest) : ed25519ActionMessageV1(digest);
+}
+function keyProofAddressV1(proof) {
+  return schemeKeyAddressV1(proofKey(proof).key);
+}
+function keyProofSignerV1(proof, digest) {
+  const { key, signature } = proofKey(proof);
+  if (!verifySchemeSignatureV1(key, keyProofMessageV1(key.scheme, digest), signature)) throw new TypeError("Invalid key proof signature");
+  return schemeKeyAddressV1(key);
+}
+async function keyProofV1(signer, digest) {
+  const kind = signer.key.scheme === "secp256k1" ? "wallet" : signer.key.scheme;
+  if (kind !== "wallet" && kind !== "ed25519" && kind !== "fndsa512" && kind !== "mldsa65") throw new TypeError(`A ${kind} key proves no action`);
+  const signature = import_buffer6.Buffer.from(await signer.signMessage(keyProofMessageV1(signer.key.scheme, digest)));
+  const proof = Object.freeze({ kind, publicKey: signer.key.key, signature: signature.toString("hex") });
+  keyProofSignerV1(proof, digest);
+  return proof;
+}
+function walletProofFromSignatureV1(digest, signature) {
+  const hex = typeof signature === "string" ? signature.replace(/^0x/, "") : "";
+  if (digest.length !== 32 || !/^[0-9a-fA-F]{130}$/.test(hex)) throw new TypeError("Expected a 65-byte wallet signature");
+  const bytes2 = import_buffer6.Buffer.from(hex, "hex");
+  const v = bytes2[64];
+  const recovery = v >= 27 ? v - 27 : v;
+  if (recovery !== 0 && recovery !== 1) throw new TypeError("Invalid wallet signature recovery byte");
+  const recovered = secp256k1.Signature.fromBytes(bytes2.subarray(0, 64), "compact").addRecoveryBit(recovery);
+  const publicKey = recovered.recoverPublicKey(digest).toBytes(true);
+  const lowS = recovered.hasHighS() ? new secp256k1.Signature(recovered.r, secp256k1.Point.CURVE().n - recovered.s) : recovered;
+  const proof = Object.freeze({
+    kind: "wallet",
+    publicKey: import_buffer6.Buffer.from(publicKey).toString("hex"),
+    signature: import_buffer6.Buffer.from(lowS.toBytes("compact")).toString("hex")
+  });
+  keyProofSignerV1(proof, digest);
+  return proof;
+}
+function encodeKeyProofV1(proof) {
+  const { key, signature } = proofKey(proof);
+  return import_buffer6.Buffer.concat([encodeSchemeKeyV1(key, "proof key"), signature]);
+}
+function decodeKeyProofV1(bytes2, offset) {
+  const entry = Object.entries(PROOF_SCHEMES).find(([, scheme2]) => KEY_SCHEMES_V1[scheme2].byte === bytes2[offset]);
+  if (!entry) throw new TypeError("Unknown key proof kind");
+  const [kind, scheme] = entry;
+  const { publicKeyBytes, signatureBytes } = KEY_SCHEMES_V1[scheme];
+  const end = offset + 1 + publicKeyBytes + signatureBytes;
+  if (end > bytes2.length) throw new TypeError("Truncated key proof");
+  const proof = Object.freeze({
+    kind,
+    publicKey: bytes2.subarray(offset + 1, offset + 1 + publicKeyBytes).toString("hex"),
+    signature: bytes2.subarray(offset + 1 + publicKeyBytes, end).toString("hex")
+  });
+  return { proof, next: end };
+}
+function canonicalMultisigV1(value) {
+  if (!Array.isArray(value?.members) || value.members.length === 0 || value.members.length > MAX_MULTISIG_MEMBERS_V1) {
+    throw new TypeError(`A multisig has 1 to ${MAX_MULTISIG_MEMBERS_V1} members`);
+  }
+  const members = value.members.map((member) => parseAddress(member, "member")).sort();
+  members.forEach((member, i) => {
+    accountBytes(member, "member");
+    if (i > 0 && members[i - 1] === member) throw new TypeError("Multisig members must be distinct");
+  });
+  if (!Number.isInteger(value.threshold) || value.threshold < 1 || value.threshold > members.length) {
+    throw new TypeError("Multisig threshold must be between 1 and its member count");
+  }
+  return Object.freeze({ threshold: value.threshold, members: Object.freeze(members) });
+}
+function encodeMultisigV1(value) {
+  const multisig = canonicalMultisigV1(value);
+  return import_buffer6.Buffer.concat([import_buffer6.Buffer.from([multisig.threshold, multisig.members.length]), ...multisig.members.map((m) => addressBytes(m))]);
+}
+function decodeMultisigV1(bytes2, offset) {
+  if (offset + 2 > bytes2.length) throw new TypeError("Truncated multisig");
+  const threshold = bytes2[offset], count2 = bytes2[offset + 1];
+  const end = offset + 2 + 20 * count2;
+  if (count2 > MAX_MULTISIG_MEMBERS_V1 || end > bytes2.length) throw new TypeError("Invalid multisig");
+  const members = Array.from({ length: count2 }, (_, i) => addressFromBytes(bytes2.subarray(offset + 2 + 20 * i, offset + 22 + 20 * i)));
+  const multisig = canonicalMultisigV1({ threshold, members });
+  if (multisig.members.some((member, i) => member !== members[i])) throw new TypeError("Multisig members are not in canonical order");
+  return { multisig, next: end };
+}
+function verifyMultisigProofsV1(multisig, digest, proofs) {
+  const canonical = canonicalMultisigV1(multisig);
+  if (proofs.length < canonical.threshold || proofs.length > canonical.members.length) throw new TypeError("Multisig proof count is outside the threshold");
+  let previous;
+  for (const proof of proofs) {
+    const signer = keyProofSignerV1(proof, digest);
+    if (previous !== void 0 && previous >= signer) throw new TypeError("Multisig proofs must be in ascending signer order");
+    if (!canonical.members.includes(signer)) throw new TypeError("A multisig proof is not a member's");
+    previous = signer;
+  }
+}
+function sortMultisigProofsV1(proofs) {
+  return proofs.map((proof) => ({ proof, address: keyProofAddressV1(proof) })).sort((a, b) => a.address < b.address ? -1 : a.address > b.address ? 1 : 0).map((entry) => entry.proof);
+}
+
+// src/lane-frame.ts
+var import_buffer7 = __toESM(require_buffer(), 1);
+var MAX_LANE_UNSIGNED_BYTES_V1 = 1984;
+var MAX_LANE_ACTION_BYTES_V1 = 27009;
+var NO_LANE_SIGNATURE_V1 = 0;
+function splitLaneFrameV1(frame) {
+  const bytes2 = import_buffer7.Buffer.from(frame);
+  if (bytes2.length < 2 || bytes2.length > MAX_LANE_ACTION_BYTES_V1) throw new TypeError("Lane frame size out of bounds");
+  const byte = bytes2[bytes2.length - 1];
+  if (byte === NO_LANE_SIGNATURE_V1) return Object.freeze({ unsigned: bytes2.subarray(0, bytes2.length - 1) });
+  const entry = Object.entries(KEY_SCHEMES_V1).find(([, scheme]) => scheme.byte === byte);
+  if (!entry) throw new TypeError("Lane frame names no known scheme");
+  const split2 = bytes2.length - 1 - entry[1].signatureBytes;
+  if (split2 < 1 || split2 > MAX_LANE_UNSIGNED_BYTES_V1) throw new TypeError("Agent frame size out of bounds");
+  return Object.freeze({
+    unsigned: bytes2.subarray(0, split2),
+    signed: Object.freeze({ scheme: entry[0], signature: bytes2.subarray(split2, bytes2.length - 1) })
+  });
+}
+function laneActionIdV1(unsigned, agentKey) {
+  if (agentKey === void 0) return sha256Bytes(unsigned, import_buffer7.Buffer.from([NO_LANE_SIGNATURE_V1])).toString("hex");
+  return sha256Bytes(unsigned, agentKeyIdV1(agentKey), import_buffer7.Buffer.from([KEY_SCHEMES_V1[agentKey.scheme].byte])).toString("hex");
+}
+async function signLaneFrameV1(unsigned, digest, signer) {
+  if (unsigned.length > MAX_LANE_UNSIGNED_BYTES_V1) throw new TypeError("Agent frame exceeds its bound");
+  const signature = import_buffer7.Buffer.from(await signer.signMessage(digest));
+  if (!verifySchemeSignatureV1(signer.key, digest, signature)) throw new TypeError("The agent's signature does not verify");
+  const frame = import_buffer7.Buffer.concat([unsigned, signature, import_buffer7.Buffer.from([KEY_SCHEMES_V1[signer.key.scheme].byte])]);
+  return Object.freeze({ canonicalTransaction: frame.toString("hex"), requestId: laneActionIdV1(unsigned, signer.key), agentKey: signer.key });
+}
+function ownerLaneFrameV1(unsigned) {
+  const frame = import_buffer7.Buffer.concat([unsigned, import_buffer7.Buffer.from([NO_LANE_SIGNATURE_V1])]);
+  if (frame.length > MAX_LANE_ACTION_BYTES_V1) throw new TypeError("Owner frame exceeds its bound");
+  return Object.freeze({ canonicalTransaction: frame.toString("hex"), requestId: laneActionIdV1(unsigned) });
+}
+function inspectLaneFrameV1(input) {
+  const exact = input?.canonicalTransaction;
+  if (typeof exact !== "string" || exact.length % 2 !== 0 || !/^[0-9a-f]+$/.test(exact)) throw new TypeError("Invalid lane submission");
+  const { unsigned, signed } = splitLaneFrameV1(import_buffer7.Buffer.from(exact, "hex"));
+  if (signed === void 0 !== (input.agentKey === void 0) || signed && signed.scheme !== input.agentKey.scheme)
+    throw new TypeError("The frame is not of its agent key's scheme");
+  if (input.requestId !== laneActionIdV1(unsigned, input.agentKey)) throw new TypeError("Lane request identity changed");
+  return unsigned;
+}
+
+// src/signin.ts
+var import_buffer8 = __toESM(require_buffer(), 1);
+var SIGN_IN_TYPE = "SignIn(address account,string site,string origin,bytes32 nonce,uint64 expiresMs)";
+var DOMAIN_TYPE2 = [
+  { name: "name", type: "string" },
+  { name: "version", type: "string" },
+  { name: "chainId", type: "uint256" },
+  { name: "salt", type: "bytes32" }
+];
+function fields(signIn) {
+  const text = (value, label) => {
+    if (typeof value !== "string" || value.length === 0 || value.length > 256 || !/^[\x20-\x7e]+$/.test(value)) {
+      throw new TypeError(`Sign-in ${label} must be 1 to 256 printable ASCII characters`);
+    }
+    return value;
+  };
+  if (typeof signIn?.nonce !== "string" || !/^[0-9a-f]{64}$/.test(signIn.nonce)) throw new TypeError("Sign-in nonce must be 32 bytes of hex");
+  if (typeof signIn.expiresMs !== "bigint" || signIn.expiresMs <= 0n || signIn.expiresMs >= 1n << 64n) {
+    throw new TypeError("Sign-in expiry must be a nonzero millisecond time");
+  }
+  return { account: parseAddress(signIn.account, "account"), site: text(signIn.site, "site"), origin: text(signIn.origin, "origin") };
+}
+var word2 = (value) => import_buffer8.Buffer.from(value.toString(16).padStart(64, "0"), "hex");
+function signInDigestV1(domain, signIn) {
+  const f = fields(signIn);
+  const struct = keccak256(
+    keccak256(import_buffer8.Buffer.from(SIGN_IN_TYPE, "ascii")),
+    word2(BigInt(f.account)),
+    keccak256(import_buffer8.Buffer.from(f.site, "ascii")),
+    keccak256(import_buffer8.Buffer.from(f.origin, "ascii")),
+    import_buffer8.Buffer.from(signIn.nonce, "hex"),
+    word2(signIn.expiresMs)
+  );
+  return keccak256(import_buffer8.Buffer.from([25, 1]), signingDomainSeparatorV1(domain), struct);
+}
+function signInTypedDataV1(domain, signIn) {
+  const f = fields(signIn);
+  signingDomainSeparatorV1(domain);
+  return {
+    types: {
+      EIP712Domain: DOMAIN_TYPE2,
+      SignIn: [
+        { name: "account", type: "address" },
+        { name: "site", type: "string" },
+        { name: "origin", type: "string" },
+        { name: "nonce", type: "bytes32" },
+        { name: "expiresMs", type: "uint64" }
+      ]
+    },
+    primaryType: "SignIn",
+    domain: { name: "Hydoria", version: "1", chainId: domain.evmChainId.toString(), salt: `0x${domain.chainDomain}` },
+    message: { account: f.account, site: f.site, origin: f.origin, nonce: `0x${signIn.nonce}`, expiresMs: signIn.expiresMs.toString() }
+  };
+}
+function signInSignerV1(domain, signIn, proof) {
+  return keyProofSignerV1(proof, signInDigestV1(domain, signIn));
 }
 
 // src/products/evm.ts
+var import_buffer9 = __toESM(require_buffer(), 1);
 function addressWord(account) {
-  return import_buffer7.Buffer.concat([import_buffer7.Buffer.alloc(12), accountBytes(account)]);
+  return import_buffer9.Buffer.concat([import_buffer9.Buffer.alloc(12), accountBytes(account)]);
 }
 function contract(value, label) {
   const bytes2 = addressBytes(value, label);
@@ -6350,25 +7533,25 @@ function prepareNativeAaEvmRequestV1(input) {
   if (input.signer !== void 0 && input.signer.toLowerCase() !== accountOwnerV1(input.account, input.subAccount)) {
     throw new TypeError("The EVM takes no agents: the account's key or multisig signs, a sub-account's master's");
   }
-  let data, target, kind, value = 0n, coreAction = import_buffer7.Buffer.from([0]);
+  let data, target, kind, value = 0n, coreAction = import_buffer9.Buffer.from([0]);
   const domain = (name) => {
     if (name !== "spot" && name !== "perp") throw new TypeError("Invalid EVM Core funds domain");
     return name === "spot" ? 1 : 2;
   };
   if (input.action === "call" || input.action === "create") {
     if (typeof input.input !== "string" || input.input.length % 2 !== 0 || input.input.length > 2 * MAX_AA_INPUT_BYTES || !/^[0-9a-f]*$/.test(input.input) || input.action === "create" && "target" in input) throw new TypeError("Invalid AA EVM input");
-    data = import_buffer7.Buffer.from(input.input, "hex");
+    data = import_buffer9.Buffer.from(input.input, "hex");
     value = input.value;
-    target = input.action === "call" ? addressBytes(input.target, "target") : import_buffer7.Buffer.alloc(20);
+    target = input.action === "call" ? addressBytes(input.target, "target") : import_buffer9.Buffer.alloc(20);
     kind = input.action === "create" ? 0 : 1;
   } else if (input.action === "register" || input.action === "deposit") {
     target = contract(input.token, "token");
     if (input.action === "register") {
       if (input.fee.fundsDomain !== "evm" || input.policyVersion <= 0n || input.fee.amount < 0n) throw new TypeError("Invalid registration fee");
       kind = 2;
-      data = import_buffer7.Buffer.concat([
+      data = import_buffer9.Buffer.concat([
         unsignedBigEndianV1(input.policyVersion, 4),
-        import_buffer7.Buffer.from([4]),
+        import_buffer9.Buffer.from([4]),
         fixedHexV1(input.fee.asset, 32, "fee asset", true),
         accountBytes(input.fee.recipient, "fee recipient"),
         unsignedBigEndianV1(input.fee.amount, 16)
@@ -6376,26 +7559,26 @@ function prepareNativeAaEvmRequestV1(input) {
     } else {
       if (input.amount <= 0n) throw new TypeError("Invalid deposit amount");
       kind = 3;
-      data = import_buffer7.Buffer.concat([import_buffer7.Buffer.from([domain(input.fundsDomain)]), unsignedBigEndianV1(input.amount, 16)]);
-      const asset = sha256Bytes(import_buffer7.Buffer.from("G6/erc20-asset/v2\0", "ascii"), fixedHexV1(input.domain.chainDomain, 32, "chainDomain", true), target);
-      coreAction = import_buffer7.Buffer.concat([import_buffer7.Buffer.from([2, domain(input.fundsDomain)]), asset, unsignedBigEndianV1(input.amount, 16)]);
+      data = import_buffer9.Buffer.concat([import_buffer9.Buffer.from([domain(input.fundsDomain)]), unsignedBigEndianV1(input.amount, 16)]);
+      const asset = sha256Bytes(import_buffer9.Buffer.from("G6/erc20-asset/v2\0", "ascii"), fixedHexV1(input.domain.chainDomain, 32, "chainDomain", true), target);
+      coreAction = import_buffer9.Buffer.concat([import_buffer9.Buffer.from([2, domain(input.fundsDomain)]), asset, unsignedBigEndianV1(input.amount, 16)]);
     }
   } else throw new TypeError("Invalid AA EVM action");
   const maximum = input.gasLimit * input.maxFeePerGas + value + (input.action === "register" ? input.fee.amount : 0n);
-  const request = import_buffer7.Buffer.concat([
-    import_buffer7.Buffer.from(input.action === "register" ? "EVC2" : "EVC1"),
+  const request = import_buffer9.Buffer.concat([
+    import_buffer9.Buffer.from(input.action === "register" ? "EVC2" : "EVC1"),
     unsignedBigEndianV1(input.domain.evmChainId, 8),
     unsignedBigEndianV1(input.gasLimit, 8),
     unsignedBigEndianV1(input.maxFeePerGas, 16),
     unsignedBigEndianV1(input.maxPriorityFeePerGas, 16),
-    import_buffer7.Buffer.from([kind]),
+    import_buffer9.Buffer.from([kind]),
     target,
     unsignedBigEndianV1(value, 16),
     unsignedBigEndianV1(BigInt(data.length), 4),
     data
   ]);
-  const payload2 = import_buffer7.Buffer.concat([
-    import_buffer7.Buffer.from("APC3"),
+  const payload2 = import_buffer9.Buffer.concat([
+    import_buffer9.Buffer.from("APC3"),
     unsignedBigEndianV1(6n, 2),
     addressWord(input.account),
     unsignedBigEndianV1(maximum, 16),
@@ -6407,15 +7590,15 @@ function prepareNativeAaEvmRequestV1(input) {
 }
 
 // src/codec/read.ts
-var import_buffer8 = __toESM(require_buffer(), 1);
+var import_buffer10 = __toESM(require_buffer(), 1);
 function bytes(hex, maximum) {
   if (typeof hex !== "string" || hex.length / 2 > maximum || !/^(?:[0-9a-f]{2})+$/.test(hex)) {
     throw new TypeError("Expected bounded lowercase hex without prefix");
   }
-  return import_buffer8.Buffer.from(hex, "hex");
+  return import_buffer10.Buffer.from(hex, "hex");
 }
 function payload(frame, tag) {
-  if (frame.length < 20 || !frame.subarray(0, 10).equals(import_buffer8.Buffer.from("843f36b2b881ab3a0100", "hex")) || frame.subarray(10, 14).toString("ascii") !== tag || frame.readUInt16BE(14) !== 4 || frame.readUInt32BE(16) !== frame.length - 20) {
+  if (frame.length < 20 || !frame.subarray(0, 10).equals(import_buffer10.Buffer.from("843f36b2b881ab3a0100", "hex")) || frame.subarray(10, 14).toString("ascii") !== tag || frame.readUInt16BE(14) !== 4 || frame.readUInt32BE(16) !== frame.length - 20) {
     throw new TypeError("Invalid Native frame envelope");
   }
   return frame.subarray(20);
@@ -6441,7 +7624,7 @@ function inspectNativeSignedRequestV3(canonicalFrame, maximumFrameBytes) {
   const { outer, intent } = retainedIntent(canonicalFrame, maximumFrameBytes);
   return Object.freeze({
     canonicalFrame: outer.toString("hex"),
-    requestId: sha256Bytes(import_buffer8.Buffer.from("G6/request/v3\0"), intent).toString("hex")
+    requestId: sha256Bytes(import_buffer10.Buffer.from("G6/request/v3\0"), intent).toString("hex")
   });
 }
 function retainNativeSignedRequestV3(canonicalFrame, expectedRequestId, maximumFrameBytes) {
@@ -6456,12 +7639,12 @@ function retainNativeSignedRequestV3(canonicalFrame, expectedRequestId, maximumF
 }
 
 // src/products/evm-settlement.ts
-var import_buffer10 = __toESM(require_buffer(), 1);
+var import_buffer12 = __toESM(require_buffer(), 1);
 
 // src/codec/lane-location.ts
-var import_buffer9 = __toESM(require_buffer(), 1);
+var import_buffer11 = __toESM(require_buffer(), 1);
 function decodeLaneSegmentIdentityV1(input) {
-  const bytes2 = import_buffer9.Buffer.from(input);
+  const bytes2 = import_buffer11.Buffer.from(input);
   if (bytes2.length !== 43) throw new TypeError("Invalid lane segment identity length");
   const lane = bytes2.readUInt16BE(40), sequence = bytes2[42];
   const anchorHash = bytes2.subarray(8, 40).toString("hex");
@@ -6470,12 +7653,12 @@ function decodeLaneSegmentIdentityV1(input) {
   return Object.freeze({ anchorHeight: bytes2.readBigUInt64BE(0), anchorHash, lane, sequence });
 }
 function decodeLaneOperationLocationV1(input) {
-  const bytes2 = import_buffer9.Buffer.from(input);
+  const bytes2 = import_buffer11.Buffer.from(input);
   if (bytes2.length !== 47) throw new TypeError("Invalid lane operation location length");
   return Object.freeze({ ...decodeLaneSegmentIdentityV1(bytes2.subarray(0, 43)), operationIndex: bytes2.readUInt32BE(43) });
 }
 function decodeOperationLocationV2(input) {
-  const bytes2 = import_buffer9.Buffer.from(input);
+  const bytes2 = import_buffer11.Buffer.from(input);
   if (bytes2.length !== 12 || bytes2.readBigUInt64BE(0) === 0n) throw new TypeError("Invalid Core operation location");
   return Object.freeze({ height: bytes2.readBigUInt64BE(0), operationIndex: bytes2.readUInt32BE(8) });
 }
@@ -6530,7 +7713,7 @@ function decodeEvmSettlementV1(exact, expectedContext, maximum) {
   if (!Number.isSafeInteger(maximum) || maximum < 40 || typeof exact !== "string" || exact.length < 80 || exact.length % 2 !== 0 || exact.length / 2 > Math.min(maximum, maximumBytes) || !/^[0-9a-f]+$/i.test(exact)) throw invalid();
   const context = fixedHexV1(expectedContext, 32, "settlement context").toString("hex");
   if (context === zero) throw invalid();
-  const reader3 = new Reader(import_buffer10.Buffer.from(exact, "hex"));
+  const reader3 = new Reader(import_buffer12.Buffer.from(exact, "hex"));
   if (reader3.hex(4) !== "45534633" || reader3.hex(32) !== context) throw invalid();
   const count2 = reader3.u32();
   if (count2 > 4096 || count2 > Math.floor(reader3.remaining / 34)) throw invalid();
@@ -6582,20 +7765,20 @@ function decodeEvmSettlementV1(exact, expectedContext, maximum) {
 }
 
 // src/products/evm-body.ts
-var import_buffer11 = __toESM(require_buffer(), 1);
+var import_buffer13 = __toESM(require_buffer(), 1);
 var EVM_BLOCK_BODY_MAXIMUM_BYTES_V1 = 96 * 1048576;
 var receiptCeiling = 8 * 1048576;
 var inputCeiling = 4194304 + 4 * 4096 + 16;
 var invalid2 = () => new TypeError("Invalid canonical EVM block body");
 function bodyBytes(hex) {
   if (typeof hex !== "string" || hex.length === 0 || hex.length % 2 !== 0 || hex.length > 2 * EVM_BLOCK_BODY_MAXIMUM_BYTES_V1 || !/^[0-9a-f]+$/i.test(hex)) throw invalid2();
-  return import_buffer11.Buffer.from(hex, "hex");
+  return import_buffer13.Buffer.from(hex, "hex");
 }
 function referenceFor(body) {
   const length = unsignedBigEndianV1(BigInt(body.length), 8);
   const module = unsignedBigEndianV1(6n, 2);
-  const digest = sha256Bytes(import_buffer11.Buffer.from("G6/application-body/v1\0"), module, length, body);
-  return import_buffer11.Buffer.concat([import_buffer11.Buffer.from("ABR1"), module, digest, length]);
+  const digest = sha256Bytes(import_buffer13.Buffer.from("G6/application-body/v1\0"), module, length, body);
+  return import_buffer13.Buffer.concat([import_buffer13.Buffer.from("ABR1"), module, digest, length]);
 }
 function deriveEvmBlockBodyReferenceV1(bodyHex) {
   return referenceFor(bodyBytes(bodyHex)).toString("hex");
@@ -6634,7 +7817,7 @@ var Reader2 = class {
 };
 function decodeEvmReceiptV1(hex) {
   if (typeof hex !== "string" || hex.length < 130 || hex.length > 2 * receiptCeiling || hex.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(hex)) throw invalid2();
-  const reader3 = new Reader2(import_buffer11.Buffer.from(hex, "hex"));
+  const reader3 = new Reader2(import_buffer13.Buffer.from(hex, "hex"));
   const magic = reader3.take(4).toString("latin1");
   const kind = magic === "ERC1" ? 2 : magic === "EAA1" ? 125 : magic === "ESR1" ? 124 : magic === "EHR1" ? 123 : -1;
   if (kind === -1) throw invalid2();
@@ -6718,7 +7901,7 @@ function verifyEvmBlockBodyV1(referenceHex, bodyHex, maximumInputBytes) {
     receipts.push(exact.toString("hex"));
   }
   if (reader3.remaining !== 0) throw invalid2();
-  const inputDigest = sha256Bytes(import_buffer11.Buffer.from("G6/evm-input/v1\0"), unsignedBigEndianV1(BigInt(input.length), 8), input).toString("hex");
+  const inputDigest = sha256Bytes(import_buffer13.Buffer.from("G6/evm-input/v1\0"), unsignedBigEndianV1(BigInt(input.length), 8), input).toString("hex");
   return Object.freeze({
     reference: expected.toString("hex"),
     input: input.toString("hex"),
@@ -6731,7 +7914,7 @@ function verifyEvmBlockBodyV1(referenceHex, bodyHex, maximumInputBytes) {
 }
 
 // src/products/evm-descriptor.ts
-var import_buffer12 = __toESM(require_buffer(), 1);
+var import_buffer14 = __toESM(require_buffer(), 1);
 var invalid3 = () => new TypeError("Invalid canonical EVM context or descriptor");
 var Reader3 = class {
   constructor(bytes2) {
@@ -6773,7 +7956,7 @@ function decodeEvmExecutionContextV1(exact) {
     feeRecipient,
     inputDigest
   ].every(nonzero)) throw invalid3();
-  const digest = sha256Bytes(import_buffer12.Buffer.from("G6/evm-context/v2\0"), unsignedBigEndianV1(284n, 8), bytes2).toString("hex");
+  const digest = sha256Bytes(import_buffer14.Buffer.from("G6/evm-context/v2\0"), unsignedBigEndianV1(284n, 8), bytes2).toString("hex");
   return Object.freeze({
     exact: bytes2.toString("hex"),
     digest,
@@ -6800,7 +7983,7 @@ function decodeEvmBlockDescriptorV1(exact, expectedContextDigest, body) {
   const systemCount = Number(r.uint(4)), userCount = Number(r.uint(4));
   const blockHash = r.hex(32), material = r.hex(509);
   if (systemCount + userCount > 4096 || !nonzero(blockHash)) throw invalid3();
-  const m = new Reader3(import_buffer12.Buffer.from(material, "hex"));
+  const m = new Reader3(import_buffer14.Buffer.from(material, "hex"));
   if (m.hex(4) !== "45424d33") throw invalid3();
   const blockNumber = m.uint(8), timestamp = m.uint(8), chain = m.uint(8);
   const gasLimit = m.uint(8), gasUsed = m.uint(8), baseFeePerGas = m.uint(16), fork = Number(m.uint(1));
@@ -6809,13 +7992,13 @@ function decodeEvmBlockDescriptorV1(exact, expectedContextDigest, body) {
   const stateRoot = m.hex(32), transactionRoot = m.hex(32), receiptRoot = m.hex(32), logsBloom = m.hex(256);
   const receiptCount = Number(m.uint(4)), systemGas = m.uint(8);
   if (blockNumber === 0n || gasLimit === 0n || baseFeePerGas === 0n || gasUsed > gasLimit || systemGas > gasUsed || ![1, 2, 3].includes(fork) || timestamp !== context.timestampSeconds || chain !== context.evmChainId || recipient !== context.feeRecipient || parent !== context.parentEvmHash || receiptCount !== systemCount + userCount || context.inputDigest !== body.inputDigest || context.timestampSeconds !== body.timestampSeconds || systemCount !== body.systemTransactions.length || userCount !== body.transactions.length || receiptCount !== body.receipts.length) throw invalid3();
-  const total = body.receipts.length === 0 ? 0n : import_buffer12.Buffer.from(body.receipts[body.receipts.length - 1], "hex").readBigUInt64BE(41);
-  const system = body.receipts.slice(0, systemCount).reduce((sum, receipt) => sum + import_buffer12.Buffer.from(receipt, "hex").readBigUInt64BE(49), 0n);
+  const total = body.receipts.length === 0 ? 0n : import_buffer14.Buffer.from(body.receipts[body.receipts.length - 1], "hex").readBigUInt64BE(41);
+  const system = body.receipts.slice(0, systemCount).reduce((sum, receipt) => sum + import_buffer14.Buffer.from(receipt, "hex").readBigUInt64BE(49), 0n);
   if (gasUsed !== total || systemGas !== system) throw invalid3();
   for (let i = 0; i < systemCount; ++i) {
-    const exact2 = import_buffer12.Buffer.from(body.systemTransactions[i], "hex");
+    const exact2 = import_buffer14.Buffer.from(body.systemTransactions[i], "hex");
     const receipt = decodeEvmReceiptV1(body.receipts[i]);
-    const output = import_buffer12.Buffer.from(receipt.output, "hex");
+    const output = import_buffer14.Buffer.from(receipt.output, "hex");
     if (exact2.length !== SYSTEM_WITHDRAWAL_BYTES || exact2.subarray(0, 5).toString("hex") !== "7c45575332" || exact2.readUInt32BE(SYSTEM_WITHDRAWAL_BYTES - 4) !== 1 || output.length !== SYSTEM_WITHDRAWAL_BYTES + 1 || !output.subarray(0, SYSTEM_WITHDRAWAL_BYTES).equals(exact2) || output[SYSTEM_WITHDRAWAL_BYTES] > 2 || receipt.success !== (output[SYSTEM_WITHDRAWAL_BYTES] === 1)) throw invalid3();
     const target = decodeLaneOperationLocationV1(exact2.subarray(92, 139));
     if (target.lane !== 6 || target.anchorHeight + 1n !== context.coreHeight || target.operationIndex !== i) throw invalid3();
@@ -6840,7 +8023,7 @@ function decodeEvmBlockDescriptorV1(exact, expectedContextDigest, body) {
 }
 
 // src/products/spot.ts
-var import_buffer13 = __toESM(require_buffer(), 1);
+var import_buffer15 = __toESM(require_buffer(), 1);
 var VERSION_V3 = 3;
 var SPOT_OWNER_AGENT = 255;
 var SPOT_MODULE = 3;
@@ -6848,9 +8031,7 @@ var OWNER_LEG_VERSION = 3;
 var OWNER_OPS_ACTION = 1;
 var OWNER_HEADER_BYTES = 1 + 20 + 1 + 8;
 var SIGNING_DOMAIN_V3 = "HYDORIA/SPOT/COMPACT/V3\0";
-var ADMISSION_MAGIC_V3 = "SLA3";
 var MAX_NATIVE_SPOT_OPS_PER_ACTION_V3 = 32;
-var MAX_NATIVE_SPOT_ACTION_BYTES_V3 = 2048;
 var TIFS = ["gtc", "ioc", "fok", "alo"];
 var SPOT_MARKETS = 1 << 20;
 function checkMarket(value) {
@@ -6862,7 +8043,7 @@ function market(value) {
 }
 function u128(value, label) {
   if (typeof value !== "bigint" || value < 0n || value >= 1n << 128n) throw new TypeError(`${label} must be a u128`);
-  return import_buffer13.Buffer.from(value.toString(16).padStart(32, "0"), "hex");
+  return import_buffer15.Buffer.from(value.toString(16).padStart(32, "0"), "hex");
 }
 function placeBody(op) {
   const tif = TIFS.indexOf(op.timeInForce);
@@ -6872,7 +8053,7 @@ function placeBody(op) {
   const flags = (op.side === "sell" ? 1 : 0) | tif << 1 | (op.marketOrder ? 1 << 3 : 0) | (op.cloid !== void 0 ? 1 << 4 : 0) | (op.expiryHeight !== void 0 ? 1 << 5 : 0) | (op.selfTrade === "cancel-taker" ? 1 << 6 : 0);
   return [
     market(op.market),
-    import_buffer13.Buffer.from([flags]),
+    import_buffer15.Buffer.from([flags]),
     unsignedLeb128V1(op.price, 64),
     unsignedLeb128V1(op.size, 64),
     ...op.cloid === void 0 ? [] : [u128(op.cloid, "cloid")],
@@ -6891,11 +8072,11 @@ function triggerOrder(order2) {
 function encodeNativeSpotActionV3(action) {
   const account = accountBytes(action.account);
   if (!Number.isInteger(action.agent) || action.agent < 0 || action.agent >= SPOT_OWNER_AGENT) throw new TypeError("Spot agent slot must be 0..254");
-  if (action.ops.some((op) => op.kind === "account-transfer")) throw new TypeError("An account transfer is the owner's to sign, in an owner frame");
-  return import_buffer13.Buffer.concat([
-    import_buffer13.Buffer.from([VERSION_V3]),
+  if (action.ops.some((op) => op.kind === "account-transfer" || op.kind === "extend-market")) throw new TypeError("An account transfer is the owner's to sign, in an owner frame");
+  return import_buffer15.Buffer.concat([
+    import_buffer15.Buffer.from([VERSION_V3]),
     account,
-    import_buffer13.Buffer.from([action.agent]),
+    import_buffer15.Buffer.from([action.agent]),
     unsignedLeb128V1(action.nonce, 64),
     encodeOps(action.ops)
   ]);
@@ -6907,20 +8088,20 @@ function encodeOps(ops) {
   for (const op of ops) {
     switch (op.kind) {
       case "place":
-        parts.push(import_buffer13.Buffer.from([1]), ...placeBody(op));
+        parts.push(import_buffer15.Buffer.from([1]), ...placeBody(op));
         break;
       case "cancel":
-        parts.push(import_buffer13.Buffer.from([2]), market(op.market), unsignedLeb128V1(op.oid, 64));
+        parts.push(import_buffer15.Buffer.from([2]), market(op.market), unsignedLeb128V1(op.oid, 64));
         break;
       case "cancel-cloid":
-        parts.push(import_buffer13.Buffer.from([3]), market(op.market), u128(op.cloid, "cloid"));
+        parts.push(import_buffer15.Buffer.from([3]), market(op.market), u128(op.cloid, "cloid"));
         break;
       case "cancel-all":
-        parts.push(import_buffer13.Buffer.from([4]), market(op.market));
+        parts.push(import_buffer15.Buffer.from([4]), market(op.market));
         break;
       case "modify":
         parts.push(
-          import_buffer13.Buffer.from([5]),
+          import_buffer15.Buffer.from([5]),
           market(op.market),
           unsignedLeb128V1(op.oid, 64),
           unsignedLeb128V1(op.price, 64),
@@ -6934,21 +8115,25 @@ function encodeOps(ops) {
         if ("recipient" in op) throw new TypeError("A Spot transfer pays only the account itself");
         const asset = fixedHexV1(op.asset, 32, "asset");
         if (asset.every((byte) => byte === 0)) throw new TypeError("Spot transfer asset must be nonzero");
-        parts.push(import_buffer13.Buffer.from([6, to]), asset, unsignedLeb128V1(op.amount, 128));
+        parts.push(import_buffer15.Buffer.from([6, to]), asset, unsignedLeb128V1(op.amount, 128));
         break;
       }
+      case "extend-market":
+        parts.push(import_buffer15.Buffer.from([15]), market(op.market), unsignedLeb128V1(op.expectedEnd, 64), import_buffer15.Buffer.from([op.relist ? 1 : 0]));
+        if (op.relist) parts.push(unsignedLeb128V1(op.maxFee, 128));
+        break;
       case "account-transfer": {
         if (op.amount <= 0n) throw new TypeError("Spot account transfer amount must be positive");
         const asset = fixedHexV1(op.asset, 32, "asset");
         if (asset.every((byte) => byte === 0)) throw new TypeError("Spot account transfer asset must be nonzero");
-        parts.push(import_buffer13.Buffer.from([14]), accountBytes(op.to, "recipient"), asset, unsignedLeb128V1(op.amount, 128));
+        parts.push(import_buffer15.Buffer.from([14]), accountBytes(op.to, "recipient"), asset, unsignedLeb128V1(op.amount, 128));
         break;
       }
       case "schedule-cancel":
-        if (op.height === void 0) parts.push(import_buffer13.Buffer.from([8, 0]));
+        if (op.height === void 0) parts.push(import_buffer15.Buffer.from([8, 0]));
         else {
           if (op.height <= 0n) throw new TypeError("Spot schedule height must be positive");
-          parts.push(import_buffer13.Buffer.from([8, 1]), unsignedLeb128V1(op.height, 64));
+          parts.push(import_buffer15.Buffer.from([8, 1]), unsignedLeb128V1(op.height, 64));
         }
         break;
       case "place-trigger": {
@@ -6957,9 +8142,9 @@ function encodeOps(ops) {
         const [limit, tif, price] = triggerOrder(op);
         const flags = (op.side === "sell" ? 1 : 0) | (op.trigger === "take" ? 2 : 0) | limit << 2 | tif << 3 | (op.cloid !== void 0 ? 1 << 5 : 0) | (op.expiryHeight !== void 0 ? 1 << 6 : 0) | (op.ocoWith !== void 0 ? 1 << 7 : 0);
         parts.push(
-          import_buffer13.Buffer.from([9]),
+          import_buffer15.Buffer.from([9]),
           market(op.market),
-          import_buffer13.Buffer.from([flags]),
+          import_buffer15.Buffer.from([flags]),
           unsignedLeb128V1(op.triggerPrice, 64),
           unsignedLeb128V1(op.size, 64),
           ...price,
@@ -6972,14 +8157,14 @@ function encodeOps(ops) {
       case "place-bracket": {
         if (op.takeProfit === void 0 && op.stopLoss === void 0) throw new TypeError("Spot bracket needs a leg");
         parts.push(
-          import_buffer13.Buffer.from([10]),
+          import_buffer15.Buffer.from([10]),
           ...placeBody(op.entry),
-          import_buffer13.Buffer.from([(op.takeProfit ? 1 : 0) | (op.stopLoss ? 2 : 0)])
+          import_buffer15.Buffer.from([(op.takeProfit ? 1 : 0) | (op.stopLoss ? 2 : 0)])
         );
         for (const leg of [op.takeProfit, op.stopLoss]) {
           if (leg === void 0) continue;
           const [limit, tif, price] = triggerOrder(leg);
-          parts.push(import_buffer13.Buffer.from([limit | tif << 1]), unsignedLeb128V1(leg.triggerPrice, 64), ...price);
+          parts.push(import_buffer15.Buffer.from([limit | tif << 1]), unsignedLeb128V1(leg.triggerPrice, 64), ...price);
         }
         break;
       }
@@ -6990,9 +8175,9 @@ function encodeOps(ops) {
           throw new TypeError("Spot TWAP duration must be a u32");
         const flags = (op.side === "sell" ? 1 : 0) | (op.randomize ? 2 : 0) | (op.trigger !== void 0 ? 4 : 0) | (op.trigger === "take" ? 8 : 0) | (op.limitPrice !== void 0 ? 16 : 0) | (op.cloid !== void 0 ? 32 : 0);
         parts.push(
-          import_buffer13.Buffer.from([11]),
+          import_buffer15.Buffer.from([11]),
           market(op.market),
-          import_buffer13.Buffer.from([flags]),
+          import_buffer15.Buffer.from([flags]),
           unsignedLeb128V1(op.size, 64),
           unsignedLeb128V1(BigInt(op.durationSeconds), 32),
           ...op.triggerPrice === void 0 ? [] : [unsignedLeb128V1(op.triggerPrice, 64)],
@@ -7002,16 +8187,16 @@ function encodeOps(ops) {
         break;
       }
       case "cancel-offbook":
-        parts.push(import_buffer13.Buffer.from([12]), unsignedLeb128V1(op.id, 64));
+        parts.push(import_buffer15.Buffer.from([12]), unsignedLeb128V1(op.id, 64));
         break;
       default:
         throw new TypeError("Unsupported Spot operation");
     }
   }
-  return import_buffer13.Buffer.concat(parts);
+  return import_buffer15.Buffer.concat(parts);
 }
 function decodeNativeSpotActionV3(bytes2) {
-  const unsigned = import_buffer13.Buffer.from(bytes2);
+  const unsigned = import_buffer15.Buffer.from(bytes2);
   const reader3 = new ExactNativeReaderV3(unsigned);
   if (reader3.u8() !== VERSION_V3) throw new TypeError("Expected a compact Spot action");
   const account = reader3.account();
@@ -7029,12 +8214,12 @@ function ownerFrame(unsigned) {
   head.u8();
   const nonce = head.u64();
   head.finish();
-  const request = inspectSignedNativeIntentV2(unsigned.subarray(OWNER_HEADER_BYTES).toString("hex"), MAX_NATIVE_SPOT_ACTION_BYTES_V3);
+  const request = inspectSignedNativeIntentV2(unsigned.subarray(OWNER_HEADER_BYTES).toString("hex"), MAX_LANE_ACTION_BYTES_V1);
   const body = request.body;
   if (request.account !== account || request.nonce !== nonce || body.kind !== "module" || body.moduleId !== SPOT_MODULE || body.moduleVersion !== OWNER_LEG_VERSION || body.payment !== void 0 || body.legs.length !== 1)
     throw new TypeError("Expected a Spot owner intent");
   const leg = body.legs[0];
-  const envelope = new ExactNativeReaderV3(exactFramePayloadV3(import_buffer13.Buffer.from(leg.canonicalAction, "hex"), "ACV1", 1, 65600));
+  const envelope = new ExactNativeReaderV3(exactFramePayloadV3(import_buffer15.Buffer.from(leg.canonicalAction, "hex"), "ACV1", 1, 65600));
   if (envelope.uleb(16) !== 1n || envelope.uleb(16) !== BigInt(SPOT_MODULE) || envelope.uleb(16) !== BigInt(OWNER_LEG_VERSION) || envelope.uleb(16) !== BigInt(OWNER_OPS_ACTION))
     throw new TypeError("Spot owner envelope identity mismatch");
   const payload2 = new ExactNativeReaderV3(envelope.take(Number(envelope.uleb(64))));
@@ -7052,7 +8237,7 @@ function commandClass(ops) {
 function prepareSpotOwnerFrameV1(input) {
   const { account, domain, nonce, ops, subAccount } = input;
   const payload2 = encodeOps(ops);
-  const envelope = canonicalFrameV2("ACV1", 1, import_buffer13.Buffer.concat([
+  const envelope = canonicalFrameV2("ACV1", 1, import_buffer15.Buffer.concat([
     unsignedLeb128V1(1n, 16),
     unsignedLeb128V1(BigInt(SPOT_MODULE), 16),
     unsignedLeb128V1(BigInt(OWNER_LEG_VERSION), 16),
@@ -7060,10 +8245,10 @@ function prepareSpotOwnerFrameV1(input) {
     unsignedLeb128V1(BigInt(payload2.length), 64),
     payload2
   ]), 65600);
-  const batch = canonicalFrameV2("MCB1", 2, import_buffer13.Buffer.concat([
+  const batch = canonicalFrameV2("MCB1", 2, import_buffer15.Buffer.concat([
     unsignedBigEndianV1(BigInt(SPOT_MODULE), 2),
     unsignedBigEndianV1(BigInt(OWNER_LEG_VERSION), 2),
-    import_buffer13.Buffer.from([1, commandClass(ops)]),
+    import_buffer15.Buffer.from([1, commandClass(ops)]),
     unsignedBigEndianV1(BigInt(envelope.length), 4),
     envelope
   ]), 2100005);
@@ -7071,19 +8256,18 @@ function prepareSpotOwnerFrameV1(input) {
     { domain, account, nonce, ...subAccount ? { subAccount } : {} },
     encodeNativeModuleBodyV2(batch, "single", void 0)
   );
-  const laneHeader2 = import_buffer13.Buffer.concat([
-    import_buffer13.Buffer.from([VERSION_V3]),
+  const laneHeader2 = import_buffer15.Buffer.concat([
+    import_buffer15.Buffer.from([VERSION_V3]),
     accountBytes(account),
-    import_buffer13.Buffer.from([SPOT_OWNER_AGENT]),
+    import_buffer15.Buffer.from([SPOT_OWNER_AGENT]),
     unsignedBigEndianV1(nonce, 8)
   ]);
   return Object.freeze({ ...prepared, laneHeader: laneHeader2.toString("hex") });
 }
 function assembleSpotOwnerFrameV1(prepared, proof) {
   const signed = assembleSignedNativeIntentV2(prepared, proof);
-  const frame = import_buffer13.Buffer.concat([import_buffer13.Buffer.from(prepared.laneHeader, "hex"), import_buffer13.Buffer.from(signed.canonicalFrame, "hex"), import_buffer13.Buffer.alloc(64)]);
-  if (frame.length > MAX_NATIVE_SPOT_ACTION_BYTES_V3) throw new TypeError("Spot owner frame exceeds its bound");
-  return inspectNativeSpotSubmissionV3(submission(frame), MAX_NATIVE_SPOT_ACTION_BYTES_V3);
+  const frame = ownerLaneFrameV1(import_buffer15.Buffer.concat([import_buffer15.Buffer.from(prepared.laneHeader, "hex"), import_buffer15.Buffer.from(signed.canonicalFrame, "hex")]));
+  return inspectNativeSpotSubmissionV3(frame);
 }
 function readOps(reader3) {
   const count2 = reader3.uleb(64);
@@ -7195,7 +8379,11 @@ function readOps(reader3) {
         ...cloid === void 0 ? {} : { cloid }
       }));
     } else if (tag === 12) ops.push(Object.freeze({ kind: "cancel-offbook", id: reader3.uleb(64) }));
-    else if (tag === 14) {
+    else if (tag === 15) {
+      const market3 = marketId(), expectedEnd = reader3.uleb(64), flag = reader3.u8();
+      if (flag > 1) throw new TypeError("Invalid relist flag");
+      ops.push(flag === 1 ? Object.freeze({ kind: "extend-market", market: market3, expectedEnd, relist: true, maxFee: reader3.uleb(128) }) : Object.freeze({ kind: "extend-market", market: market3, expectedEnd, relist: false }));
+    } else if (tag === 14) {
       const to = reader3.account(), asset = reader3.take(32).toString("hex"), amount = reader3.uleb(128);
       if (amount === 0n || asset === "00".repeat(32)) throw new TypeError("Spot account transfer asset and amount must be nonzero");
       ops.push(Object.freeze({ kind: "account-transfer", to, asset, amount }));
@@ -7205,29 +8393,20 @@ function readOps(reader3) {
 }
 function nativeSpotSigningDigestV3(chainDomain, protocolDomain, unsigned) {
   return sha256Bytes(
-    import_buffer13.Buffer.from(SIGNING_DOMAIN_V3, "ascii"),
+    import_buffer15.Buffer.from(SIGNING_DOMAIN_V3, "ascii"),
     fixedHexV1(chainDomain, 32, "chainDomain", true),
     fixedHexV1(protocolDomain, 32, "protocolDomain", true),
     unsigned
   );
 }
-function submission(signed) {
-  return Object.freeze({
-    canonicalTransaction: import_buffer13.Buffer.concat([import_buffer13.Buffer.from(ADMISSION_MAGIC_V3, "ascii"), signed]).toString("hex"),
-    requestId: sha256Bytes(signed).toString("hex")
-  });
-}
 async function signNativeSpotActionV3(input, signer) {
+  if (input.action.agent === SPOT_OWNER_AGENT) throw new TypeError("An owner frame is assembled from the owner's intent");
   const unsigned = encodeNativeSpotActionV3(input.action);
-  if (unsigned.length + 64 > MAX_NATIVE_SPOT_ACTION_BYTES_V3) throw new TypeError("Spot action exceeds its bound");
   const digest = nativeSpotSigningDigestV3(input.chainDomain, input.protocolDomain, unsigned);
-  const signature = import_buffer13.Buffer.from(await signer.signMessage(Uint8Array.from(digest)));
-  if (!verifyEd25519(digest, fixedHexV1(signer.publicKey, 32, "publicKey", true), signature))
-    throw new TypeError("Invalid Ed25519 Spot action signature");
-  return submission(import_buffer13.Buffer.concat([unsigned, signature]));
+  return signLaneFrameV1(unsigned, digest, signer);
 }
 function nativeSpotOpenOrdersKeyV3(account, market3) {
-  const out = import_buffer13.Buffer.alloc(4 + 20 + 4);
+  const out = import_buffer15.Buffer.alloc(4 + 20 + 4);
   out.write("OPEN", 0, 4, "ascii");
   accountBytes(account).copy(out, 4);
   out.writeUInt32BE(checkMarket(market3), 24);
@@ -7235,7 +8414,7 @@ function nativeSpotOpenOrdersKeyV3(account, market3) {
 }
 function nativeSpotOpenOrdersPageKeyV1(account, market3, offset, limit) {
   if (!Number.isInteger(offset) || offset < 0 || offset > 4294967295 || !Number.isInteger(limit) || limit < 1 || limit > 200) throw new TypeError("Invalid Spot order page");
-  const out = import_buffer13.Buffer.alloc(34);
+  const out = import_buffer15.Buffer.alloc(34);
   nativeSpotOpenOrdersKeyV3(account, market3).copy(out);
   out.write("OPG1", 0, 4, "ascii");
   out.writeUInt32BE(offset, 28);
@@ -7249,22 +8428,36 @@ function nativeSpotOffbookPageKeyV1(account, market3, offset, limit) {
 }
 function nativeSpotDepthKeyV3(market3, levels) {
   if (!Number.isInteger(levels) || levels < 1 || levels > 64) throw new TypeError("Spot depth levels must be 1..64");
-  const out = import_buffer13.Buffer.alloc(5 + 4 + 1);
+  const out = import_buffer15.Buffer.alloc(5 + 4 + 1);
   out.write("DEPTH", 0, 5, "ascii");
   out.writeUInt32BE(checkMarket(market3), 5);
   out[9] = levels;
   return out;
 }
 function nativeSpotScheduleCancelKeyV3(account) {
-  return import_buffer13.Buffer.concat([import_buffer13.Buffer.from("SCHD", "ascii"), accountBytes(account)]);
+  return import_buffer15.Buffer.concat([import_buffer15.Buffer.from("SCHD", "ascii"), accountBytes(account)]);
 }
-function nativeSpotOffbookKeyV3(account, id2) {
-  const out = import_buffer13.Buffer.alloc(4 + 20 + (id2 === void 0 ? 0 : 8));
+function nativeSpotQuotaKeyV1(account) {
+  return import_buffer15.Buffer.concat([import_buffer15.Buffer.from("QUOT", "ascii"), accountBytes(account)]);
+}
+function decodeNativeSpotQuotaV1(bytes2) {
+  const b = import_buffer15.Buffer.from(bytes2);
+  if (b.length !== 40) throw new TypeError("Invalid Spot quota");
+  return Object.freeze({
+    used: b.readBigUInt64BE(0),
+    allowance: b.readBigUInt64BE(8),
+    open: b.readUInt32BE(16),
+    openLimit: b.readUInt32BE(20),
+    volume: b.readBigUInt64BE(24) << 64n | b.readBigUInt64BE(32)
+  });
+}
+function nativeSpotOffbookKeyV3(account, id3) {
+  const out = import_buffer15.Buffer.alloc(4 + 20 + (id3 === void 0 ? 0 : 8));
   out.write("OFFB", 0, 4, "ascii");
   accountBytes(account).copy(out, 4);
-  if (id2 !== void 0) {
-    if (typeof id2 !== "bigint" || id2 < 0n || id2 >= 1n << 64n) throw new TypeError("Spot off-book id must be a u64");
-    out.writeBigUInt64BE(id2, 24);
+  if (id3 !== void 0) {
+    if (typeof id3 !== "bigint" || id3 < 0n || id3 >= 1n << 64n) throw new TypeError("Spot off-book id must be a u64");
+    out.writeBigUInt64BE(id3, 24);
   }
   return out;
 }
@@ -7274,7 +8467,7 @@ function nativeSpotFeesKeyV3(account, market3) {
   return key;
 }
 function decodeNativeSpotFeesV3(bytes2) {
-  const b = import_buffer13.Buffer.from(bytes2);
+  const b = import_buffer15.Buffer.from(bytes2);
   if (b.length !== 46) throw new TypeError("Invalid Spot fee standing");
   const u1282 = (at) => b.readBigUInt64BE(at) << 64n | b.readBigUInt64BE(at + 8);
   return Object.freeze({
@@ -7287,33 +8480,24 @@ function decodeNativeSpotFeesV3(bytes2) {
     makerVolume: u1282(30)
   });
 }
-function inspectNativeSpotSubmissionV3(input, maximumFrameBytes) {
-  const exact = input.canonicalTransaction;
-  if (typeof exact !== "string" || exact.length % 2 !== 0 || exact.length / 2 > maximumFrameBytes || !/^[0-9a-f]+$/.test(exact))
-    throw new TypeError("Invalid bounded Spot submission");
-  const frame = import_buffer13.Buffer.from(exact, "hex");
-  if (frame.subarray(0, 4).toString("ascii") !== ADMISSION_MAGIC_V3) throw new TypeError("Expected an SLA3 Spot submission");
-  const signed = frame.subarray(4);
-  if (signed.length <= 64 || signed.length > MAX_NATIVE_SPOT_ACTION_BYTES_V3) throw new TypeError("Invalid Spot action size");
-  const action = decodeNativeSpotActionV3(signed.subarray(0, signed.length - 64));
-  if (action.agent === SPOT_OWNER_AGENT && signed.subarray(signed.length - 64).some((byte) => byte !== 0))
-    throw new TypeError("An owner frame carries no lane signature");
-  const retained = submission(import_buffer13.Buffer.from(signed));
-  if (input.requestId !== retained.requestId) throw new TypeError("Spot request identity changed");
-  return retained;
+function inspectNativeSpotSubmissionV3(input) {
+  const action = decodeNativeSpotActionV3(inspectLaneFrameV1(input));
+  if (action.agent === SPOT_OWNER_AGENT !== (input.agentKey === void 0))
+    throw new TypeError("Only an owner frame goes without an agent's signature");
+  return Object.freeze({ ...input });
 }
 
 // src/gateway/lanes.ts
-var import_buffer19 = __toESM(require_buffer(), 1);
+var import_buffer21 = __toESM(require_buffer(), 1);
 
 // src/products/account.ts
-var import_buffer14 = __toESM(require_buffer(), 1);
+var import_buffer16 = __toESM(require_buffer(), 1);
 var MAX_AGENT_LIFETIME_MS_V1 = 180n * 24n * 3600n * 1000n;
-var POSSESSION_PREFIX = import_buffer14.Buffer.from("Hydoria/agent-approval/v1\0", "ascii");
+var POSSESSION_PREFIX = import_buffer16.Buffer.from("Hydoria/agent-approval/v2\0", "ascii");
 function paddedName(name, what) {
-  const bytes2 = import_buffer14.Buffer.from(typeof name === "string" ? name : "", "utf8");
+  const bytes2 = import_buffer16.Buffer.from(typeof name === "string" ? name : "", "utf8");
   if (typeof name !== "string" || bytes2.length > 32 || bytes2.includes(0)) throw new TypeError(`${what} name is at most 32 UTF-8 bytes without NUL`);
-  return import_buffer14.Buffer.concat([bytes2, import_buffer14.Buffer.alloc(32 - bytes2.length)]);
+  return import_buffer16.Buffer.concat([bytes2, import_buffer16.Buffer.alloc(32 - bytes2.length)]);
 }
 var agentName = (name) => paddedName(name, "Agent");
 function unpaddedName(bytes2) {
@@ -7322,10 +8506,10 @@ function unpaddedName(bytes2) {
 }
 function subAccountIndex(index) {
   if (!Number.isInteger(index) || index < 0 || index >= MAX_SUBACCOUNTS_V1) throw new TypeError(`Sub-account index must be 0..${MAX_SUBACCOUNTS_V1 - 1}`);
-  return import_buffer14.Buffer.from([index]);
+  return import_buffer16.Buffer.from([index]);
 }
 function encodeSetSubAccountV1(index, name) {
-  return import_buffer14.Buffer.concat([import_buffer14.Buffer.from("SUB1"), subAccountIndex(index), paddedName(name, "Sub-account")]);
+  return import_buffer16.Buffer.concat([import_buffer16.Buffer.from("SUB1"), subAccountIndex(index), paddedName(name, "Sub-account")]);
 }
 function approvalFields(approval) {
   if (!Number.isInteger(approval.slot) || approval.slot < 0 || approval.slot > 254) throw new TypeError("Agent slot must be 0..254");
@@ -7333,27 +8517,38 @@ function approvalFields(approval) {
     throw new TypeError("Agent expiry must be a nonzero millisecond time");
   }
   return {
-    slot: import_buffer14.Buffer.from([approval.slot]),
+    slot: import_buffer16.Buffer.from([approval.slot]),
     name: agentName(approval.name),
-    publicKey: fixedHexV1(approval.publicKey, 32, "agent publicKey", true),
+    key: encodeSchemeKeyV1(approval.key, "agent key"),
     expires: unsignedBigEndianV1(approval.expiresMs, 8)
   };
 }
-function agentPossessionMessageV1(chainDomain, account, approval) {
+function agentPossessionDigestV1(chainDomain, account, approval) {
   const f = approvalFields(approval);
-  return import_buffer14.Buffer.concat([
+  return keccak256(
     POSSESSION_PREFIX,
     fixedHexV1(chainDomain, 32, "chainDomain", true),
     accountBytes(account),
     f.slot,
     f.name,
-    f.publicKey,
+    f.key,
     f.expires
-  ]);
+  );
+}
+async function agentPossessionV1(signer, chainDomain, account, approval) {
+  if (signer.key.scheme !== approval.key.scheme || signer.key.key !== approval.key.key) throw new TypeError("The signer is not the approved agent key");
+  return import_buffer16.Buffer.from(await signer.signMessage(agentPossessionDigestV1(chainDomain, account, approval))).toString("hex");
 }
 function encodeApproveAgentV1(approval, possession) {
   const f = approvalFields(approval);
-  return import_buffer14.Buffer.concat([import_buffer14.Buffer.from("AGA1"), f.slot, f.name, f.publicKey, f.expires, fixedHexV1(possession, 64, "possession")]);
+  return import_buffer16.Buffer.concat([
+    import_buffer16.Buffer.from("AGA1"),
+    f.slot,
+    f.name,
+    f.key,
+    f.expires,
+    encodeSchemeSignatureV1({ scheme: approval.key.scheme, signature: possession }, "possession")
+  ]);
 }
 function prepareNativeAccountControlV1(header2, control) {
   const owner = accountOwnerV1(header2.account, header2.subAccount);
@@ -7367,8 +8562,8 @@ function prepareNativeAccountControlV1(header2, control) {
   let payload2;
   switch (control.kind) {
     case "approve_agent": {
-      const message = agentPossessionMessageV1(header2.domain.chainDomain, header2.account, control.approval);
-      if (!verifyEd25519(message, import_buffer14.Buffer.from(control.approval.publicKey, "hex"), fixedHexV1(control.possession, 64, "possession"))) {
+      const digest = agentPossessionDigestV1(header2.domain.chainDomain, header2.account, control.approval);
+      if (!verifySchemeSignatureV1(control.approval.key, digest, import_buffer16.Buffer.from(control.possession, "hex"))) {
         throw new TypeError("The possession proof is not the agent key's");
       }
       kind = NATIVE_CONTROL_KINDS_V2.approveAgent;
@@ -7378,16 +8573,16 @@ function prepareNativeAccountControlV1(header2, control) {
     case "revoke_agent":
       if (!Number.isInteger(control.slot) || control.slot < 0 || control.slot > 254) throw new TypeError("Agent slot must be 0..254");
       kind = NATIVE_CONTROL_KINDS_V2.revokeAgent;
-      payload2 = import_buffer14.Buffer.from([65, 71, 82, 49, control.slot]);
+      payload2 = import_buffer16.Buffer.from([65, 71, 82, 49, control.slot]);
       break;
     case "revoke_all_agents":
       kind = NATIVE_CONTROL_KINDS_V2.revokeAllAgents;
-      payload2 = import_buffer14.Buffer.alloc(0);
+      payload2 = import_buffer16.Buffer.alloc(0);
       break;
     case "set_multisig":
       if (typeof control.expectedRevision !== "bigint" || control.expectedRevision < 0n) throw new TypeError("Invalid multisig revision");
       kind = NATIVE_CONTROL_KINDS_V2.setMultisig;
-      payload2 = import_buffer14.Buffer.concat([import_buffer14.Buffer.from("MSG1"), unsignedBigEndianV1(control.expectedRevision, 8), encodeMultisigV1(control.multisig)]);
+      payload2 = import_buffer16.Buffer.concat([import_buffer16.Buffer.from("MSG1"), unsignedBigEndianV1(control.expectedRevision, 8), encodeMultisigV1(control.multisig)]);
       break;
     case "set_sub_account":
       kind = NATIVE_CONTROL_KINDS_V2.setSubAccount;
@@ -7404,12 +8599,12 @@ function prepareNativeAccountControlV1(header2, control) {
   }));
 }
 function reader(bytes2, tag) {
-  const r = new ExactNativeReaderV3(import_buffer14.Buffer.from(bytes2));
-  if (!r.take(tag.length).equals(import_buffer14.Buffer.from(tag, "latin1"))) throw new TypeError(`Invalid ${tag} view`);
+  const r = new ExactNativeReaderV3(import_buffer16.Buffer.from(bytes2));
+  if (!r.take(tag.length).equals(import_buffer16.Buffer.from(tag, "latin1"))) throw new TypeError(`Invalid ${tag} view`);
   return r;
 }
 function nativeAccountModeKeyV1(account) {
-  return import_buffer14.Buffer.concat([import_buffer14.Buffer.from("ACQ1"), accountBytes(account)]);
+  return import_buffer16.Buffer.concat([import_buffer16.Buffer.from("ACQ1"), accountBytes(account)]);
 }
 function decodeNativeAccountModeV1(bytes2) {
   if (bytes2 === null) return Object.freeze({ frozen: false, multisigRevision: 0n, multisig: false, master: null, walletMaySend: true });
@@ -7430,7 +8625,7 @@ function decodeNativeAccountModeV1(bytes2) {
   });
 }
 function nativeAccountViewKeyV1(account) {
-  return import_buffer14.Buffer.concat([import_buffer14.Buffer.from("ACV1"), accountBytes(account)]);
+  return import_buffer16.Buffer.concat([import_buffer16.Buffer.from("ACV1"), accountBytes(account)]);
 }
 function decodeNativeAccountViewV1(bytes2) {
   const r = reader(bytes2, "ACV1");
@@ -7463,7 +8658,7 @@ function decodeNativeAccountViewV1(bytes2) {
 }
 function nativeAgentSlotKeyV1(account, slot) {
   if (!Number.isInteger(slot) || slot < 0 || slot > 254) throw new TypeError("Agent slot must be 0..254");
-  return import_buffer14.Buffer.concat([import_buffer14.Buffer.from("SGV1"), accountBytes(account), import_buffer14.Buffer.from([slot])]);
+  return import_buffer16.Buffer.concat([import_buffer16.Buffer.from("SGV1"), accountBytes(account), import_buffer16.Buffer.from([slot])]);
 }
 function decodeNativeAgentSlotV1(bytes2) {
   const r = reader(bytes2, "SGV1");
@@ -7471,9 +8666,9 @@ function decodeNativeAgentSlotV1(bytes2) {
   if (frozen > 1 || present2 > 1) throw new TypeError("Invalid agent slot view");
   let agent = null;
   if (present2 === 1) {
-    const name = r.take(32), publicKey = r.take(32).toString("hex");
+    const name = r.take(32), key = r.schemeKey();
     const approvedMs = r.u64(), expiresMs = r.u64(), revokedMs = r.u64();
-    agent = Object.freeze({ name: unpaddedName(name), publicKey, approvedMs, expiresMs, revokedMs });
+    agent = Object.freeze({ name: unpaddedName(name), key, approvedMs, expiresMs, revokedMs });
   }
   r.finish();
   return Object.freeze({ account, slot, frozen: frozen === 1, agents, agent });
@@ -7481,8 +8676,15 @@ function decodeNativeAgentSlotV1(bytes2) {
 function nativeAgentLiveV1(agent, timeMs) {
   return agent.revokedMs === 0n && timeMs < agent.expiresMs;
 }
+function nativeAgentAuthorizedV1(slot, timeMs, rules) {
+  const agent = slot.agent;
+  if (slot.frozen || !agent || !nativeAgentLiveV1(agent, timeMs)) return false;
+  const scheme = KEY_SCHEMES_V1[agent.key.scheme].byte;
+  const { allowed, rekeyOnly } = rules.keys.agent;
+  return (allowed.includes(scheme) || rekeyOnly.includes(scheme)) && timeMs < agent.approvedMs + rules.keys.agentLifetimeMs;
+}
 function nativeSignerNoncesKeyV1(signer) {
-  return import_buffer14.Buffer.concat([import_buffer14.Buffer.from("ANW1"), accountBytes(signer, "signer")]);
+  return import_buffer16.Buffer.concat([import_buffer16.Buffer.from("ANW1"), accountBytes(signer, "signer")]);
 }
 function decodeNativeSignerNoncesV1(bytes2) {
   const r = reader(bytes2, "ANW1");
@@ -7493,13 +8695,13 @@ function decodeNativeSignerNoncesV1(bytes2) {
 function nativeLedgerRevisionKeyV1(account, domain = "native") {
   const tag = { native: 3, spot: 1, perp: 2 }[domain];
   if (!tag) throw new TypeError("Invalid ledger domain");
-  return import_buffer14.Buffer.concat([import_buffer14.Buffer.from("LRV1"), import_buffer14.Buffer.from([tag]), accountBytes(account)]);
+  return import_buffer16.Buffer.concat([import_buffer16.Buffer.from("LRV1"), import_buffer16.Buffer.from([tag]), accountBytes(account)]);
 }
 function decodeNativeLedgerRevisionV1(bytes2) {
   if (bytes2.length !== 8) throw new TypeError("Invalid ledger revision");
-  return import_buffer14.Buffer.from(bytes2).readBigUInt64BE();
+  return import_buffer16.Buffer.from(bytes2).readBigUInt64BE();
 }
-var NATIVE_INTENT_RULES_KEY_V2 = import_buffer14.Buffer.from("NIR4");
+var NATIVE_INTENT_RULES_KEY_V2 = import_buffer16.Buffer.from("NIR4");
 var MAX_AGENTS_V1 = 64;
 function decodeNativeIntentRulesV2(bytes2) {
   const r = reader(bytes2, "NIR4\0");
@@ -7512,12 +8714,67 @@ function decodeNativeIntentRulesV2(bytes2) {
   const domain = Object.freeze({ evmChainId, chainDomain });
   return Object.freeze({ chainDomain, protocolDomain, revision: revision2, firstHeight, lastHeight, evmChainId, maximumAgents, domain });
 }
+function preparePolicyAcceptanceV2(header2, expectedRevision, multisig) {
+  if (header2.subAccount || header2.signer !== void 0 && header2.signer !== header2.account)
+    throw new TypeError("Only a main account can migrate");
+  const policy = keccak256(encodeMultisigV1(multisig));
+  const word3 = (v) => import_buffer16.Buffer.concat([import_buffer16.Buffer.alloc(24), unsignedBigEndianV1(v, 8)]);
+  const struct = keccak256(
+    keccak256(import_buffer16.Buffer.from("AcceptPolicy(address account,uint64 nonce,uint64 revision,bytes32 policy)")),
+    import_buffer16.Buffer.alloc(12),
+    accountBytes(header2.account, "account"),
+    word3(header2.nonce),
+    word3(expectedRevision),
+    policy
+  );
+  const digest = keccak256(import_buffer16.Buffer.from([25, 1]), signingDomainSeparatorV1(header2.domain), struct);
+  return { signingDigest: digest.toString("hex"), typedData: {
+    primaryType: "AcceptPolicy",
+    types: {
+      EIP712Domain: [
+        { name: "name", type: "string" },
+        { name: "version", type: "string" },
+        { name: "chainId", type: "uint256" },
+        { name: "salt", type: "bytes32" }
+      ],
+      AcceptPolicy: [
+        { name: "account", type: "address" },
+        { name: "nonce", type: "uint64" },
+        { name: "revision", type: "uint64" },
+        { name: "policy", type: "bytes32" }
+      ]
+    },
+    domain: { name: "Hydoria", version: "1", chainId: header2.domain.evmChainId.toString(), salt: "0x" + header2.domain.chainDomain },
+    message: { account: header2.account, nonce: header2.nonce.toString(), revision: expectedRevision.toString(), policy: "0x" + policy.toString("hex") }
+  } };
+}
+function prepareAccountMigrationV2(header2, expectedRevision, multisig, acceptances, rules) {
+  const { signingDigest } = preparePolicyAcceptanceV2(header2, expectedRevision, multisig);
+  const proofs = sortMultisigProofsV1(acceptances);
+  for (const proof of proofs) {
+    const scheme = KEY_SCHEMES_V1[proof.kind === "wallet" ? "secp256k1" : proof.kind];
+    if (!rules.keys.account.allowed.includes(scheme.byte)) throw new TypeError("Target key scheme is disabled");
+  }
+  verifyMultisigProofsV1(multisig, import_buffer16.Buffer.from(signingDigest, "hex"), proofs);
+  return prepareNativeIntentV2(header2, encodeNativeKernelControlBodyV2({
+    kind: NATIVE_CONTROL_KINDS_V2.setMultisig,
+    version: 2,
+    payload: import_buffer16.Buffer.concat([
+      import_buffer16.Buffer.from("MSG2"),
+      import_buffer16.Buffer.from([proofs.length]),
+      unsignedBigEndianV1(expectedRevision, 8),
+      encodeMultisigV1(multisig),
+      ...proofs.map(encodeKeyProofV1)
+    ]),
+    ...header2.preconditions === void 0 ? {} : { preconditions: header2.preconditions }
+  }));
+}
 
 // src/products/perp-lane.ts
-var import_buffer17 = __toESM(require_buffer(), 1);
+var import_buffer19 = __toESM(require_buffer(), 1);
 
 // src/products/perp.ts
-var import_buffer15 = __toESM(require_buffer(), 1);
+var import_buffer17 = __toESM(require_buffer(), 1);
 function nonzeroHex(value, name) {
   const bytes2 = fixedHexV1(value, 32, name);
   if (bytes2.every((v) => v === 0)) throw new TypeError(`${name} must be nonzero`);
@@ -7528,11 +8785,11 @@ function positive(value, bytes2) {
   return unsignedBigEndianV1(value, bytes2);
 }
 function revision(value) {
-  return value === void 0 ? import_buffer15.Buffer.from([0]) : import_buffer15.Buffer.concat([import_buffer15.Buffer.from([1]), positive(value, 8)]);
+  return value === void 0 ? import_buffer17.Buffer.from([0]) : import_buffer17.Buffer.concat([import_buffer17.Buffer.from([1]), positive(value, 8)]);
 }
 function setLeverage(value) {
-  return import_buffer15.Buffer.concat([
-    import_buffer15.Buffer.from("PPJ5"),
+  return import_buffer17.Buffer.concat([
+    import_buffer17.Buffer.from("PPJ5"),
     nonzeroHex(value.market, "market"),
     positive(value.generation, 8),
     nonzeroHex(value.asset, "asset"),
@@ -7541,8 +8798,8 @@ function setLeverage(value) {
   ]);
 }
 function collateral(value) {
-  return import_buffer15.Buffer.concat([
-    import_buffer15.Buffer.from(value.kind === "deposit" ? "PPK5" : "PPL5"),
+  return import_buffer17.Buffer.concat([
+    import_buffer17.Buffer.from(value.kind === "deposit" ? "PPK5" : "PPL5"),
     nonzeroHex(value.market, "market"),
     positive(value.generation, 8),
     nonzeroHex(value.asset, "asset"),
@@ -7553,10 +8810,10 @@ function collateral(value) {
 function execution(value) {
   switch (value.kind) {
     case "ioc":
-      return import_buffer15.Buffer.concat([import_buffer15.Buffer.from([1]), positive(value.protectionPrice, 16)]);
+      return import_buffer17.Buffer.concat([import_buffer17.Buffer.from([1]), positive(value.protectionPrice, 16)]);
     case "limit":
       if (value.lifetimeHeights > 5184000n) throw new TypeError("Perp condition lifetime exceeds its bound");
-      return import_buffer15.Buffer.concat([import_buffer15.Buffer.from([2]), positive(value.price, 16), positive(value.lifetimeHeights, 8)]);
+      return import_buffer17.Buffer.concat([import_buffer17.Buffer.from([2]), positive(value.price, 16), positive(value.lifetimeHeights, 8)]);
     default:
       throw new TypeError("Invalid Perp condition execution");
   }
@@ -7564,12 +8821,12 @@ function execution(value) {
 function condition(value) {
   const trigger = ["take-profit", "stop-loss"].indexOf(value.trigger), side2 = ["buy", "sell"].indexOf(value.side);
   if (trigger < 0 || side2 < 0 || value.maximumFeePpm > 1000000n) throw new TypeError("Invalid Perp condition policy");
-  return import_buffer15.Buffer.concat([
+  return import_buffer17.Buffer.concat([
     nonzeroHex(value.market, "market"),
     positive(value.generation, 8),
     nonzeroHex(value.scope, "scope"),
     nonzeroHex(value.incarnation, "incarnation"),
-    import_buffer15.Buffer.from([trigger + 1, side2]),
+    import_buffer17.Buffer.from([trigger + 1, side2]),
     positive(value.threshold, 16),
     revision(value.quantity),
     execution(value.execution),
@@ -7586,22 +8843,22 @@ function place(value) {
   const exits = [value.takeProfit, value.stopLoss];
   if (exits.some((exit) => exit !== void 0 && exit.maximumFeePpm > 1000000n)) throw new TypeError("Invalid Perp exit fee cap");
   const flags = [value.cloid, ...exits].reduce((bits, field, i) => field === void 0 ? bits : bits | 1 << i, 0);
-  return import_buffer15.Buffer.concat([
+  return import_buffer17.Buffer.concat([
     nonzeroHex(value.market, "market"),
     positive(value.generation, 8),
     nonzeroHex(value.asset, "asset"),
-    import_buffer15.Buffer.from([side2]),
+    import_buffer17.Buffer.from([side2]),
     positive(value.quantity, 8),
     positive(value.price, 16),
-    import_buffer15.Buffer.from([kind, tif, Number(value.reduceOnly), value.selfTrade]),
+    import_buffer17.Buffer.from([kind, tif, Number(value.reduceOnly), value.selfTrade]),
     positive(value.orderEpoch, 8),
     positive(value.expiresHeight, 8),
     unsignedBigEndianV1(value.ordinal, 4),
     unsignedBigEndianV1(value.maximumFeePpm, 4),
     unsignedBigEndianV1(value.maximumFeeAtoms, 16),
-    import_buffer15.Buffer.from([flags]),
-    value.cloid === void 0 ? import_buffer15.Buffer.alloc(0) : unsignedBigEndianV1(value.cloid, 16),
-    ...exits.map((exit) => exit === void 0 ? import_buffer15.Buffer.alloc(0) : import_buffer15.Buffer.concat([
+    import_buffer17.Buffer.from([flags]),
+    value.cloid === void 0 ? import_buffer17.Buffer.alloc(0) : unsignedBigEndianV1(value.cloid, 16),
+    ...exits.map((exit) => exit === void 0 ? import_buffer17.Buffer.alloc(0) : import_buffer17.Buffer.concat([
       positive(exit.threshold, 16),
       execution(exit.execution),
       unsignedBigEndianV1(exit.maximumFeePpm, 4),
@@ -7616,13 +8873,13 @@ function nativePerpLegV5(value) {
     case "place":
       code = 15;
       commandClass2 = 3;
-      payload2 = import_buffer15.Buffer.concat([import_buffer15.Buffer.from("PPG6"), place(value.order)]);
+      payload2 = import_buffer17.Buffer.concat([import_buffer17.Buffer.from("PPG6"), place(value.order)]);
       break;
     case "modify":
       code = 18;
       commandClass2 = 3;
-      payload2 = import_buffer15.Buffer.concat([
-        import_buffer15.Buffer.from("PPI6"),
+      payload2 = import_buffer17.Buffer.concat([
+        import_buffer17.Buffer.from("PPI6"),
         nonzeroHex(value.orderId, "orderId"),
         revision(value.expectedRevision),
         place(value.replacement)
@@ -7631,8 +8888,8 @@ function nativePerpLegV5(value) {
     case "cancel":
       code = 16;
       commandClass2 = 2;
-      payload2 = import_buffer15.Buffer.concat([
-        import_buffer15.Buffer.from("PPH5"),
+      payload2 = import_buffer17.Buffer.concat([
+        import_buffer17.Buffer.from("PPH5"),
         nonzeroHex(value.orderId, "orderId"),
         revision(value.expectedRevision)
       ]);
@@ -7640,8 +8897,8 @@ function nativePerpLegV5(value) {
     case "cancel-all":
       code = 17;
       commandClass2 = 2;
-      payload2 = import_buffer15.Buffer.concat([
-        import_buffer15.Buffer.from("PPP5"),
+      payload2 = import_buffer17.Buffer.concat([
+        import_buffer17.Buffer.from("PPP5"),
         nonzeroHex(value.market, "market"),
         positive(value.generation, 8),
         nonzeroHex(value.asset, "asset")
@@ -7650,8 +8907,8 @@ function nativePerpLegV5(value) {
     case "cancel-cloid":
       code = 30;
       commandClass2 = 2;
-      payload2 = import_buffer15.Buffer.concat([
-        import_buffer15.Buffer.from("PPQ5"),
+      payload2 = import_buffer17.Buffer.concat([
+        import_buffer17.Buffer.from("PPQ5"),
         nonzeroHex(value.market, "market"),
         unsignedBigEndianV1(value.cloid, 16)
       ]);
@@ -7670,13 +8927,13 @@ function nativePerpLegV5(value) {
     case "create-condition":
       code = 26;
       commandClass2 = 1;
-      payload2 = import_buffer15.Buffer.concat([import_buffer15.Buffer.from("PPM5"), condition(value.condition)]);
+      payload2 = import_buffer17.Buffer.concat([import_buffer17.Buffer.from("PPM5"), condition(value.condition)]);
       break;
     case "modify-condition":
       code = 27;
       commandClass2 = 1;
-      payload2 = import_buffer15.Buffer.concat([
-        import_buffer15.Buffer.from("PPN5"),
+      payload2 = import_buffer17.Buffer.concat([
+        import_buffer17.Buffer.from("PPN5"),
         nonzeroHex(value.conditionId, "conditionId"),
         positive(value.expectedRevision, 8),
         condition(value.replacement)
@@ -7685,8 +8942,8 @@ function nativePerpLegV5(value) {
     case "cancel-condition":
       code = 25;
       commandClass2 = 1;
-      payload2 = import_buffer15.Buffer.concat([
-        import_buffer15.Buffer.from("PPO5"),
+      payload2 = import_buffer17.Buffer.concat([
+        import_buffer17.Buffer.from("PPO5"),
         nonzeroHex(value.market, "market"),
         nonzeroHex(value.conditionId, "conditionId"),
         positive(value.expectedRevision, 8)
@@ -7695,8 +8952,8 @@ function nativePerpLegV5(value) {
     case "protection":
       code = 24;
       commandClass2 = 1;
-      payload2 = import_buffer15.Buffer.concat([
-        import_buffer15.Buffer.from("PPC5"),
+      payload2 = import_buffer17.Buffer.concat([
+        import_buffer17.Buffer.from("PPC5"),
         nonzeroHex(value.market, "market"),
         unsignedBigEndianV1(value.expectedRevision, 8),
         revision(value.deadlineHeight)
@@ -7723,7 +8980,7 @@ var PERP_LEG_SHAPES = /* @__PURE__ */ new Map([
 ]);
 
 // src/products/perp-market.ts
-var import_buffer16 = __toESM(require_buffer(), 1);
+var import_buffer18 = __toESM(require_buffer(), 1);
 var PUBLISH_MARKET_SPEC_ACTION = 30;
 var PUBLISH_MARKET_POLICY_ACTION = 31;
 var CREATE_MARKET_ACTION = 32;
@@ -7733,7 +8990,7 @@ var PERP_MARKET_POLICY_KINDS = POLICY_KINDS;
 var MAX_DISCOVERY_PROBES = 64;
 var I128_MAX = (1n << 127n) - 1n;
 var u = unsignedBigEndianV1;
-var ascii2 = (text) => import_buffer16.Buffer.from(text, "latin1");
+var ascii2 = (text) => import_buffer18.Buffer.from(text, "latin1");
 function invalid4(what) {
   throw new TypeError(`Invalid Perp market ${what}`);
 }
@@ -7745,14 +9002,14 @@ function small(value, bytes2, what, max = 2 ** (bytes2 * 8) - 1, min = 0) {
   if (!Number.isInteger(value) || value < min || value > max) invalid4(what);
   return u(BigInt(value), bytes2);
 }
-function id(hex, what) {
+function id2(hex, what) {
   const bytes2 = fixedHexV1(hex, 32, what);
   if (bytes2.every((byte) => byte === 0)) invalid4(what);
   return bytes2;
 }
 function symbol(text) {
   if (typeof text !== "string" || !/^[A-Z0-9]{1,16}$/.test(text)) invalid4("base symbol");
-  return import_buffer16.Buffer.concat([ascii2(text), import_buffer16.Buffer.alloc(16 - text.length)]);
+  return import_buffer18.Buffer.concat([ascii2(text), import_buffer18.Buffer.alloc(16 - text.length)]);
 }
 function readSymbol(bytes2) {
   const end = bytes2.indexOf(0), text = bytes2.subarray(0, end < 0 ? 16 : end).toString("latin1");
@@ -7762,13 +9019,13 @@ function readSymbol(bytes2) {
 var hex32 = (reader3) => reader3.take(32).toString("hex");
 function encodePerpMarketSpecV1(spec) {
   if (spec.priceScaleAtoms > I128_MAX) invalid4("price scale");
-  return import_buffer16.Buffer.concat([
+  return import_buffer18.Buffer.concat([
     ascii2("PMSP\0"),
     uint(spec.dexId, 8, "dex"),
-    id(spec.market, "id"),
+    id2(spec.market, "id"),
     uint(spec.revision, 8, "revision", true),
     symbol(spec.baseSymbol),
-    id(spec.settlementAsset, "settlement asset"),
+    id2(spec.settlementAsset, "settlement asset"),
     small(spec.settlementDecimals, 1, "settlement decimals", 38),
     uint(spec.lotSize, 8, "lot size", true),
     uint(spec.minimumOrderLots, 8, "minimum order", true),
@@ -7776,13 +9033,13 @@ function encodePerpMarketSpecV1(spec) {
     uint(spec.contractMultiplierAtoms, 16, "contract multiplier", true),
     uint(spec.priceScaleAtoms, 16, "price scale", true),
     uint(spec.oracleGeneration, 8, "oracle generation", true),
-    id(spec.oracleConfig, "oracle config"),
-    id(spec.externalInstrument, "external instrument"),
+    id2(spec.oracleConfig, "oracle config"),
+    id2(spec.externalInstrument, "external instrument"),
     accountBytes(spec.feeRecipient, "feeRecipient")
   ]);
 }
 function decodePerpMarketSpecV1(bytes2) {
-  const reader3 = new ExactNativeReaderV3(import_buffer16.Buffer.from(bytes2));
+  const reader3 = new ExactNativeReaderV3(import_buffer18.Buffer.from(bytes2));
   if (!reader3.take(6).equals(ascii2("PMSP\0"))) invalid4("specification");
   const spec = {
     dexId: reader3.u64(),
@@ -7806,11 +9063,11 @@ function decodePerpMarketSpecV1(bytes2) {
   return Object.freeze(spec);
 }
 function reference(r, what) {
-  return import_buffer16.Buffer.concat([uint(r.revision, 8, `${what} revision`, true), id(r.commitment, `${what} commitment`)]);
+  return import_buffer18.Buffer.concat([uint(r.revision, 8, `${what} revision`, true), id2(r.commitment, `${what} commitment`)]);
 }
 var readReference = (reader3) => ({ revision: reader3.u64(), commitment: hex32(reader3) });
 function encodePublisher(p) {
-  return import_buffer16.Buffer.concat([
+  return import_buffer18.Buffer.concat([
     ascii2("PBA3"),
     fixedHexV1(p.market, 32, "publisher market"),
     uint(p.generation, 8, "publisher generation"),
@@ -7818,30 +9075,30 @@ function encodePublisher(p) {
     fixedHexV1(p.publicKey, 32, "publisher key"),
     uint(p.revision, 8, "publisher revision"),
     uint(p.maximumValidityHeights, 8, "publisher validity"),
-    import_buffer16.Buffer.from([p.enabled ? 1 : 0])
+    import_buffer18.Buffer.from([p.enabled ? 1 : 0])
   ]);
 }
 function encodePerpMarketPolicyV1(policy) {
-  const kind = import_buffer16.Buffer.from([POLICY_KINDS.indexOf(policy.kind) + 1]);
+  const kind = import_buffer18.Buffer.from([POLICY_KINDS.indexOf(policy.kind) + 1]);
   switch (policy.kind) {
     case "margin": {
       const tiers = policy.tiers;
       if (tiers.length < 1 || tiers.length > 3 || tiers[0].lowerBoundAtoms !== 0n || tiers.some((tier, i) => i > 0 && (tiers[i - 1].lowerBoundAtoms >= tier.lowerBoundAtoms || tiers[i - 1].maximumLeverage < tier.maximumLeverage)))
         invalid4("margin tiers");
-      return import_buffer16.Buffer.concat([
+      return import_buffer18.Buffer.concat([
         kind,
-        import_buffer16.Buffer.from([tiers.length]),
+        import_buffer18.Buffer.from([tiers.length]),
         ...tiers.flatMap((tier) => [uint(tier.lowerBoundAtoms, 16, "margin tier"), small(tier.maximumLeverage, 2, "leverage", 65535, 1)])
       ]);
     }
     case "fees":
-      return import_buffer16.Buffer.concat([kind, small(policy.makerPpm, 4, "maker fee", 1e6), small(policy.takerPpm, 4, "taker fee", 1e6)]);
+      return import_buffer18.Buffer.concat([kind, small(policy.makerPpm, 4, "maker fee", 1e6), small(policy.takerPpm, 4, "taker fee", 1e6)]);
     case "funding": {
       if (policy.sampleRounds <= 0n || policy.epochRounds % policy.sampleRounds !== 0n || !Number.isInteger(policy.interestPpm) || Math.abs(policy.interestPpm) > 1e6)
         invalid4("funding policy");
-      const interest = import_buffer16.Buffer.alloc(4);
+      const interest = import_buffer18.Buffer.alloc(4);
       interest.writeInt32BE(policy.interestPpm);
-      return import_buffer16.Buffer.concat([
+      return import_buffer18.Buffer.concat([
         kind,
         uint(policy.sampleRounds, 8, "funding sample", true),
         uint(policy.epochRounds, 8, "funding epoch", true),
@@ -7853,10 +9110,10 @@ function encodePerpMarketPolicyV1(policy) {
       ]);
     }
     case "price":
-      return import_buffer16.Buffer.concat([kind, encodePublisher(policy.publisher)]);
+      return import_buffer18.Buffer.concat([kind, encodePublisher(policy.publisher)]);
     case "liquidation":
       if (policy.largePositionThresholdAtoms === 0n) invalid4("liquidation threshold");
-      return import_buffer16.Buffer.concat([
+      return import_buffer18.Buffer.concat([
         kind,
         ascii2("LQP2\0"),
         uint(policy.policyVersion, 8, "liquidation version", true),
@@ -7924,17 +9181,17 @@ function encodePerpMarketPolicyPublicationV1(p) {
     invalid4("price publisher binding");
   if (p.policy.kind === "liquidation" && (p.policy.policyVersion !== p.revision || p.policy.timePolicyVersion !== p.revision))
     invalid4("liquidation policy version");
-  return import_buffer16.Buffer.concat([
+  return import_buffer18.Buffer.concat([
     ascii2("PMPI"),
     uint(p.dexId, 8, "dex"),
-    id(p.market, "id"),
+    id2(p.market, "id"),
     uint(p.revision, 8, "revision", true),
     reference(p.spec, "specification"),
     encodePerpMarketPolicyV1(p.policy)
   ]);
 }
 function decodePerpMarketPolicyPublicationV1(bytes2) {
-  const buffer = import_buffer16.Buffer.from(bytes2), reader3 = new ExactNativeReaderV3(buffer);
+  const buffer = import_buffer18.Buffer.from(bytes2), reader3 = new ExactNativeReaderV3(buffer);
   if (buffer.length > 218 || !reader3.take(4).equals(ascii2("PMPI"))) invalid4("policy publication");
   const head = { dexId: reader3.u64(), market: hex32(reader3), revision: reader3.u64(), spec: readReference(reader3) };
   const publication = { ...head, policy: readPolicy(reader3, buffer.length - 92) };
@@ -7944,10 +9201,10 @@ function decodePerpMarketPolicyPublicationV1(bytes2) {
 }
 function encodePerpPoolRiskPolicyV1(policy) {
   if (policy.dexId !== 0n) invalid4("pool risk dex");
-  return import_buffer16.Buffer.concat([ascii2("PPRI"), uint(policy.dexId, 8, "dex"), id(policy.asset, "pool risk asset"), uint(policy.maximumAccountGrossExposureAtoms, 16, "exposure", true)]);
+  return import_buffer18.Buffer.concat([ascii2("PPRI"), uint(policy.dexId, 8, "dex"), id2(policy.asset, "pool risk asset"), uint(policy.maximumAccountGrossExposureAtoms, 16, "exposure", true)]);
 }
 function decodePerpPoolRiskPolicyV1(bytes2) {
-  const reader3 = new ExactNativeReaderV3(import_buffer16.Buffer.from(bytes2));
+  const reader3 = new ExactNativeReaderV3(import_buffer18.Buffer.from(bytes2));
   if (!reader3.take(4).equals(ascii2("PPRI"))) invalid4("pool risk");
   const policy = { dexId: reader3.u64(), asset: hex32(reader3), maximumAccountGrossExposureAtoms: reader3.u128() };
   reader3.finish();
@@ -7956,12 +9213,12 @@ function decodePerpPoolRiskPolicyV1(bytes2) {
 }
 var REFERENCES = ["spec", "margin", "fees", "funding", "price", "liquidation"];
 function encodePerpCreateMarketV5(create) {
-  return import_buffer16.Buffer.concat([
+  return import_buffer18.Buffer.concat([
     ascii2("PMC5"),
     uint(create.dexId, 8, "dex"),
-    id(create.market, "id"),
+    id2(create.market, "id"),
     symbol(create.baseSymbol),
-    id(create.settlementAsset, "settlement asset"),
+    id2(create.settlementAsset, "settlement asset"),
     uint(create.lotSize, 8, "lot size", true),
     uint(create.tickSizeAtoms, 16, "tick size", true),
     uint(create.minimumOrderLots, 8, "minimum order", true),
@@ -7970,7 +9227,7 @@ function encodePerpCreateMarketV5(create) {
   ]);
 }
 function decodePerpCreateMarketV5(bytes2) {
-  const reader3 = new ExactNativeReaderV3(import_buffer16.Buffer.from(bytes2));
+  const reader3 = new ExactNativeReaderV3(import_buffer18.Buffer.from(bytes2));
   if (!reader3.take(4).equals(ascii2("PMC5"))) invalid4("creation");
   const head = {
     dexId: reader3.u64(),
@@ -7997,11 +9254,11 @@ function decodePerpCreateMarketV5(bytes2) {
 }
 var effective = (executedHeight) => uint(executedHeight + 1n, 8, "height", true);
 function perpMarketSpecReferenceV1(spec, executedHeight) {
-  const stored = import_buffer16.Buffer.concat([ascii2("PSV1"), effective(executedHeight), encodePerpMarketSpecV1(spec)]);
+  const stored = import_buffer18.Buffer.concat([ascii2("PSV1"), effective(executedHeight), encodePerpMarketSpecV1(spec)]);
   return Object.freeze({ revision: spec.revision, commitment: sha256Bytes(ascii2("G6/perp-market-spec/v1\0"), stored).toString("hex") });
 }
 function perpMarketPolicyReferenceV1(publication, executedHeight) {
-  const stored = import_buffer16.Buffer.concat([ascii2("PMP4"), effective(executedHeight), encodePerpMarketPolicyPublicationV1(publication)]);
+  const stored = import_buffer18.Buffer.concat([ascii2("PMP4"), effective(executedHeight), encodePerpMarketPolicyPublicationV1(publication)]);
   return Object.freeze({ revision: publication.revision, commitment: sha256Bytes(ascii2("G6/perp-market-policy/v1\0"), stored).toString("hex") });
 }
 function perpOfficialMarketIdsV1(chainDomain, baseSymbol) {
@@ -8034,7 +9291,8 @@ var CREATE_DEX_ACTION = 40;
 var LIST_MARKET_ACTION = 41;
 var SET_DEX_FEE_SHARE_ACTION = 42;
 var HALT_MARKET_ACTION = 43;
-var SET_MARKET_FEES_ACTION = 78;
+var RENEW_MARKET_ACTION = 81;
+var SET_BOOK_GRANT_ACTION = 82;
 var SET_DEX_TAKEOVER_ACTION = 79;
 var REQUEST_VAULT_WITHDRAWAL_ACTION = 80;
 var DEFAULT_TAKEOVER_MAX_LOSS_BPS = 1e3;
@@ -8093,15 +9351,14 @@ var MAX_FEE_TIERS = 8;
 var MAX_REFERRAL_BPS = 5e3;
 var ALL_MARKETS_HEX = "ff".repeat(32);
 var MAX_TEMPLATES = 8;
-var MAX_FEE_SHARE_BPS = 6e3;
+var MAX_FEE_SHARE_BPS = 3e4;
 var SIGNING_DOMAIN_V1 = "HYDORIA/PERP/COMPACT/V1\0";
-var MAX_NATIVE_PERP_LANE_ACTION_BYTES_V1 = 2048;
 var DESTINATIONS = { spot: 1, native: 3, evm: 4 };
 var DESTINATION_OF = { 1: "spot", 3: "native", 4: "evm" };
 function decodePerpCollateralLegV5(leg) {
   if (leg.code !== 6 && leg.code !== 7) return null;
   if (!/^(?:[0-9a-f]{2})+$/.test(leg.payload)) throw new TypeError("Invalid collateral payload");
-  const r = new ExactNativeReaderV3(import_buffer17.Buffer.from(leg.payload, "hex"));
+  const r = new ExactNativeReaderV3(import_buffer19.Buffer.from(leg.payload, "hex"));
   if (r.take(4).toString() !== (leg.code === 6 ? "PPK5" : "PPL5")) throw new TypeError("Invalid collateral tag");
   const value = { kind: leg.code === 6 ? "deposit" : "withdraw", market: r.take(32).toString("hex"), generation: r.u64(), asset: r.take(32).toString("hex"), expectedRevision: r.u64(), amount: r.u128() };
   r.finish();
@@ -8120,7 +9377,7 @@ function riskByte(risk, name) {
 }
 function encodeReferenceSources(sources) {
   if (typeof sources.spot !== "boolean") throw new TypeError("sources.spot must be a boolean");
-  const parts = [import_buffer17.Buffer.from([(sources.official === void 0 ? 0 : 1) | (sources.feed === void 0 ? 0 : 2) | (sources.spot ? 4 : 0)])];
+  const parts = [import_buffer19.Buffer.from([(sources.official === void 0 ? 0 : 1) | (sources.feed === void 0 ? 0 : 2) | (sources.spot ? 4 : 0)])];
   if (sources.official === void 0 && sources.feed === void 0 && !sources.spot) throw new TypeError("A market declares a reference source");
   if (sources.official !== void 0) {
     const official = fixedHexV1(sources.official, 32, "sources.official");
@@ -8133,7 +9390,7 @@ function encodeReferenceSources(sources) {
     if (requireU128(feedScale, "sources.feed.feedScale") === 0n) throw new TypeError("sources.feed.feedScale must be positive");
     parts.push(unsignedBigEndianV1(BigInt(feed), 4), unsignedBigEndianV1(feedScale, 16));
   }
-  return import_buffer17.Buffer.concat(parts);
+  return import_buffer19.Buffer.concat(parts);
 }
 function readReferenceSources(reader3) {
   const flags = reader3.u8();
@@ -8167,9 +9424,9 @@ function checkThresholds(t) {
 }
 function encodeThresholds(t) {
   checkThresholds(t);
-  return import_buffer17.Buffer.concat([import_buffer17.Buffer.from("XCT2"), ...THRESHOLD_FIELDS.map(([field, width]) => {
+  return import_buffer19.Buffer.concat([import_buffer19.Buffer.from("XCT2"), ...THRESHOLD_FIELDS.map(([field, width]) => {
     const value = t[field];
-    return width === 1 ? import_buffer17.Buffer.from([value]) : unsignedBigEndianV1(BigInt(value), width);
+    return width === 1 ? import_buffer19.Buffer.from([value]) : unsignedBigEndianV1(BigInt(value), width);
   })]);
 }
 function readThresholds(reader3) {
@@ -8187,18 +9444,18 @@ function encodePerpPoolV1(pool) {
       const market3 = fixedHexV1(pool.market, 32, "pool.market");
       if (market3.every((byte) => byte === 0) || pool.market.toLowerCase() === ALL_MARKETS_HEX) throw new TypeError("Pool market must name a market");
       if (requireU64(pool.generation, "pool.generation") === 0n) throw new TypeError("Pool generation must be nonzero");
-      return import_buffer17.Buffer.concat([
+      return import_buffer19.Buffer.concat([
         asset,
-        import_buffer17.Buffer.from([0]),
+        import_buffer19.Buffer.from([0]),
         unsignedBigEndianV1(requireU64(pool.dexId, "pool.dexId"), 8),
         market3,
         unsignedBigEndianV1(pool.generation, 8)
       ]);
     }
     case "domain":
-      return import_buffer17.Buffer.concat([asset, import_buffer17.Buffer.from([1]), unsignedBigEndianV1(requireU64(pool.dexId, "pool.dexId"), 8)]);
+      return import_buffer19.Buffer.concat([asset, import_buffer19.Buffer.from([1]), unsignedBigEndianV1(requireU64(pool.dexId, "pool.dexId"), 8)]);
     case "shared":
-      return import_buffer17.Buffer.concat([asset, import_buffer17.Buffer.from([2])]);
+      return import_buffer19.Buffer.concat([asset, import_buffer19.Buffer.from([2])]);
     default:
       throw new TypeError("Unknown pool kind");
   }
@@ -8238,21 +9495,21 @@ function readPerpAssetModeV1(reader3) {
 function encodeAssetConfig(action) {
   const asset = fixedHexV1(action.asset, 32, "asset");
   if (asset.every((byte) => byte === 0)) throw new TypeError("Configured asset must be nonzero");
-  const head = [import_buffer17.Buffer.from("ACF1"), asset, unsignedBigEndianV1(requireU64(action.expectedRevision, "expectedRevision"), 8)];
-  const risk = import_buffer17.Buffer.from([riskByte(action.risk, "risk")]);
-  if (action.mode.kind === "domain") return import_buffer17.Buffer.concat([...head, import_buffer17.Buffer.from([0]), risk]);
+  const head = [import_buffer19.Buffer.from("ACF1"), asset, unsignedBigEndianV1(requireU64(action.expectedRevision, "expectedRevision"), 8)];
+  const risk = import_buffer19.Buffer.from([riskByte(action.risk, "risk")]);
+  if (action.mode.kind === "domain") return import_buffer19.Buffer.concat([...head, import_buffer19.Buffer.from([0]), risk]);
   if (action.mode.kind !== "shared") throw new TypeError("Unknown asset mode");
   const dexIds = action.mode.dexIds.map((dex, index) => requireU64(dex, `mode.dexIds[${index}]`));
   if (dexIds.length < MIN_SHARED_DEXES || dexIds.length > MAX_SHARED_DEXES || dexIds.some((dex, index) => index > 0 && dexIds[index - 1] >= dex))
     throw new TypeError(`A shared group lists ${MIN_SHARED_DEXES}..=${MAX_SHARED_DEXES} ascending dexes`);
   if (dexIds.includes(SHARED_POOL_DEX)) throw new TypeError("No shared group lists the reserved dex");
-  return import_buffer17.Buffer.concat([...head, import_buffer17.Buffer.from([1, dexIds.length]), ...dexIds.map((dex) => unsignedBigEndianV1(dex, 8)), risk]);
+  return import_buffer19.Buffer.concat([...head, import_buffer19.Buffer.from([1, dexIds.length]), ...dexIds.map((dex) => unsignedBigEndianV1(dex, 8)), risk]);
 }
 function encodeAgentScope(action) {
   if (!Number.isInteger(action.slot) || action.slot < 0 || action.slot >= PERP_POLICY_AGENT) throw new TypeError("Agent slot must be 0..=254");
-  const head = import_buffer17.Buffer.concat([import_buffer17.Buffer.from("APM4"), import_buffer17.Buffer.from([action.slot])]);
-  if (action.scope === null) return import_buffer17.Buffer.concat([head, import_buffer17.Buffer.from([0])]);
-  return import_buffer17.Buffer.concat([head, import_buffer17.Buffer.from([1]), scopeBytes(action.scope)]);
+  const head = import_buffer19.Buffer.concat([import_buffer19.Buffer.from("APM4"), import_buffer19.Buffer.from([action.slot])]);
+  if (action.scope === null) return import_buffer19.Buffer.concat([head, import_buffer19.Buffer.from([0])]);
+  return import_buffer19.Buffer.concat([head, import_buffer19.Buffer.from([1]), scopeBytes(action.scope)]);
 }
 function scopeBytes(scope) {
   if (!Number.isInteger(scope.classes) || scope.classes < 1 || scope.classes > (AGENT_TRADE | AGENT_CANCEL))
@@ -8266,19 +9523,19 @@ function scopeBytes(scope) {
     const generation = requireU64(entry.generation, `markets[${index}].generation`);
     if (isolated && (entry.market.toLowerCase() !== isolated.market.toLowerCase() || generation !== isolated.generation))
       throw new TypeError("Agent markets lie in the scope's pool");
-    return import_buffer17.Buffer.concat([market3, unsignedBigEndianV1(entry.generation, 8)]);
+    return import_buffer19.Buffer.concat([market3, unsignedBigEndianV1(entry.generation, 8)]);
   });
-  if (markets.some((market3, index) => index > 0 && import_buffer17.Buffer.compare(markets[index - 1], market3) >= 0))
+  if (markets.some((market3, index) => index > 0 && import_buffer19.Buffer.compare(markets[index - 1], market3) >= 0))
     throw new TypeError("Agent markets must ascend without repeats");
   const [approval, configRevision, validUntil] = [scope.approval, scope.configRevision, scope.validUntil].map((value, index) => requireU64(value, ["approval", "configRevision", "validUntil"][index]));
   if (approval === 0n || validUntil === 0n) throw new TypeError("An agent scope names its approval and lapse height");
-  return import_buffer17.Buffer.concat([
+  return import_buffer19.Buffer.concat([
     unsignedBigEndianV1(approval, 8),
     pool,
     unsignedBigEndianV1(configRevision, 8),
-    import_buffer17.Buffer.from([scope.classes]),
+    import_buffer19.Buffer.from([scope.classes]),
     unsignedBigEndianV1(validUntil, 8),
-    import_buffer17.Buffer.from([markets.length]),
+    import_buffer19.Buffer.from([markets.length]),
     ...markets
   ]);
 }
@@ -8296,12 +9553,12 @@ function encodeTwap(twap) {
   if (!Number.isInteger(twap.maximumFeePpm) || twap.maximumFeePpm < 0 || twap.maximumFeePpm > 4294967295)
     throw new TypeError("twap.maximumFeePpm must be a u32");
   if (twap.maximumFeeAtoms < 0n || twap.maximumFeeAtoms >= 1n << 128n) throw new TypeError("twap.maximumFeeAtoms must be a u128");
-  return import_buffer17.Buffer.concat([
-    import_buffer17.Buffer.from("TWP2"),
+  return import_buffer19.Buffer.concat([
+    import_buffer19.Buffer.from("TWP2"),
     market3,
     unsignedBigEndianV1(generation, 8),
     fixedHexV1(twap.asset, 32, "twap.asset"),
-    import_buffer17.Buffer.from([twap.side === "buy" ? 0 : 1, twap.reduceOnly ? 1 : 0, twap.randomize ? 1 : 0]),
+    import_buffer19.Buffer.from([twap.side === "buy" ? 0 : 1, twap.reduceOnly ? 1 : 0, twap.randomize ? 1 : 0]),
     unsignedBigEndianV1(totalLots, 8),
     unsignedBigEndianV1(BigInt(twap.slices), 2),
     unsignedBigEndianV1(interval, 8),
@@ -8313,12 +9570,12 @@ function encodeTwap(twap) {
 function laneHeader(account, agent, nonce) {
   if (!Number.isInteger(agent) || agent < 0 || agent > 255) throw new TypeError("Perp agent slot must be a u8");
   if (typeof nonce !== "bigint" || nonce < 0n || nonce >= 1n << 64n) throw new TypeError("Perp nonce must be a u64");
-  return import_buffer17.Buffer.concat([import_buffer17.Buffer.from([VERSION_V2]), accountBytes(account), import_buffer17.Buffer.from([agent]), unsignedBigEndianV1(nonce, 8)]);
+  return import_buffer19.Buffer.concat([import_buffer19.Buffer.from([VERSION_V2]), accountBytes(account), import_buffer19.Buffer.from([agent]), unsignedBigEndianV1(nonce, 8)]);
 }
 function header(account, agent, nonce, binding) {
   if (agent === PERP_POLICY_AGENT) throw new TypeError("Master frames carry the owner's signed intent; use preparePerpLanePolicyV2");
   if (binding === void 0) throw new TypeError("An agent frame names its approval and scope revision");
-  return import_buffer17.Buffer.concat([
+  return import_buffer19.Buffer.concat([
     laneHeader(account, agent, nonce),
     unsignedBigEndianV1(requireU64(binding.approval, "approval"), 8),
     unsignedBigEndianV1(requireU64(binding.scopeRevision, "scopeRevision"), 8)
@@ -8335,7 +9592,7 @@ function readHeader(reader3) {
 function encodeBuilder(builder) {
   if (!Number.isInteger(builder.feePpm) || builder.feePpm < 1 || builder.feePpm > MAX_BUILDER_FEE_PPM)
     throw new TypeError(`Builder fee must be 1..=${MAX_BUILDER_FEE_PPM} ppm`);
-  return import_buffer17.Buffer.concat([accountBytes(builder.account, "builder"), unsignedBigEndianV1(BigInt(builder.feePpm), 2)]);
+  return import_buffer19.Buffer.concat([accountBytes(builder.account, "builder"), unsignedBigEndianV1(BigInt(builder.feePpm), 2)]);
 }
 var MASTER_LEGS = /* @__PURE__ */ new Set([4, 6, 7]);
 function businessBody(action) {
@@ -8343,10 +9600,10 @@ function businessBody(action) {
   const legs2 = action.actions.map((item) => {
     const { code, payload: payload2 } = nativePerpLegV5(item);
     if (action.agent !== PERP_POLICY_AGENT && MASTER_LEGS.has(code)) throw new TypeError("Only the master sets leverage or moves margin");
-    return import_buffer17.Buffer.concat([unsignedBigEndianV1(BigInt(code), 2), unsignedBigEndianV1(BigInt(payload2.length), 2), payload2]);
+    return import_buffer19.Buffer.concat([unsignedBigEndianV1(BigInt(code), 2), unsignedBigEndianV1(BigInt(payload2.length), 2), payload2]);
   });
-  const kind = action.builder ? import_buffer17.Buffer.concat([import_buffer17.Buffer.from([KIND_BUILT]), encodeBuilder(action.builder)]) : import_buffer17.Buffer.from([KIND_BUSINESS]);
-  return import_buffer17.Buffer.concat([kind, import_buffer17.Buffer.from([nativeExecutionTagV1(action.execution), action.actions.length]), ...legs2]);
+  const kind = action.builder ? import_buffer19.Buffer.concat([import_buffer19.Buffer.from([KIND_BUILT]), encodeBuilder(action.builder)]) : import_buffer19.Buffer.from([KIND_BUSINESS]);
+  return import_buffer19.Buffer.concat([kind, import_buffer19.Buffer.from([nativeExecutionTagV1(action.execution), action.actions.length]), ...legs2]);
 }
 function transferBody(action) {
   if (action.agent !== PERP_POLICY_AGENT) throw new TypeError("Only the master transfers out of Perp");
@@ -8356,14 +9613,14 @@ function transferBody(action) {
   if (to === void 0) throw new TypeError("HYDO leaves Perp for Native, Spot or EVM");
   const asset = fixedHexV1(action.asset, 32, "asset");
   if (asset.every((byte) => byte === 0)) throw new TypeError("Perp transfer asset must be nonzero");
-  return import_buffer17.Buffer.concat([import_buffer17.Buffer.from([KIND_TRANSFER, to]), asset, unsignedBigEndianV1(action.amount, 16)]);
+  return import_buffer19.Buffer.concat([import_buffer19.Buffer.from([KIND_TRANSFER, to]), asset, unsignedBigEndianV1(action.amount, 16)]);
 }
 var AGENT_ADMIN = /* @__PURE__ */ new Set([PLACE_TWAP_ACTION, CANCEL_TWAP_ACTION]);
 function adminBody(action) {
   if (action.agent !== PERP_POLICY_AGENT && !AGENT_ADMIN.has(adminCode(action))) throw new TypeError("Only the master signs Perp admin actions other than TWAPs");
   const payload2 = adminPayload(action);
-  return import_buffer17.Buffer.concat([
-    import_buffer17.Buffer.from([KIND_ADMIN]),
+  return import_buffer19.Buffer.concat([
+    import_buffer19.Buffer.from([KIND_ADMIN]),
     unsignedBigEndianV1(BigInt(adminCode(action)), 2),
     unsignedBigEndianV1(BigInt(payload2.length), 2),
     payload2
@@ -8409,52 +9666,39 @@ function encodePerpLaneBodyV2(action) {
   return "actions" in action ? businessBody(action) : "to" in action ? transferBody(action) : adminBody(action);
 }
 function decodePerpLaneAdminBodyV2(header2, body) {
-  return readAdmin(new ExactNativeReaderV3(import_buffer17.Buffer.from(body)), header2);
+  return readAdmin(new ExactNativeReaderV3(import_buffer19.Buffer.from(body)), header2);
 }
 function encodePerpLaneBusinessV1(action) {
-  return import_buffer17.Buffer.concat([header(action.account, action.agent, action.nonce, action.binding), businessBody(action)]);
+  return import_buffer19.Buffer.concat([header(action.account, action.agent, action.nonce, action.binding), businessBody(action)]);
 }
 function decodePerpLaneBusinessV1(bytes2) {
-  const reader3 = new ExactNativeReaderV3(import_buffer17.Buffer.from(bytes2));
+  const reader3 = new ExactNativeReaderV3(import_buffer19.Buffer.from(bytes2));
   const head = readHeader(reader3);
   const body = readBusiness(reader3, reader3.u8());
   if (body.legs.some((leg) => MASTER_LEGS.has(leg.code))) throw new TypeError("Only the master sets leverage or moves margin");
   return Object.freeze({ ...head, ...body });
 }
 function encodePerpLaneAdminV1(action) {
-  return import_buffer17.Buffer.concat([header(action.account, action.agent, action.nonce, action.binding), adminBody(action)]);
+  return import_buffer19.Buffer.concat([header(action.account, action.agent, action.nonce, action.binding), adminBody(action)]);
 }
 function decodePerpLaneAdminV1(bytes2) {
-  const reader3 = new ExactNativeReaderV3(import_buffer17.Buffer.from(bytes2));
+  const reader3 = new ExactNativeReaderV3(import_buffer19.Buffer.from(bytes2));
   return readAdmin(reader3, readHeader(reader3));
 }
 function nativePerpLaneSigningDigestV1(chainDomain, protocolDomain, unsigned) {
   return sha256Bytes(
-    import_buffer17.Buffer.from(SIGNING_DOMAIN_V1, "ascii"),
+    import_buffer19.Buffer.from(SIGNING_DOMAIN_V1, "ascii"),
     fixedHexV1(chainDomain, 32, "chainDomain", true),
     fixedHexV1(protocolDomain, 32, "protocolDomain", true),
     unsigned
   );
 }
-function submission2(signed) {
-  return Object.freeze({
-    canonicalTransaction: signed.toString("hex"),
-    requestId: sha256Bytes(signed).toString("hex")
-  });
-}
 async function signUnsigned(chainDomain, protocolDomain, unsigned, signer) {
-  if (unsigned.length + 64 > MAX_NATIVE_PERP_LANE_ACTION_BYTES_V1) throw new TypeError("Perp lane action exceeds its bound");
-  const digest = nativePerpLaneSigningDigestV1(chainDomain, protocolDomain, unsigned);
-  const signature = import_buffer17.Buffer.from(await signer.signMessage(Uint8Array.from(digest)));
-  if (!verifyEd25519(digest, fixedHexV1(signer.publicKey, 32, "publicKey", true), signature))
-    throw new TypeError("Invalid Ed25519 Perp lane signature");
-  return submission2(import_buffer17.Buffer.concat([unsigned, signature]));
+  if (unsigned[AGENT_AT] === PERP_POLICY_AGENT) throw new TypeError("A master frame is assembled from the owner's intent");
+  return signLaneFrameV1(unsigned, nativePerpLaneSigningDigestV1(chainDomain, protocolDomain, unsigned), signer);
 }
 async function signPerpLaneUnsignedV1(chainDomain, protocolDomain, unsigned, signer) {
-  return inspectPerpLaneSubmissionV1(
-    await signUnsigned(chainDomain, protocolDomain, import_buffer17.Buffer.from(unsigned), signer),
-    MAX_NATIVE_PERP_LANE_ACTION_BYTES_V1
-  );
+  return inspectPerpLaneSubmissionV1(await signUnsigned(chainDomain, protocolDomain, import_buffer19.Buffer.from(unsigned), signer));
 }
 async function signPerpLaneBusinessV1(input, signer) {
   return signUnsigned(input.chainDomain, input.protocolDomain, encodePerpLaneBusinessV1(input.action), signer);
@@ -8476,7 +9720,7 @@ function masterBody(action) {
 function preparePerpLanePolicyV2(input) {
   const { action, domain, subAccount } = input;
   const { body, commandClass: commandClass2 } = masterBody(action);
-  const envelope = canonicalFrameV2("ACV1", 1, import_buffer17.Buffer.concat([
+  const envelope = canonicalFrameV2("ACV1", 1, import_buffer19.Buffer.concat([
     unsignedLeb128V1(1n, 16),
     unsignedLeb128V1(200n, 16),
     unsignedLeb128V1(BigInt(POLICY_LEG_VERSION), 16),
@@ -8484,10 +9728,10 @@ function preparePerpLanePolicyV2(input) {
     unsignedLeb128V1(BigInt(body.length - 1), 64),
     body.subarray(1)
   ]), 65600);
-  const batch = canonicalFrameV2("MCB1", 2, import_buffer17.Buffer.concat([
+  const batch = canonicalFrameV2("MCB1", 2, import_buffer19.Buffer.concat([
     unsignedBigEndianV1(200n, 2),
     unsignedBigEndianV1(BigInt(POLICY_LEG_VERSION), 2),
-    import_buffer17.Buffer.from([1, commandClass2]),
+    import_buffer19.Buffer.from([1, commandClass2]),
     unsignedBigEndianV1(BigInt(envelope.length), 4),
     envelope
   ]), 2100005);
@@ -8498,10 +9742,9 @@ function preparePerpLanePolicyV2(input) {
   return Object.freeze({ ...prepared, laneHeader: laneHeader(action.account, PERP_POLICY_AGENT, action.nonce).toString("hex") });
 }
 function assemblePerpLanePolicyV2(prepared, proof) {
-  const head = import_buffer17.Buffer.from(prepared.laneHeader, "hex");
+  const head = import_buffer19.Buffer.from(prepared.laneHeader, "hex");
   const signed = assembleSignedNativeIntentV2(prepared, proof);
-  const frame = submission2(import_buffer17.Buffer.concat([head, import_buffer17.Buffer.from(signed.canonicalFrame, "hex"), import_buffer17.Buffer.alloc(64)]));
-  return inspectPerpLaneSubmissionV1(frame, MAX_NATIVE_PERP_LANE_ACTION_BYTES_V1);
+  return inspectPerpLaneSubmissionV1(ownerLaneFrameV1(import_buffer19.Buffer.concat([head, import_buffer19.Buffer.from(signed.canonicalFrame, "hex")])));
 }
 function masterLane(unsigned) {
   const reader3 = new ExactNativeReaderV3(unsigned.subarray(0, HEADER_BYTES));
@@ -8510,20 +9753,20 @@ function masterLane(unsigned) {
   reader3.u8();
   const nonce = reader3.u64();
   reader3.finish();
-  const request = inspectSignedNativeIntentV2(unsigned.subarray(HEADER_BYTES).toString("hex"), MAX_NATIVE_PERP_LANE_ACTION_BYTES_V1);
+  const request = inspectSignedNativeIntentV2(unsigned.subarray(HEADER_BYTES).toString("hex"), MAX_LANE_ACTION_BYTES_V1);
   const body = request.body;
   if (request.account !== account || request.nonce !== nonce || body.kind !== "module" || body.moduleId !== 200 || body.moduleVersion !== POLICY_LEG_VERSION || body.payment !== void 0 || body.legs.length !== 1)
     throw new TypeError("Expected a Perp master intent");
-  const envelope = new ExactNativeReaderV3(exactFramePayloadV3(import_buffer17.Buffer.from(body.legs[0].canonicalAction, "hex"), "ACV1", 1, 65600));
+  const envelope = new ExactNativeReaderV3(exactFramePayloadV3(import_buffer19.Buffer.from(body.legs[0].canonicalAction, "hex"), "ACV1", 1, 65600));
   if (envelope.uleb(16) !== 1n || envelope.uleb(16) !== 200n || envelope.uleb(16) !== BigInt(POLICY_LEG_VERSION))
     throw new TypeError("Perp envelope identity mismatch");
   const kind = Number(envelope.uleb(16));
   const payload2 = envelope.take(Number(envelope.uleb(64)));
   envelope.finish();
-  return { account, nonce, body: import_buffer17.Buffer.concat([import_buffer17.Buffer.from([kind]), payload2]) };
+  return { account, nonce, body: import_buffer19.Buffer.concat([import_buffer19.Buffer.from([kind]), payload2]) };
 }
 function decodePerpLaneFrameV2(unsigned) {
-  const bytes2 = import_buffer17.Buffer.from(unsigned);
+  const bytes2 = import_buffer19.Buffer.from(unsigned);
   if (bytes2[AGENT_AT] !== PERP_POLICY_AGENT) {
     const kind = bytes2[HEADER_BYTES + BINDING_BYTES];
     if (kind === KIND_BUSINESS || kind === KIND_BUILT) return decodePerpLaneBusinessV1(bytes2);
@@ -8537,29 +9780,27 @@ function decodePerpLaneFrameV2(unsigned) {
   if (body[0] === KIND_ADMIN) return readAdmin(lane, header2);
   return Object.freeze({ ...header2, ...readTransfer(lane) });
 }
-function inspectPerpLaneSubmissionV1(input, maximumFrameBytes) {
-  const exact = input.canonicalTransaction;
-  if (typeof exact !== "string" || exact.length % 2 !== 0 || exact.length / 2 > maximumFrameBytes || !/^[0-9a-f]+$/.test(exact))
-    throw new TypeError("Invalid bounded Perp lane submission");
-  const signed = import_buffer17.Buffer.from(exact, "hex");
-  if (signed.length <= 64 + HEADER_BYTES || signed.length > MAX_NATIVE_PERP_LANE_ACTION_BYTES_V1) throw new TypeError("Invalid Perp lane action size");
-  const unsigned = signed.subarray(0, signed.length - 64);
-  if (unsigned[AGENT_AT] === PERP_POLICY_AGENT) {
-    if (signed.subarray(signed.length - 64).some((byte) => byte !== 0)) throw new TypeError("A master frame carries no lane signature");
-    decodePerpLaneFrameV2(unsigned);
-  } else {
+function inspectPerpLaneSubmissionV1(input) {
+  const unsigned = inspectLaneFrameV1(input);
+  if (unsigned.length <= HEADER_BYTES) throw new TypeError("Invalid Perp lane action size");
+  if (unsigned[AGENT_AT] === PERP_POLICY_AGENT !== (input.agentKey === void 0))
+    throw new TypeError("Only a master frame goes without an agent's signature");
+  if (unsigned[AGENT_AT] === PERP_POLICY_AGENT) decodePerpLaneFrameV2(unsigned);
+  else {
     const kind = unsigned[HEADER_BYTES + BINDING_BYTES];
     if (kind === KIND_BUSINESS || kind === KIND_BUILT) decodePerpLaneBusinessV1(unsigned);
     else if (kind === KIND_ADMIN) decodePerpLaneAdminV1(unsigned);
     else throw new TypeError("Agents sign only business actions and TWAPs");
   }
-  const retained = submission2(import_buffer17.Buffer.from(signed));
-  if (input.requestId !== retained.requestId) throw new TypeError("Perp request identity changed");
-  return retained;
+  return Object.freeze({ ...input });
 }
-function perpDexMarketIdV1(dexId, baseSymbol) {
+function perpDexLatestListingKeyV1(dexId, baseSymbol) {
+  return import_buffer19.Buffer.concat([import_buffer19.Buffer.from("PLG1"), import_buffer19.Buffer.from(perpDexMarketIdV1(dexId, baseSymbol), "hex")]);
+}
+function perpDexMarketIdV1(dexId, baseSymbol, previous) {
+  if (previous) return sha256Bytes(import_buffer19.Buffer.from("PLG1"), fixedHexV1(previous, 32, "previous")).toString("hex");
   return sha256Bytes(
-    import_buffer17.Buffer.from("hydoria/perp-dex-market/v1\0", "utf8"),
+    import_buffer19.Buffer.from("hydoria/perp-dex-market/v1\0", "utf8"),
     unsignedBigEndianV1(requireU64(dexId, "dexId"), 8),
     symbol16(baseSymbol)
   ).toString("hex");
@@ -8613,10 +9854,10 @@ function isReservedPerpDexNameV1(name) {
 }
 function dexName8(value) {
   if (!isPerpDexNameV1(value)) throw new TypeError("Perp dex name is 3..=5 lowercase letters and digits, starting with a letter");
-  return import_buffer17.Buffer.concat([import_buffer17.Buffer.from(value, "ascii"), import_buffer17.Buffer.alloc(MAX_PERP_DEX_NAME - value.length)]);
+  return import_buffer19.Buffer.concat([import_buffer19.Buffer.from(value, "ascii"), import_buffer19.Buffer.alloc(MAX_PERP_DEX_NAME - value.length)]);
 }
 function decodePerpDexNameV1(bytes2) {
-  const padded = import_buffer17.Buffer.from(bytes2);
+  const padded = import_buffer19.Buffer.from(bytes2);
   if (padded.length !== MAX_PERP_DEX_NAME) throw new TypeError("Perp dex name is 8 bytes");
   const end = padded.indexOf(0);
   const name = padded.subarray(0, end === -1 ? MAX_PERP_DEX_NAME : end).toString("latin1");
@@ -8638,9 +9879,9 @@ function formatPerpMarketNameV1(dex, symbol2) {
   return name;
 }
 function symbol16(value) {
-  const bytes2 = import_buffer17.Buffer.from(value, "utf8");
+  const bytes2 = import_buffer19.Buffer.from(value, "utf8");
   if (bytes2.includes(0) || bytes2.length === 0 || bytes2.length > 16) throw new TypeError("Perp dex symbol must be 1..=16 UTF-8 bytes");
-  return import_buffer17.Buffer.concat([bytes2, import_buffer17.Buffer.alloc(16 - bytes2.length)]);
+  return import_buffer19.Buffer.concat([bytes2, import_buffer19.Buffer.alloc(16 - bytes2.length)]);
 }
 function adminCode(action) {
   switch (action.kind) {
@@ -8656,8 +9897,10 @@ function adminCode(action) {
       return SET_DEX_FEE_SHARE_ACTION;
     case "halt-market":
       return HALT_MARKET_ACTION;
-    case "set-market-fees":
-      return SET_MARKET_FEES_ACTION;
+    case "renew-market":
+      return RENEW_MARKET_ACTION;
+    case "set-book-grant":
+      return SET_BOOK_GRANT_ACTION;
     case "set-dex-takeover":
       return SET_DEX_TAKEOVER_ACTION;
     case "request-vault-withdrawal":
@@ -8735,27 +9978,27 @@ function requireUint(value, name, bits) {
   return value;
 }
 function encodeFeed(feed) {
-  const id2 = fixedHexV1(feed.id, 32, "feed.id");
-  if (id2.every((byte) => byte === 0)) throw new TypeError("feed.id must be nonzero");
+  const id3 = fixedHexV1(feed.id, 32, "feed.id");
+  if (id3.every((byte) => byte === 0)) throw new TypeError("feed.id must be nonzero");
   if (!Number.isInteger(feed.expo) || feed.expo < MIN_FEED_EXPO || feed.expo > 0)
     throw new TypeError(`feed.expo must be ${MIN_FEED_EXPO}..=0`);
-  const expo = import_buffer17.Buffer.alloc(1);
+  const expo = import_buffer19.Buffer.alloc(1);
   expo.writeInt8(feed.expo);
   const limit = requireUint(feed.maxMoveBpsPerMin ?? 0, "feed.maxMoveBpsPerMin", 16);
   if (limit > 1e4) throw new TypeError("feed.maxMoveBpsPerMin must be at most 10000");
   const band = requireUint(feed.bandBps, "feed.bandBps", 16);
   if (band < 1 || band > MAX_FEED_BAND_BPS) throw new TypeError(`feed.bandBps must be 1..=${MAX_FEED_BAND_BPS}`);
-  const tail = import_buffer17.Buffer.alloc(4);
+  const tail = import_buffer19.Buffer.alloc(4);
   tail.writeUInt16BE(limit);
   tail.writeUInt16BE(band, 2);
-  return import_buffer17.Buffer.concat([import_buffer17.Buffer.from("OFD4"), unsignedBigEndianV1(BigInt(requireUint(feed.feed, "feed.feed", 32)), 4), id2, expo, tail]);
+  return import_buffer19.Buffer.concat([import_buffer19.Buffer.from("OFD4"), unsignedBigEndianV1(BigInt(requireUint(feed.feed, "feed.feed", 32)), 4), id3, expo, tail]);
 }
 function encodeValidatorPolicy(policy) {
   const within = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
   if (!within(policy.thresholdBps, 5e3, 1e4) || !within(policy.maxAgeMs, 1e3, MAX_QUOTE_WINDOW_MS) || !within(policy.maxLeadMs, 0, MAX_QUOTE_WINDOW_MS) || !within(policy.minIntervalMs, 0, policy.maxAgeMs) || !within(policy.maxConfBps, 1, 1e4) || !within(policy.maxDeviationBps, 1, 9999) || !within(policy.slashDeviationBps, policy.maxDeviationBps + 1, 1e4) || !within(policy.staleMs, policy.maxAgeMs, MAX_STALE_MS) || !within(policy.validMs, Math.max(policy.minIntervalMs, 1), MAX_STALE_MS) || !within(policy.graceMs, 0, MAX_STALE_MS))
     throw new TypeError("Invalid validator oracle policy");
-  return import_buffer17.Buffer.concat([
-    import_buffer17.Buffer.from("PVP2"),
+  return import_buffer19.Buffer.concat([
+    import_buffer19.Buffer.from("PVP2"),
     unsignedBigEndianV1(BigInt(policy.thresholdBps), 2),
     unsignedBigEndianV1(BigInt(policy.maxAgeMs), 4),
     unsignedBigEndianV1(BigInt(policy.maxLeadMs), 4),
@@ -8773,18 +10016,18 @@ function encodeDexOracle(dexId, prices) {
   if (prices.length === 0 || prices.length > MAX_DEX_ORACLE_MARKETS)
     throw new TypeError(`A dex oracle update prices 1..=${MAX_DEX_ORACLE_MARKETS} markets`);
   const markets = prices.map((price) => fixedHexV1(price.market, 32, "market"));
-  if (markets.some((market3, i) => i > 0 && import_buffer17.Buffer.compare(markets[i - 1], market3) >= 0))
+  if (markets.some((market3, i) => i > 0 && import_buffer19.Buffer.compare(markets[i - 1], market3) >= 0))
     throw new TypeError("Dex oracle markets must ascend without repeats");
-  return import_buffer17.Buffer.concat([
-    import_buffer17.Buffer.from("DOR1"),
+  return import_buffer19.Buffer.concat([
+    import_buffer19.Buffer.from("DOR1"),
     unsignedBigEndianV1(dexId, 8),
-    import_buffer17.Buffer.from([prices.length]),
+    import_buffer19.Buffer.from([prices.length]),
     ...prices.map((price, i) => {
       if (price.markPx.length > MAX_DEX_MARK_PRICES) throw new TypeError(`At most ${MAX_DEX_MARK_PRICES} mark prices`);
-      return import_buffer17.Buffer.concat([
+      return import_buffer19.Buffer.concat([
         markets[i],
         unsignedBigEndianV1(requireU128(price.oraclePx, "oraclePx"), 16),
-        import_buffer17.Buffer.from([price.markPx.length]),
+        import_buffer19.Buffer.from([price.markPx.length]),
         ...price.markPx.map((mark) => unsignedBigEndianV1(requireU128(mark, "markPx"), 16)),
         unsignedBigEndianV1(requireU128(price.externalPx, "externalPx"), 16)
       ]);
@@ -8820,18 +10063,18 @@ function encodeSchedule(schedule) {
   const lowest = tiers[tiers.length - 1]?.takerPpm ?? 0;
   if (top && lowest * (1e4 - schedule.referrerBps - schedule.refereeBps) < top.rebatePpm * 1e4)
     throw new TypeError("The top rebate exceeds what the lowest taker rate keeps after referral shares");
-  return import_buffer17.Buffer.concat([
-    import_buffer17.Buffer.from("PFS2"),
-    import_buffer17.Buffer.from([tiers.length]),
-    ...tiers.map((tier) => import_buffer17.Buffer.concat([
+  return import_buffer19.Buffer.concat([
+    import_buffer19.Buffer.from("PFS2"),
+    import_buffer19.Buffer.from([tiers.length]),
+    ...tiers.map((tier) => import_buffer19.Buffer.concat([
       unsignedBigEndianV1(tier.minVolumeAtoms, 16),
       unsignedBigEndianV1(BigInt(tier.takerPpm), 4),
       unsignedBigEndianV1(BigInt(tier.makerPpm), 4)
     ])),
     unsignedBigEndianV1(BigInt(schedule.referrerBps), 2),
     unsignedBigEndianV1(BigInt(schedule.refereeBps), 2),
-    import_buffer17.Buffer.from([rebates.length]),
-    ...rebates.map((rebate) => import_buffer17.Buffer.concat([
+    import_buffer19.Buffer.from([rebates.length]),
+    ...rebates.map((rebate) => import_buffer19.Buffer.concat([
       unsignedBigEndianV1(BigInt(rebate.minShareBps), 2),
       unsignedBigEndianV1(BigInt(rebate.rebatePpm), 4)
     ]))
@@ -8860,10 +10103,10 @@ function encodeOracle(source) {
     throw new TypeError("A validator oracle names a feed and its scale, a dex oracle may, a Spot or book oracle does not");
   if (plain ? source.backupStepBps !== 0 : source.backupStepBps > source.stepBps)
     throw new TypeError("A Spot or book oracle has no backup, and a backup moves no faster than stepBps");
-  return import_buffer17.Buffer.concat([
-    import_buffer17.Buffer.from("POS6"),
+  return import_buffer19.Buffer.concat([
+    import_buffer19.Buffer.from("POS6"),
     market3,
-    import_buffer17.Buffer.from([kind]),
+    import_buffer19.Buffer.from([kind]),
     unsignedBigEndianV1(BigInt(source.spotMarket), 4),
     unsignedBigEndianV1(source.scale, 16),
     unsignedBigEndianV1(source.spotImpactQuoteAtoms, 16),
@@ -8879,14 +10122,14 @@ function encodeOracle(source) {
 function encodePolicy(policy) {
   if (policy.templates.length === 0 || policy.templates.length > MAX_TEMPLATES)
     throw new TypeError("Perp dex policy needs 1..=8 templates");
-  const templates = policy.templates.map((id2) => fixedHexV1(id2, 32, "template"));
-  if (templates.some((id2) => id2.every((byte) => byte === 0))) throw new TypeError("Perp dex template must be nonzero");
+  const templates = policy.templates.map((id3) => fixedHexV1(id3, 32, "template"));
+  if (templates.some((id3) => id3.every((byte) => byte === 0))) throw new TypeError("Perp dex template must be nonzero");
   for (let i = 1; i < templates.length; i++) {
     const previous = templates[i - 1], next = templates[i];
     if (!previous || !next || next.compare(previous) <= 0) throw new TypeError("Perp dex templates must be strictly ascending");
   }
   if (policy.maxFeeShareBps < 0 || policy.maxFeeShareBps > MAX_FEE_SHARE_BPS)
-    throw new TypeError("Perp dex fee share cap is 0..=6000 bps");
+    throw new TypeError("Perp dex surcharge cap is 0..=30000 bps");
   if (policy.listingFeeCapAtoms < policy.listingFeeBaseAtoms) throw new TypeError("Perp dex listing fee cap is below its base");
   if (policy.unstakeDelay === 0n) throw new TypeError("unstakeDelay must be a positive u64");
   if (!Number.isInteger(policy.depthBandBps) || policy.depthBandBps < 1 || policy.depthBandBps > 1e4)
@@ -8899,15 +10142,15 @@ function encodePolicy(policy) {
     const bytes2 = fixedHexV1(asset, 32, "vault asset");
     if (bytes2.every((byte) => byte === 0)) throw new TypeError("Perp dex vault asset must be nonzero");
     if (typeof minimumAtoms !== "bigint" || minimumAtoms < 0n || minimumAtoms >= 1n << 128n) throw new TypeError("minimumAtoms must be a u128");
-    return import_buffer17.Buffer.concat([bytes2, unsignedBigEndianV1(minimumAtoms, 16)]);
+    return import_buffer19.Buffer.concat([bytes2, unsignedBigEndianV1(minimumAtoms, 16)]);
   });
   for (let i = 1; i < minimums.length; i++) {
     const previous = minimums[i - 1], next = minimums[i];
     if (!previous || !next || next.subarray(0, 32).compare(previous.subarray(0, 32)) <= 0)
       throw new TypeError("Perp dex vault assets must be strictly ascending");
   }
-  return import_buffer17.Buffer.concat([
-    import_buffer17.Buffer.from("PDP3"),
+  return import_buffer19.Buffer.concat([
+    import_buffer19.Buffer.from("PDP3"),
     unsignedBigEndianV1(requireU128(policy.stakeAtoms, "stakeAtoms"), 16),
     unsignedBigEndianV1(requireU128(policy.listingFeeBaseAtoms, "listingFeeBaseAtoms"), 16),
     unsignedBigEndianV1(requireU128(policy.listingFeeCapAtoms, "listingFeeCapAtoms"), 16),
@@ -8917,9 +10160,9 @@ function encodePolicy(policy) {
     unsignedBigEndianV1(requireU128(policy.spotDepthAtoms, "spotDepthAtoms"), 16),
     unsignedBigEndianV1(BigInt(policy.depthBandBps), 2),
     ...ranges.flat().map((v) => unsignedBigEndianV1(BigInt(v), 4)),
-    import_buffer17.Buffer.from([templates.length]),
+    import_buffer19.Buffer.from([templates.length]),
     ...templates,
-    import_buffer17.Buffer.from([minimums.length]),
+    import_buffer19.Buffer.from([minimums.length]),
     ...minimums
   ]);
 }
@@ -8936,63 +10179,55 @@ function adminPayload(action) {
     case "set-dex-policy":
       return encodePolicy(action.policy);
     case "create-dex":
-      return import_buffer17.Buffer.concat([import_buffer17.Buffer.from("CDX2"), dexName8(action.name)]);
+      return import_buffer19.Buffer.concat([import_buffer19.Buffer.from("CDX3"), dexName8(action.name), unsignedBigEndianV1(requireU128(action.maxStakeAtoms, "maxStakeAtoms"), 16)]);
     case "grant-dex-name":
       if (!isReservedPerpDexNameV1(action.name)) throw new TypeError("Only a reserved dex name is granted");
-      return import_buffer17.Buffer.concat([import_buffer17.Buffer.from("GDN1"), dexName8(action.name), addressBytes(action.grantee, "grantee")]);
+      return import_buffer19.Buffer.concat([import_buffer19.Buffer.from("GDN1"), dexName8(action.name), addressBytes(action.grantee, "grantee")]);
     case "list-market": {
       const dexId = requireU64(action.dexId, "dexId");
       if (dexId === 0n) throw new TypeError("User dex id must be nonzero");
       const symbol2 = symbol16(action.baseSymbol);
-      const market3 = perpDexMarketIdV1(dexId, action.baseSymbol);
-      if (action.oracle.market !== market3) throw new TypeError("List-market oracle must name the derived market id");
-      return import_buffer17.Buffer.concat([
-        import_buffer17.Buffer.from("LMK1"),
+      if (action.oracle.market === action.template) throw new TypeError("A user market cannot be its template");
+      fixedHexV1(action.oracle.market, 32, "oracle.market", true);
+      return import_buffer19.Buffer.concat([
+        import_buffer19.Buffer.from("LMK2"),
         unsignedBigEndianV1(dexId, 8),
         symbol2,
         fixedHexV1(action.template, 32, "template"),
         unsignedBigEndianV1(requireU128(action.oiCapAtoms, "oiCapAtoms"), 16),
+        unsignedBigEndianV1(requireU128(action.maxListingFeeMicros, "maxListingFeeMicros"), 16),
         encodeOracle(action.oracle)
       ]);
     }
     case "set-dex-fee-share":
       if (action.dexId === 0n) throw new TypeError("User dex id must be nonzero");
       if (!Number.isInteger(action.feeShareBps) || action.feeShareBps < 0 || action.feeShareBps > MAX_FEE_SHARE_BPS)
-        throw new TypeError("Creator fee share is 0..=6000 bps");
-      return import_buffer17.Buffer.concat([
-        import_buffer17.Buffer.from("DFS1"),
+        throw new TypeError("Creator surcharge is 0..=30000 bps");
+      return import_buffer19.Buffer.concat([
+        import_buffer19.Buffer.from("DFS2"),
         unsignedBigEndianV1(requireU64(action.dexId, "dexId"), 8),
         unsignedBigEndianV1(BigInt(action.feeShareBps), 2)
       ]);
     case "halt-market":
-      return import_buffer17.Buffer.concat([import_buffer17.Buffer.from("HMK1"), fixedHexV1(action.market, 32, "market")]);
-    case "set-market-fees": {
-      const maker = requireUint(action.makerPpm, "makerPpm", 32), taker = requireUint(action.takerPpm, "takerPpm", 32);
-      if (action.generation === 0n || maker > taker || taker > MAX_MARKET_FEE_PPM)
-        throw new RangeError("Market fees need a generation and maker <= taker <= 10000 ppm");
-      return import_buffer17.Buffer.concat([
-        import_buffer17.Buffer.from("SMF1"),
-        fixedHexV1(action.market, 32, "market"),
-        unsignedBigEndianV1(requireU64(action.generation, "generation"), 8),
-        unsignedBigEndianV1(requireU64(action.expectedRevision, "expectedRevision"), 8),
-        unsignedBigEndianV1(BigInt(maker), 4),
-        unsignedBigEndianV1(BigInt(taker), 4)
-      ]);
-    }
+      return import_buffer19.Buffer.concat([import_buffer19.Buffer.from("HMK1"), fixedHexV1(action.market, 32, "market")]);
+    case "renew-market":
+      return import_buffer19.Buffer.concat([import_buffer19.Buffer.from("PRN1"), fixedHexV1(action.market, 32, "market"), unsignedBigEndianV1(requireU64(action.expectedEnd, "expectedEnd"), 8)]);
+    case "set-book-grant":
+      return import_buffer19.Buffer.concat([import_buffer19.Buffer.from("PBG1"), unsignedBigEndianV1(requireU64(action.dexId, "dexId"), 8), import_buffer19.Buffer.from([action.enabled ? 1 : 0])]);
     case "set-dex-takeover": {
       const loss = requireUint(action.maxLossBps, "maxLossBps", 16);
       if (loss > 1e4) throw new RangeError("maxLossBps is at most 10000");
-      return import_buffer17.Buffer.concat([
-        import_buffer17.Buffer.from("SHT1"),
+      return import_buffer19.Buffer.concat([
+        import_buffer19.Buffer.from("SHT1"),
         unsignedBigEndianV1(requireU64(action.dexId, "dexId"), 8),
-        import_buffer17.Buffer.from([action.off ? 1 : 0]),
+        import_buffer19.Buffer.from([action.off ? 1 : 0]),
         unsignedBigEndianV1(BigInt(loss), 2)
       ]);
     }
     case "request-vault-withdrawal":
       if (action.dexId === 0n) throw new TypeError("User dex id must be nonzero");
-      return import_buffer17.Buffer.concat([
-        import_buffer17.Buffer.from("RVW1"),
+      return import_buffer19.Buffer.concat([
+        import_buffer19.Buffer.from("RVW1"),
         unsignedBigEndianV1(requireU64(action.dexId, "dexId"), 8),
         fixedHexV1(action.asset, 32, "asset"),
         // Zero withdraws a pending request.
@@ -9000,15 +10235,15 @@ function adminPayload(action) {
       ]);
     case "unstake":
       if (action.dexId === 0n) throw new TypeError("User dex id must be nonzero");
-      return import_buffer17.Buffer.concat([import_buffer17.Buffer.from("USK1"), unsignedBigEndianV1(requireU64(action.dexId, "dexId"), 8)]);
+      return import_buffer19.Buffer.concat([import_buffer19.Buffer.from("USK1"), unsignedBigEndianV1(requireU64(action.dexId, "dexId"), 8)]);
     case "withdraw-change":
-      return import_buffer17.Buffer.concat([import_buffer17.Buffer.from("WCH1"), unsignedBigEndianV1(requireU64(action.height, "height"), 8), fixedHexV1(action.change, 32, "change")]);
+      return import_buffer19.Buffer.concat([import_buffer19.Buffer.from("WCH1"), unsignedBigEndianV1(requireU64(action.height, "height"), 8), fixedHexV1(action.change, 32, "change")]);
     case "list-official-market": {
       const sizes = [action.lotSize, action.minimumOrderLots, action.tickSizeAtoms, action.contractMultiplierAtoms, action.priceScaleAtoms, action.oiCapAtoms];
       if (sizes.some((v) => v === 0n)) throw new TypeError("Official listing sizes, scales and cap must be nonzero");
       if (!/^[A-Z0-9]{1,16}$/.test(action.baseSymbol)) throw new TypeError("Official base symbol takes 1\u201316 uppercase letters or digits");
-      return import_buffer17.Buffer.concat([
-        import_buffer17.Buffer.from("LOM1"),
+      return import_buffer19.Buffer.concat([
+        import_buffer19.Buffer.from("LOM1"),
         fixedHexV1(action.template, 32, "template"),
         symbol16(action.baseSymbol),
         unsignedBigEndianV1(requireU64(action.lotSize, "lotSize"), 8),
@@ -9019,8 +10254,8 @@ function adminPayload(action) {
     }
     case "add-dex-stake":
       if (action.dexId === 0n || action.amount === 0n) throw new TypeError("Dex id and stake amount must be nonzero");
-      return import_buffer17.Buffer.concat([
-        import_buffer17.Buffer.from("ASK1"),
+      return import_buffer19.Buffer.concat([
+        import_buffer19.Buffer.from("ASK1"),
         unsignedBigEndianV1(requireU64(action.dexId, "dexId"), 8),
         unsignedBigEndianV1(requireU128(action.amount, "amount"), 16)
       ]);
@@ -9028,8 +10263,8 @@ function adminPayload(action) {
       const asset = fixedHexV1(action.asset, 32, "asset");
       if (asset.every((byte) => byte === 0)) throw new TypeError("Donation asset must be nonzero");
       if (requireU128(action.amount, "amount") === 0n) throw new TypeError("Donation amount must be positive");
-      return import_buffer17.Buffer.concat([
-        import_buffer17.Buffer.from("DIN1"),
+      return import_buffer19.Buffer.concat([
+        import_buffer19.Buffer.from("DIN1"),
         unsignedBigEndianV1(requireU64(action.dexId, "dexId"), 8),
         asset,
         unsignedBigEndianV1(action.amount, 16)
@@ -9040,24 +10275,24 @@ function adminPayload(action) {
     case "set-asset-config":
       return encodeAssetConfig(action);
     case "set-cross-eligible":
-      return import_buffer17.Buffer.concat([
-        import_buffer17.Buffer.from("MXE2"),
+      return import_buffer19.Buffer.concat([
+        import_buffer19.Buffer.from("MXE2"),
         fixedHexV1(action.market, 32, "market"),
         unsignedBigEndianV1(requireU64(action.generation, "generation"), 8),
-        import_buffer17.Buffer.from([riskByte(action.tier, "tier") + 1]),
+        import_buffer19.Buffer.from([riskByte(action.tier, "tier") + 1]),
         encodeReferenceSources(action.sources)
       ]);
     case "set-market-margin":
       if (typeof action.cross !== "boolean") throw new TypeError("Flag must be a boolean");
-      return import_buffer17.Buffer.concat([
-        import_buffer17.Buffer.from("MXM1"),
+      return import_buffer19.Buffer.concat([
+        import_buffer19.Buffer.from("MXM1"),
         fixedHexV1(action.market, 32, "market"),
         unsignedBigEndianV1(requireU64(action.generation, "generation"), 8),
-        import_buffer17.Buffer.from([action.cross ? 1 : 0])
+        import_buffer19.Buffer.from([action.cross ? 1 : 0])
       ]);
     case "set-shared-cross":
       if (typeof action.enabled !== "boolean") throw new TypeError("enabled must be a boolean");
-      return import_buffer17.Buffer.concat([import_buffer17.Buffer.from("XGC1"), import_buffer17.Buffer.from([action.enabled ? 1 : 0])]);
+      return import_buffer19.Buffer.concat([import_buffer19.Buffer.from("XGC1"), import_buffer19.Buffer.from([action.enabled ? 1 : 0])]);
     case "set-cross-thresholds":
       return encodeThresholds(action.thresholds);
     case "transfer-pool-cash": {
@@ -9065,11 +10300,11 @@ function adminPayload(action) {
       if (asset.every((byte) => byte === 0)) throw new TypeError("Pool asset must be nonzero");
       if (typeof action.into !== "boolean") throw new TypeError("into must be a boolean");
       if (requireU128(action.amount, "amount") === 0n) throw new TypeError("Pool transfer amount must be positive");
-      return import_buffer17.Buffer.concat([
-        import_buffer17.Buffer.from("PCT1"),
+      return import_buffer19.Buffer.concat([
+        import_buffer19.Buffer.from("PCT1"),
         asset,
         unsignedBigEndianV1(requireU64(action.dexId, "dexId"), 8),
-        import_buffer17.Buffer.from([action.into ? 1 : 0]),
+        import_buffer19.Buffer.from([action.into ? 1 : 0]),
         unsignedBigEndianV1(action.amount, 16)
       ]);
     }
@@ -9077,15 +10312,15 @@ function adminPayload(action) {
       return encodeTwap(action.twap);
     case "cancel-twap":
       if (requireU64(action.twap, "twap") === 0n) throw new TypeError("TWAP id must be nonzero");
-      return import_buffer17.Buffer.concat([import_buffer17.Buffer.from("TWC1"), unsignedBigEndianV1(action.twap, 8)]);
+      return import_buffer19.Buffer.concat([import_buffer19.Buffer.from("TWC1"), unsignedBigEndianV1(action.twap, 8)]);
     case "set-fee-schedule":
       return encodeSchedule(action.schedule);
     case "approve-builder":
       if (!Number.isInteger(action.maxFeePpm) || action.maxFeePpm < 0 || action.maxFeePpm > MAX_BUILDER_FEE_PPM)
         throw new TypeError(`Builder approval is 0..=${MAX_BUILDER_FEE_PPM} ppm`);
-      return import_buffer17.Buffer.concat([import_buffer17.Buffer.from("ABF1"), accountBytes(action.builder, "builder"), unsignedBigEndianV1(BigInt(action.maxFeePpm), 2)]);
+      return import_buffer19.Buffer.concat([import_buffer19.Buffer.from("ABF1"), accountBytes(action.builder, "builder"), unsignedBigEndianV1(BigInt(action.maxFeePpm), 2)]);
     case "set-referrer":
-      return import_buffer17.Buffer.concat([import_buffer17.Buffer.from("SRF1"), accountBytes(action.referrer, "referrer")]);
+      return import_buffer19.Buffer.concat([import_buffer19.Buffer.from("SRF1"), accountBytes(action.referrer, "referrer")]);
     case "set-market-oracle":
       return encodeOracle(action.oracle);
     case "set-oracle-feed":
@@ -9096,12 +10331,12 @@ function adminPayload(action) {
       return encodeDexOracle(action.dexId, action.prices);
     case "set-dex-oracle-updater":
       if (requireU64(action.dexId, "dexId") === 0n) throw new TypeError("User dex id must be nonzero");
-      return import_buffer17.Buffer.concat([import_buffer17.Buffer.from("DOU1"), unsignedBigEndianV1(action.dexId, 8), accountBytes(action.updater, "updater")]);
+      return import_buffer19.Buffer.concat([import_buffer19.Buffer.from("DOU1"), unsignedBigEndianV1(action.dexId, 8), accountBytes(action.updater, "updater")]);
     case "pause-market":
       if (typeof action.paused !== "boolean") throw new TypeError("paused must be a boolean");
-      return import_buffer17.Buffer.concat([import_buffer17.Buffer.from("PMP1"), fixedHexV1(action.market, 32, "market"), import_buffer17.Buffer.from([action.paused ? 1 : 0])]);
+      return import_buffer19.Buffer.concat([import_buffer19.Buffer.from("PMP1"), fixedHexV1(action.market, 32, "market"), import_buffer19.Buffer.from([action.paused ? 1 : 0])]);
     case "set-oi-coefficients":
-      return import_buffer17.Buffer.concat([import_buffer17.Buffer.from("OIC1"), ...[
+      return import_buffer19.Buffer.concat([import_buffer19.Buffer.from("OIC1"), ...[
         action.officialVolumePct,
         action.officialOiPct,
         action.userVolumePct,
@@ -9111,16 +10346,16 @@ function adminPayload(action) {
       const floor = requireU128(action.floorAtoms, "floorAtoms"), ceiling = action.ceilingAtoms;
       if (typeof ceiling !== "bigint" || ceiling < 0n || ceiling >= 1n << 128n) throw new TypeError("ceilingAtoms must be a u128");
       if (ceiling !== 0n && ceiling < floor) throw new TypeError("ceilingAtoms must be 0 or at least floorAtoms");
-      return import_buffer17.Buffer.concat([
-        import_buffer17.Buffer.from("OIF1"),
+      return import_buffer19.Buffer.concat([
+        import_buffer19.Buffer.from("OIF1"),
         fixedHexV1(action.market, 32, "market"),
         unsignedBigEndianV1(floor, 16),
         unsignedBigEndianV1(ceiling, 16)
       ]);
     }
     case "set-leverage-limit":
-      return import_buffer17.Buffer.concat([
-        import_buffer17.Buffer.from("MLL1"),
+      return import_buffer19.Buffer.concat([
+        import_buffer19.Buffer.from("MLL1"),
         fixedHexV1(action.market, 32, "market"),
         unsignedBigEndianV1(BigInt(requireUint(action.limit, "limit", 16)), 2)
       ]);
@@ -9128,8 +10363,8 @@ function adminPayload(action) {
       const revision2 = requireU64(action.revision, "revision");
       const commitment = fixedHexV1(action.commitment, 32, "commitment");
       if (revision2 === 0n || commitment.every((byte) => byte === 0)) throw new RangeError("margin policy reference is unbound");
-      return import_buffer17.Buffer.concat([
-        import_buffer17.Buffer.from("MMT1"),
+      return import_buffer19.Buffer.concat([
+        import_buffer19.Buffer.from("MMT1"),
         fixedHexV1(action.market, 32, "market"),
         unsignedBigEndianV1(revision2, 8),
         commitment
@@ -9138,8 +10373,8 @@ function adminPayload(action) {
     case "set-risk-params":
       return encodePerpRiskParamsV1(action.params);
     case "begin-margin-transition":
-      return import_buffer17.Buffer.concat([
-        import_buffer17.Buffer.from("MTR1"),
+      return import_buffer19.Buffer.concat([
+        import_buffer19.Buffer.from("MTR1"),
         fixedHexV1(action.market, 32, "market"),
         unsignedBigEndianV1(requireU64(action.height, "height"), 8)
       ]);
@@ -9205,13 +10440,13 @@ function encodePerpRiskParamsV1(p) {
   requireUint(h.scopes, "hdp.scopes", 8);
   const hdpOk = h.scopes < 4 && h.leverage >= 1 && h.leverage <= 100 && [h.stressBps, h.cushionBps, h.flowBps, h.accountFlowBps, h.maxLossCapBps, ...h.penaltyByLevel].every(bps) && h.penaltyByLevel.length === 3 && h.recyclePerBlock >= 1 && h.recyclePerBlock <= 8 && h.withdrawFloorMultiple >= 1 && h.withdrawFloorMultiple <= 1e3;
   if (!ok || !hdpOk) throw new RangeError("Perp risk parameters out of bounds");
-  return import_buffer17.Buffer.concat([
-    import_buffer17.Buffer.from("PRP3"),
+  return import_buffer19.Buffer.concat([
+    import_buffer19.Buffer.from("PRP3"),
     ...[p.vaultRatio, p.creatorVaultRatio, p.officialVaultBps, p.thinVaultLeverage].map((v) => unsignedBigEndianV1(BigInt(v), 2)),
     ...[...fee, ...depth].map((v) => unsignedBigEndianV1(v, 16)),
-    import_buffer17.Buffer.from([p.deepSharePct, p.streakDays]),
+    import_buffer19.Buffer.from([p.deepSharePct, p.streakDays]),
     ...FINE_FIELDS.map((name) => unsignedBigEndianV1(BigInt(f[name]), 2)),
-    import_buffer17.Buffer.from([h.scopes]),
+    import_buffer19.Buffer.from([h.scopes]),
     ...[...HDP_FIELDS.map((name) => h[name]), ...h.penaltyByLevel, h.recyclePerBlock, h.withdrawFloorMultiple].map((v) => unsignedBigEndianV1(BigInt(v), 2))
   ]);
 }
@@ -9229,33 +10464,33 @@ function readRiskParams(r) {
   return params;
 }
 function perpRiskParamsKeyV1() {
-  return import_buffer17.Buffer.from("PRP3");
+  return import_buffer19.Buffer.from("PRP3");
 }
 function decodePerpRiskParamsV1(bytes2) {
-  const r = new ExactNativeReaderV3(import_buffer17.Buffer.from(bytes2));
+  const r = new ExactNativeReaderV3(import_buffer19.Buffer.from(bytes2));
   if (r.take(4).toString("ascii") !== "PRP3") throw new TypeError("Expected PRP3");
   const params = readRiskParams(r);
   r.finish();
   return params;
 }
 function perpPendingChangesKeyV1() {
-  return import_buffer17.Buffer.from("PNL1");
+  return import_buffer19.Buffer.from("PNL1");
 }
 function decodePerpPendingChangesV1(bytes2) {
-  const r = new ExactNativeReaderV3(import_buffer17.Buffer.from(bytes2));
+  const r = new ExactNativeReaderV3(import_buffer19.Buffer.from(bytes2));
   if (r.take(4).toString("ascii") !== "PNL1") throw new TypeError("Expected PNL1");
   const height = r.u64();
   const changes = Array.from({ length: r.u16() }, () => {
     const state = ["pending", "applied"][r.u8()];
     if (!state) throw new TypeError("Invalid pending change state");
-    const height2 = r.u64(), id2 = r.take(32).toString("hex"), code = r.u16(), payload2 = r.take(r.u16());
-    return Object.freeze({ state, height: height2, id: id2, action: decodeAdminPayload(code, payload2, { account: NO_ACCOUNT, agent: PERP_POLICY_AGENT, nonce: 0n }) });
+    const height2 = r.u64(), id3 = r.take(32).toString("hex"), code = r.u16(), payload2 = r.take(r.u16());
+    return Object.freeze({ state, height: height2, id: id3, action: decodeAdminPayload(code, payload2, { account: NO_ACCOUNT, agent: PERP_POLICY_AGENT, nonce: 0n }) });
   });
   r.finish();
   return Object.freeze({ height, changes: Object.freeze(changes) });
 }
 function decodePerpDexPolicyV1(bytes2) {
-  const action = decodeAdminPayload(SET_DEX_POLICY_ACTION, import_buffer17.Buffer.from(bytes2), { account: NO_ACCOUNT, agent: 0, nonce: 0n });
+  const action = decodeAdminPayload(SET_DEX_POLICY_ACTION, import_buffer19.Buffer.from(bytes2), { account: NO_ACCOUNT, agent: 0, nonce: 0n });
   if (action.kind !== "set-dex-policy") throw new TypeError("Expected DEX policy");
   return action.policy;
 }
@@ -9285,10 +10520,11 @@ function decodeAdminPayload(code, payload2, header2) {
     encodePolicy(policy);
     return Object.freeze({ ...header2, kind: "set-dex-policy", policy });
   }
-  if (code === CREATE_DEX_ACTION && tag === "CDX2") {
+  if (code === CREATE_DEX_ACTION && tag === "CDX3") {
     const name = decodePerpDexNameV1(reader3.take(MAX_PERP_DEX_NAME));
+    const maxStakeAtoms = reader3.u128();
     reader3.finish();
-    return Object.freeze({ ...header2, kind: "create-dex", name });
+    return Object.freeze({ ...header2, kind: "create-dex", name, maxStakeAtoms });
   }
   if (code === GRANT_DEX_NAME_ACTION && tag === "GDN1") {
     const body = Object.freeze({ ...header2, kind: "grant-dex-name", name: decodePerpDexNameV1(reader3.take(MAX_PERP_DEX_NAME)), grantee: reader3.address() });
@@ -9296,38 +10532,36 @@ function decodeAdminPayload(code, payload2, header2) {
     adminPayload(body);
     return body;
   }
-  if (code === LIST_MARKET_ACTION && tag === "LMK1") {
+  if (code === LIST_MARKET_ACTION && tag === "LMK2") {
     const dexId = reader3.u64();
     const symbolBytes = reader3.take(16);
     const end = symbolBytes.indexOf(0);
     const baseSymbol = symbolBytes.subarray(0, end === -1 ? 16 : end).toString("utf8");
     const template = reader3.take(32).toString("hex");
     const oiCapAtoms = reader3.u128();
+    const maxListingFeeMicros = reader3.u128();
     if (reader3.take(4).toString("ascii") !== "POS6") throw new TypeError("Expected POS6");
     const oracle = readOracle(reader3);
     reader3.finish();
-    if (oracle.market !== perpDexMarketIdV1(dexId, baseSymbol))
-      throw new TypeError("List-market oracle must name the derived market id");
-    return Object.freeze({ ...header2, kind: "list-market", dexId, baseSymbol, template, oiCapAtoms, oracle });
+    if (oracle.market === template) throw new TypeError("A user market cannot be its template");
+    fixedHexV1(oracle.market, 32, "oracle.market", true);
+    return Object.freeze({ ...header2, kind: "list-market", maxListingFeeMicros, dexId, baseSymbol, template, oiCapAtoms, oracle });
   }
-  if (code === SET_DEX_FEE_SHARE_ACTION && tag === "DFS1") {
+  if (code === SET_DEX_FEE_SHARE_ACTION && tag === "DFS2") {
     const body = Object.freeze({ ...header2, kind: "set-dex-fee-share", dexId: reader3.u64(), feeShareBps: reader3.u16() });
     reader3.finish();
     return body;
   }
-  if (code === SET_MARKET_FEES_ACTION && tag === "SMF1") {
-    const body = Object.freeze({
-      ...header2,
-      kind: "set-market-fees",
-      market: reader3.take(32).toString("hex"),
-      generation: reader3.u64(),
-      expectedRevision: reader3.u64(),
-      makerPpm: reader3.u32(),
-      takerPpm: reader3.u32()
-    });
+  if (code === RENEW_MARKET_ACTION && tag === "PRN1") {
+    const market3 = reader3.take(32).toString("hex"), expectedEnd = reader3.u64();
     reader3.finish();
-    adminPayload(body);
-    return body;
+    return Object.freeze({ ...header2, kind: "renew-market", market: market3, expectedEnd });
+  }
+  if (code === SET_BOOK_GRANT_ACTION && tag === "PBG1") {
+    const dexId = reader3.u64(), flag = reader3.u8();
+    reader3.finish();
+    if (flag > 1) throw new TypeError("Invalid Book permission");
+    return Object.freeze({ ...header2, kind: "set-book-grant", dexId, enabled: flag === 1 });
   }
   if (code === SET_DEX_TAKEOVER_ACTION && tag === "SHT1") {
     const dexId = reader3.u64(), flag = reader3.u8(), maxLossBps = reader3.u16();
@@ -9646,7 +10880,7 @@ function decodeAdminPayload(code, payload2, header2) {
 }
 
 // src/products/perp-result.ts
-var import_buffer18 = __toESM(require_buffer(), 1);
+var import_buffer20 = __toESM(require_buffer(), 1);
 var PERP_ACTION_REJECTIONS_V1 = /* @__PURE__ */ new Map([
   [1, { name: "malformed", description: "the action bytes do not decode" }],
   [2, { name: "account_mismatch", description: "the action names another account than its signer" }],
@@ -9743,7 +10977,7 @@ function perpActionRejectionV1(code) {
   if ((code & PERP_REJECT_AT_LEG) === 0) return Object.freeze({ rejection: named(PERP_ACTION_REJECTIONS_V1, code) });
   return Object.freeze({ rejection: named(PERP_ACTION_REJECTIONS_V1, code & 255), leg: code >> 8 & 127 });
 }
-var NUR5_HEADER = import_buffer18.Buffer.from("843f36b2b881ab3a0100", "hex");
+var NUR5_HEADER = import_buffer20.Buffer.from("843f36b2b881ab3a0100", "hex");
 var OUTCOMES = ["applied", "rejected", "rolled_back", "not_executed"];
 var FILL_BYTES = 296;
 function blob(r) {
@@ -9789,7 +11023,7 @@ function fills(receipt) {
   r.take(4);
   const out = Array.from({ length: r.u32() }, () => {
     const fill = new ExactNativeReaderV3(r.take(FILL_BYTES));
-    const id2 = fill.take(32).toString("hex");
+    const id3 = fill.take(32).toString("hex");
     fill.take(32 + 8);
     const priceAtoms = fill.u128();
     fill.take(20 + 20);
@@ -9798,7 +11032,7 @@ function fills(receipt) {
     const takerOrder = fill.take(32).toString("hex");
     fill.u128();
     const feeAtoms = fill.u128();
-    return { takerOrder, value: Object.freeze({ fill: id2, makerOrder, priceAtoms, lots, feeAtoms }) };
+    return { takerOrder, value: Object.freeze({ fill: id3, makerOrder, priceAtoms, lots, feeAtoms }) };
   });
   r.take(32 * r.u32());
   r.finish();
@@ -9840,7 +11074,7 @@ function placement(writes, legId) {
 }
 function decodePerpAppliedV1(effects) {
   if (effects.length === 0) return Object.freeze([]);
-  const r = new ExactNativeReaderV3(import_buffer18.Buffer.from(effects));
+  const r = new ExactNativeReaderV3(import_buffer20.Buffer.from(effects));
   if (r.take(4).toString("ascii") !== "PUR3") throw new TypeError("Expected a PUR3 record");
   const results = legs(blob(r));
   const applied = /* @__PURE__ */ new Map();
@@ -9869,13 +11103,30 @@ function decodePerpActionResultV1(status) {
   if (status.state !== "executed") throw new TypeError(`Perp action is ${status.state}, not executed`);
   if (status.rejected !== void 0) return Object.freeze({ outcome: "rejected", ...perpActionRejectionV1(status.rejected) });
   if (status.applied === void 0 || !/^([0-9a-f]{2})*$/.test(status.applied)) throw new TypeError("Executed status without effects");
-  const applied = import_buffer18.Buffer.from(status.applied, "hex");
+  const applied = import_buffer20.Buffer.from(status.applied, "hex");
   if (applied.length === 16) return Object.freeze({ outcome: "applied", legs: Object.freeze([]), evmFeeAtoms: BigInt(`0x${status.applied}`) });
   return Object.freeze({ outcome: "applied", legs: decodePerpAppliedV1(applied) });
 }
 
 // src/gateway/lanes.ts
-var MAX_LANE_ACTION_BYTES_V3 = 2048;
+var MAX_NATIVE_LANE_ACTION_BYTES_V3 = MAX_LANE_ACTION_BYTES_V1 + 1952 + 2 * 3309;
+var MAX_NATIVE_QUORUM_FRAME_BYTES = 1024 + 2 * MAX_MULTISIG_MEMBERS_V1 * (1 + KEY_SCHEMES_V1.mldsa65.publicKeyBytes + KEY_SCHEMES_V1.mldsa65.signatureBytes);
+function nativeLaneSizeAllowed(bytes2) {
+  if (bytes2.length <= MAX_NATIVE_LANE_ACTION_BYTES_V3) return true;
+  if (bytes2.length > MAX_NATIVE_QUORUM_FRAME_BYTES) return false;
+  try {
+    const frame = import_buffer21.Buffer.from(bytes2);
+    const { body, proof } = inspectSignedNativeIntentV2(
+      frame.toString("hex"),
+      MAX_NATIVE_QUORUM_FRAME_BYTES
+    );
+    if (body.kind !== "kernel-control" || body.controlKind === NATIVE_CONTROL_KINDS_V2.applicationCall)
+      return false;
+    return body.controlKind === NATIVE_CONTROL_KINDS_V2.setMultisig && body.controlVersion === 2 || frame.readUInt32BE(20) <= MAX_NATIVE_LANE_ACTION_BYTES_V3 && proof.kind === "multisig";
+  } catch {
+    return false;
+  }
+}
 var LaneGatewayErrorV3 = class extends Error {
   constructor(httpStatus, code, retryAfterMs, status = null) {
     super(`Lane gateway refused (${httpStatus} ${code})`);
@@ -9982,56 +11233,75 @@ var LaneGatewayClientV3 = class {
    * seals (HTTP 202). With `waitExecuted` it answers once the action
    * executed or expired (HTTP 200), or after about two seconds, or at once
    * when too many submissions are already waiting, with the status so far
-   * (HTTP 202).
+   * (HTTP 202). An agent frame's `id` comes with its submission
+   * (`requestId`); any other request's is the SHA-256 of its bytes.
    */
-  async submit(lane, signed, signal, waitExecuted = false) {
-    if (signed.length <= 64 || signed.length > (lane === "evm" ? 65536 : MAX_LANE_ACTION_BYTES_V3))
+  async submit(lane, signed, signal, waitExecuted = false, expectedId) {
+    const bound = lane === "evm" ? 65536 : lane === "native" ? MAX_NATIVE_QUORUM_FRAME_BYTES : MAX_LANE_ACTION_BYTES_V1;
+    if (signed.length < 2 || signed.length > bound || lane === "native" && !nativeLaneSizeAllowed(signed))
       throw new TypeError("Signed lane action size out of bounds");
+    if (expectedId === void 0 && (lane === "spot" || lane === "perp") && signed[signed.length - 1] !== 0)
+      throw new TypeError("An agent frame's id names its key: submit its submission");
     const body = await this.call(
       `/v3/lanes/${lane}/actions${waitExecuted ? "?wait=executed" : ""}`,
       {
         method: "POST",
         headers: { "content-type": "application/octet-stream" },
-        body: import_buffer19.Buffer.from(signed)
+        body: import_buffer21.Buffer.from(signed)
       },
       signal
     );
-    const id2 = hex322(String(body.id), "action id");
-    if (id2 !== laneActionIdV3(signed))
+    const id3 = hex322(String(body.id), "action id");
+    if (id3 !== (expectedId ?? laneActionIdV3(signed)))
       throw new TypeError("Gateway returned a different action id");
-    return Object.freeze({ id: id2, status: parseStatus(body.status) });
+    return Object.freeze({ id: id3, status: parseStatus(body.status) });
   }
   /** Submits a Spot action signed with `signNativeSpotActionV3`. */
-  async submitSpot(submission3, signal) {
-    const exact = inspectNativeSpotSubmissionV3(submission3, 4 + MAX_LANE_ACTION_BYTES_V3);
-    return this.submit("spot", import_buffer19.Buffer.from(exact.canonicalTransaction, "hex").subarray(4), signal);
+  async submitSpot(submission, signal) {
+    const exact = inspectNativeSpotSubmissionV3(submission);
+    return this.submit(
+      "spot",
+      import_buffer21.Buffer.from(exact.canonicalTransaction, "hex"),
+      signal,
+      false,
+      exact.requestId
+    );
   }
   /** Submits a Perp lane action : an agent frame from `signPerpLaneBusinessV1` or a master frame from `assemblePerpLanePolicyV2`. */
-  async submitPerp(submission3, signal) {
-    const exact = inspectPerpLaneSubmissionV1(submission3, MAX_LANE_ACTION_BYTES_V3);
-    return this.submit("perp", import_buffer19.Buffer.from(exact.canonicalTransaction, "hex"), signal);
+  async submitPerp(submission, signal) {
+    const exact = inspectPerpLaneSubmissionV1(submission);
+    return this.submit(
+      "perp",
+      import_buffer21.Buffer.from(exact.canonicalTransaction, "hex"),
+      signal,
+      false,
+      exact.requestId
+    );
   }
   /** Submits a Native control assembled by `assembleSignedNativeIntentV2`. */
-  async submitNative(submission3, signal) {
-    const exact = inspectNativeSignedRequestV3(submission3.canonicalFrame, MAX_LANE_ACTION_BYTES_V3);
-    if (exact.requestId !== submission3.requestId)
+  async submitNative(submission, signal) {
+    const exact = inspectNativeSignedRequestV3(
+      submission.canonicalFrame,
+      MAX_NATIVE_QUORUM_FRAME_BYTES
+    );
+    if (exact.requestId !== submission.requestId)
       throw new TypeError("Native submission requestId does not match its frame");
-    return this.submit("native", import_buffer19.Buffer.from(exact.canonicalFrame, "hex"), signal);
+    return this.submit("native", import_buffer21.Buffer.from(exact.canonicalFrame, "hex"), signal);
   }
   /** Submits an EVM request of `prepareNativeAaEvmRequestV1`, assembled by `assembleSignedNativeIntentV2`. */
-  async submitEvm(submission3, signal) {
-    const exact = inspectNativeSignedRequestV3(submission3.canonicalFrame, 65535);
-    if (exact.requestId !== submission3.requestId)
+  async submitEvm(submission, signal) {
+    const exact = inspectNativeSignedRequestV3(submission.canonicalFrame, 65535);
+    if (exact.requestId !== submission.requestId)
       throw new TypeError("EVM submission requestId does not match its frame");
     return this.submit(
       "evm",
-      import_buffer19.Buffer.concat([import_buffer19.Buffer.from([125]), import_buffer19.Buffer.from(exact.canonicalFrame, "hex")]),
+      import_buffer21.Buffer.concat([import_buffer21.Buffer.from([125]), import_buffer21.Buffer.from(exact.canonicalFrame, "hex")]),
       signal
     );
   }
-  async status(id2, signal) {
+  async status(id3, signal) {
     const body = await this.call(
-      `/v3/actions/${hex322(id2, "action id")}`,
+      `/v3/actions/${hex322(id3, "action id")}`,
       { method: "GET" },
       signal
     );
@@ -10044,7 +11314,7 @@ var LaneGatewayClientV3 = class {
    * the action knows it, so `unknown_action` and rate limits are waited out
    * until `timeoutMs`.
    */
-  async waitFor(id2, options = {}) {
+  async waitFor(id3, options = {}) {
     const until = RANK[options.until ?? "executed"];
     const deadline = Date.now() + (options.timeoutMs ?? 3e4);
     let interval = options.intervalMs ?? 100;
@@ -10052,7 +11322,7 @@ var LaneGatewayClientV3 = class {
       let state = "unknown";
       let pause = interval;
       try {
-        const status = await this.status(id2, options.signal);
+        const status = await this.status(id3, options.signal);
         if (RANK[status.state] >= until || isTerminalLaneStatusV3(status)) return status;
         state = status.state;
       } catch (error) {
@@ -10060,7 +11330,7 @@ var LaneGatewayClientV3 = class {
         if (error.httpStatus === 429) pause = Math.max(pause, error.retryAfterMs ?? 0);
         else if (error.code !== "unknown_action") throw error;
       }
-      if (Date.now() >= deadline) throw new Error(`Lane action ${id2} still ${state}`);
+      if (Date.now() >= deadline) throw new Error(`Lane action ${id3} still ${state}`);
       await new Promise((resolve) => setTimeout(resolve, pause));
       options.signal?.throwIfAborted();
       interval = Math.min(2 * interval, 1e3);
@@ -10074,11 +11344,11 @@ var LaneGatewayClientV3 = class {
   async submitAndWait(lane, signed, options = {}) {
     let submitted;
     try {
-      submitted = await this.submit(lane, signed, options.signal, true);
+      submitted = await this.submit(lane, signed, options.signal, true, options.id);
     } catch (error) {
       if (!(error instanceof LaneGatewayErrorV3) || error.code !== "duplicate") throw error;
       submitted = Object.freeze({
-        id: laneActionIdV3(signed),
+        id: options.id ?? laneActionIdV3(signed),
         status: error.status ?? Object.freeze({ state: "pending" })
       });
     }
@@ -10090,13 +11360,12 @@ var LaneGatewayClientV3 = class {
    * Submits a Perp lane action and returns its terminal status with the
    * decoded outcome; `result` is `null` when the action expired unexecuted.
    */
-  async submitPerpAndWait(submission3, options = {}) {
-    const exact = inspectPerpLaneSubmissionV1(submission3, MAX_LANE_ACTION_BYTES_V3);
-    const done = await this.submitAndWait(
-      "perp",
-      import_buffer19.Buffer.from(exact.canonicalTransaction, "hex"),
-      options
-    );
+  async submitPerpAndWait(submission, options = {}) {
+    const exact = inspectPerpLaneSubmissionV1(submission);
+    const done = await this.submitAndWait("perp", import_buffer21.Buffer.from(exact.canonicalTransaction, "hex"), {
+      ...options,
+      id: exact.requestId
+    });
     const result = done.status.state === "executed" ? decodePerpActionResultV1(done.status) : null;
     return Object.freeze({ ...done, result });
   }
@@ -10137,13 +11406,13 @@ var LaneGatewayClientV3 = class {
   /** Domain-defined keyed read; `null` when the key is absent. */
   async read(domain, key, signal) {
     const body = await this.call(
-      `/v3/state/${domain}/read/${import_buffer19.Buffer.from(key).toString("hex")}`,
+      `/v3/state/${domain}/read/${import_buffer21.Buffer.from(key).toString("hex")}`,
       { method: "GET" },
       signal
     );
     return Object.freeze({
       height: Number(body.height),
-      value: typeof body.value === "string" ? import_buffer19.Buffer.from(body.value, "hex") : null
+      value: typeof body.value === "string" ? import_buffer21.Buffer.from(body.value, "hex") : null
     });
   }
   /**
@@ -10178,7 +11447,7 @@ function jailReason(reason) {
 }
 
 // src/products/ledger.ts
-var import_buffer20 = __toESM(require_buffer(), 1);
+var import_buffer22 = __toESM(require_buffer(), 1);
 function prepareNativeLedgerRequestV3(input) {
   const c = input.control;
   if (input.fundsDomain !== "native") throw new TypeError("Invalid Ledger source funds domain");
@@ -10193,11 +11462,11 @@ function prepareNativeLedgerRequestV3(input) {
       if (c.to === "evm") {
         if (!("destination" in c)) throw new TypeError("EVM delivery requires a destination address");
         version = 4;
-        payload2 = import_buffer20.Buffer.concat([import_buffer20.Buffer.from("HDT4"), accountBytes(c.destination, "destination"), amount]);
+        payload2 = import_buffer22.Buffer.concat([import_buffer22.Buffer.from("HDT4"), accountBytes(c.destination, "destination"), amount]);
         break;
       }
       if (c.to !== "spot" && c.to !== "perp") throw new TypeError("HYDO transfer must leave Native for Spot, Perp or EVM");
-      payload2 = import_buffer20.Buffer.concat([import_buffer20.Buffer.from("HDT3"), import_buffer20.Buffer.from([3, c.to === "spot" ? 1 : 2]), amount]);
+      payload2 = import_buffer22.Buffer.concat([import_buffer22.Buffer.from("HDT3"), import_buffer22.Buffer.from([3, c.to === "spot" ? 1 : 2]), amount]);
       break;
     case "ledger_transfer":
       if (parseAddress(c.recipient, "recipient") === parseAddress(input.account)) throw new TypeError("A Ledger transfer pays another account");
@@ -10207,17 +11476,17 @@ function prepareNativeLedgerRequestV3(input) {
         throw new TypeError("Native funds admit HYDO only");
       }
       kind = NATIVE_CONTROL_KINDS_V2.ledgerTransfer;
-      payload2 = import_buffer20.Buffer.concat([
-        import_buffer20.Buffer.from("GLT4"),
+      payload2 = import_buffer22.Buffer.concat([
+        import_buffer22.Buffer.from("GLT4"),
         fixedHexV1(c.assetId, 32, "assetId", true),
         accountBytes(c.recipient, "recipient"),
         amount,
-        import_buffer20.Buffer.from([3])
+        import_buffer22.Buffer.from([3])
       ]);
       break;
     case "fund_pos_reward_reserve":
       kind = NATIVE_CONTROL_KINDS_V2.fundPosRewardReserve;
-      payload2 = import_buffer20.Buffer.concat([import_buffer20.Buffer.from("FPR3"), import_buffer20.Buffer.from([3]), amount]);
+      payload2 = import_buffer22.Buffer.concat([import_buffer22.Buffer.from("FPR3"), import_buffer22.Buffer.from([3]), amount]);
       break;
     default:
       throw new TypeError("Unsupported Ledger control");
@@ -10236,41 +11505,62 @@ function prepareNativeLedgerRequestV3(input) {
 }
 
 // src/products/pos.ts
-var import_buffer21 = __toESM(require_buffer(), 1);
+var import_buffer23 = __toESM(require_buffer(), 1);
 function encodeNativeOracleKeyV1(validator, key) {
-  return import_buffer21.Buffer.concat([import_buffer21.Buffer.from("OKY1"), fixedHexV1(validator, 32, "validator", true), fixedHexV1(key, 32, "key")]);
+  const head = [import_buffer23.Buffer.from("OKY2"), fixedHexV1(validator, 32, "validator", true)];
+  return import_buffer23.Buffer.concat(key === null ? [...head, import_buffer23.Buffer.from([0])] : [...head, import_buffer23.Buffer.from([1]), encodeSchemeKeyV1(key, "key")]);
 }
-var AVAILABILITY_POSSESSION_DOMAIN = import_buffer21.Buffer.from("hydoria/availability-key/possession/v1\0");
-var AVAILABILITY_BINDING_DOMAIN = import_buffer21.Buffer.from("hydoria/availability-key/binding/v1\0");
+var AVAILABILITY_POSSESSION_DOMAIN = import_buffer23.Buffer.from("hydoria/availability-key/possession/v2\0");
+var AVAILABILITY_BINDING_DOMAIN = import_buffer23.Buffer.from("hydoria/availability-key/binding/v2\0");
 function availabilityKeyPossessionBytesV1(chainDomain, protocolDomain, validator, key) {
-  return import_buffer21.Buffer.concat([
+  return import_buffer23.Buffer.concat([
     AVAILABILITY_POSSESSION_DOMAIN,
     fixedHexV1(chainDomain, 32, "chainDomain"),
     fixedHexV1(protocolDomain, 32, "protocolDomain"),
     fixedHexV1(validator, 32, "validator", true),
-    fixedHexV1(key, 32, "key", true)
+    encodeSchemeKeyV1(key, "key")
   ]);
 }
 function availabilityKeyBindingBytesV1(chainDomain, protocolDomain, validator, key) {
-  return import_buffer21.Buffer.concat([
+  return import_buffer23.Buffer.concat([
     AVAILABILITY_BINDING_DOMAIN,
     fixedHexV1(chainDomain, 32, "chainDomain"),
     fixedHexV1(protocolDomain, 32, "protocolDomain"),
     fixedHexV1(validator, 32, "validator", true),
-    fixedHexV1(key, 32, "key", true)
+    encodeSchemeKeyV1(key, "key")
   ]);
 }
-function encodeNativeAvailabilityKeyV1(validator, key, possession, binding) {
-  const parts = [fixedHexV1(key, 32, "key"), fixedHexV1(possession, 64, "possession"), fixedHexV1(binding, 64, "binding")];
-  const zero2 = parts.map((part) => part.every((byte) => byte === 0));
-  if (!(zero2.every(Boolean) || zero2.every((z) => !z))) throw new TypeError("An availability key carries both proofs, a clear neither");
-  return import_buffer21.Buffer.concat([import_buffer21.Buffer.from("AKY1"), fixedHexV1(validator, 32, "validator", true), ...parts]);
+function encodeNativeAvailabilityKeyV1(validator, key) {
+  const head = [import_buffer23.Buffer.from("AKY2"), fixedHexV1(validator, 32, "validator", true)];
+  if (key === null) return import_buffer23.Buffer.concat([...head, import_buffer23.Buffer.from([0])]);
+  return import_buffer23.Buffer.concat([
+    ...head,
+    import_buffer23.Buffer.from([1]),
+    encodeSchemeKeyV1(key.key, "key"),
+    encodeSchemeSignatureV1(key.possession, "possession"),
+    encodeSchemeSignatureV1(key.binding, "binding")
+  ]);
+}
+var CONSENSUS_POSSESSION_DOMAIN = import_buffer23.Buffer.from("hydoria/consensus-key/possession/v1\0");
+function consensusKeyPossessionBytesV1(chainDomain, protocolDomain, validator, key) {
+  return import_buffer23.Buffer.concat([
+    CONSENSUS_POSSESSION_DOMAIN,
+    fixedHexV1(chainDomain, 32, "chainDomain"),
+    fixedHexV1(protocolDomain, 32, "protocolDomain"),
+    fixedHexV1(validator, 32, "validator", true),
+    encodeSchemeKeyV1(key, "key")
+  ]);
+}
+function encodeNativeConsensusKeyV1(validator, key) {
+  const head = [import_buffer23.Buffer.from("CKY1"), fixedHexV1(validator, 32, "validator", true)];
+  if (key === null) return import_buffer23.Buffer.concat([...head, import_buffer23.Buffer.from([0])]);
+  return import_buffer23.Buffer.concat([...head, import_buffer23.Buffer.from([1]), encodeSchemeKeyV1(key.key, "key"), encodeSchemeSignatureV1(key.possession, "possession")]);
 }
 function prepareNativePosRequestV3(input) {
   if (input.fundsDomain !== "native") throw new TypeError("PoS requires Native funds");
   const validator = fixedHexV1(input.validator, 32, "validator", true);
   const c = input.control;
-  const parts = [import_buffer21.Buffer.from("NPC3"), import_buffer21.Buffer.from([3]), validator];
+  const parts = [import_buffer23.Buffer.from("NPC3"), import_buffer23.Buffer.from([3]), validator];
   let version = 3;
   let amount;
   if ("amount" in c) {
@@ -10280,66 +11570,66 @@ function prepareNativePosRequestV3(input) {
   const position = "position" in c ? fixedHexV1(c.position, 32, "position", true) : void 0;
   switch (c.kind) {
     case "register_validator":
-      parts.push(import_buffer21.Buffer.from([1]), fixedHexV1(c.consensusPublicKey, 32, "consensusPublicKey", true), fixedHexV1(c.nodeProfileCommitment, 32, "nodeProfileCommitment", true), amount);
+      parts.push(import_buffer23.Buffer.from([1]), encodeSchemeKeyV1(c.consensusKey, "consensusKey"), fixedHexV1(c.nodeProfileCommitment, 32, "nodeProfileCommitment", true), amount);
       break;
     case "bond":
-      parts.push(import_buffer21.Buffer.from([2]), amount);
+      parts.push(import_buffer23.Buffer.from([2]), amount);
       break;
     case "readiness":
-      parts.push(import_buffer21.Buffer.from([3]), fixedHexV1(c.nodeProfileCommitment, 32, "nodeProfileCommitment", true));
+      parts.push(import_buffer23.Buffer.from([3]), fixedHexV1(c.nodeProfileCommitment, 32, "nodeProfileCommitment", true));
       break;
     case "unbond":
-      parts.push(import_buffer21.Buffer.from([4]), amount);
+      parts.push(import_buffer23.Buffer.from([4]), amount);
       break;
     case "withdraw_unbonded":
-      parts.push(import_buffer21.Buffer.from([5]));
+      parts.push(import_buffer23.Buffer.from([5]));
       break;
     case "delegate":
-      parts.push(import_buffer21.Buffer.from([6]), position, amount);
+      parts.push(import_buffer23.Buffer.from([6]), position, amount);
       break;
     case "undelegate":
-      parts.push(import_buffer21.Buffer.from([7]), position, amount);
+      parts.push(import_buffer23.Buffer.from([7]), position, amount);
       break;
     case "withdraw_delegation":
-      parts.push(import_buffer21.Buffer.from([8]), position);
+      parts.push(import_buffer23.Buffer.from([8]), position);
       break;
     case "redelegate":
       if (c.targetValidator === input.validator) throw new TypeError("Redelegation needs a different validator");
-      parts.push(import_buffer21.Buffer.from([9]), position, fixedHexV1(c.targetValidator, 32, "targetValidator", true));
+      parts.push(import_buffer23.Buffer.from([9]), position, fixedHexV1(c.targetValidator, 32, "targetValidator", true));
       break;
     case "unjail":
-      parts.push(import_buffer21.Buffer.from([10]));
+      parts.push(import_buffer23.Buffer.from([10]));
       break;
     case "begin_exit":
-      parts.push(import_buffer21.Buffer.from([11]));
+      parts.push(import_buffer23.Buffer.from([11]));
       break;
     case "set_commission":
       if (c.basisPoints < 0n || c.basisPoints > 1500n) throw new TypeError("Commission exceeds wire bounds");
-      parts.push(import_buffer21.Buffer.from([12]), unsignedBigEndianV1(c.basisPoints, 2));
+      parts.push(import_buffer23.Buffer.from([12]), unsignedBigEndianV1(c.basisPoints, 2));
       break;
     case "duplicate_vote_evidence": {
       if (c.height <= 0n || c.values.length !== 2 || c.signatures.length !== 2) throw new TypeError("Invalid duplicate-vote evidence");
       const values = c.values.map((v) => fixedHexV1(v, 32, "value"));
-      if (import_buffer21.Buffer.compare(values[0], values[1]) >= 0) throw new TypeError("Evidence values must be distinct and ordered");
+      if (import_buffer23.Buffer.compare(values[0], values[1]) >= 0) throw new TypeError("Evidence values must be distinct and ordered");
       version = 4;
       parts.splice(
         0,
         parts.length,
-        import_buffer21.Buffer.from("DVE1"),
+        import_buffer23.Buffer.from("DVE2"),
         validator,
         unsignedBigEndianV1(c.height, 8),
         unsignedBigEndianV1(c.round, 4),
         values[0],
-        fixedHexV1(c.signatures[0], 64, "signature"),
+        encodeSchemeSignatureV1(c.signatures[0], "signature"),
         values[1],
-        fixedHexV1(c.signatures[1], 64, "signature")
+        encodeSchemeSignatureV1(c.signatures[1], "signature")
       );
       break;
     }
     case "dex_slash_vote":
       if (c.dexId <= 0n) throw new TypeError("Dex id must be positive");
       version = 5;
-      parts.splice(0, parts.length, import_buffer21.Buffer.from("DSV1"), validator, unsignedBigEndianV1(c.dexId, 8));
+      parts.splice(0, parts.length, import_buffer23.Buffer.from("DSV1"), validator, unsignedBigEndianV1(c.dexId, 8));
       break;
     case "set_oracle_key":
       version = 6;
@@ -10347,7 +11637,11 @@ function prepareNativePosRequestV3(input) {
       break;
     case "set_availability_key":
       version = 7;
-      parts.splice(0, parts.length, encodeNativeAvailabilityKeyV1(input.validator, c.key, c.possession, c.binding));
+      parts.splice(0, parts.length, encodeNativeAvailabilityKeyV1(input.validator, c.key));
+      break;
+    case "set_consensus_key":
+      version = 8;
+      parts.splice(0, parts.length, encodeNativeConsensusKeyV1(input.validator, c.key));
       break;
     default:
       throw new TypeError("Unsupported PoS control");
@@ -10356,18 +11650,18 @@ function prepareNativePosRequestV3(input) {
     kind: NATIVE_CONTROL_KINDS_V2.posControl,
     version,
     expectedRevision: input.posRevision,
-    payload: import_buffer21.Buffer.concat(parts)
+    payload: import_buffer23.Buffer.concat(parts)
   });
 }
 function prepareSetValidatorJailRequestV1(input) {
   const until = input.untilMs ?? 0n;
   if (input.rolesRevision <= 0n || input.untilMs !== null && until <= 0n)
     throw new TypeError("Invalid validator jail revision or term");
-  const payload2 = import_buffer21.Buffer.concat([
-    import_buffer21.Buffer.from("VJL1"),
+  const payload2 = import_buffer23.Buffer.concat([
+    import_buffer23.Buffer.from("VJL1"),
     unsignedBigEndianV1(input.rolesRevision, 8),
     fixedHexV1(input.validator, 32, "validator", true),
-    import_buffer21.Buffer.from([input.untilMs === null ? 0 : 1]),
+    import_buffer23.Buffer.from([input.untilMs === null ? 0 : 1]),
     unsignedBigEndianV1(until, 8)
   ]);
   return prepareNativeControlV2(input, { kind: NATIVE_CONTROL_KINDS_V2.governanceControl, version: 12, payload: payload2 });
@@ -10376,11 +11670,11 @@ function prepareSetCommitteeTargetSizeRequestV1(input) {
   const target = (value, minimum) => Number.isInteger(value) && value >= minimum && value <= 1024;
   if (input.rolesRevision <= 0n || input.labsMultisigRevision <= 0n || !target(input.oldTarget, 3) || !target(input.newTarget, 4) || input.oldTarget === input.newTarget || input.effectiveValidatorEpoch <= 0n)
     throw new TypeError("Invalid committee target change");
-  const sizes = import_buffer21.Buffer.alloc(4);
+  const sizes = import_buffer23.Buffer.alloc(4);
   sizes.writeUInt16BE(input.oldTarget, 0);
   sizes.writeUInt16BE(input.newTarget, 2);
-  const payload2 = import_buffer21.Buffer.concat([
-    import_buffer21.Buffer.from("GKT1"),
+  const payload2 = import_buffer23.Buffer.concat([
+    import_buffer23.Buffer.from("GKT1"),
     sizes,
     unsignedBigEndianV1(input.effectiveValidatorEpoch, 8),
     fixedHexV1(input.validatedCapacityEvidenceHash, 32, "validatedCapacityEvidenceHash", true),
@@ -10391,26 +11685,31 @@ function prepareSetCommitteeTargetSizeRequestV1(input) {
 }
 
 // src/products/pos-reads.ts
-var import_buffer22 = __toESM(require_buffer(), 1);
+var import_buffer24 = __toESM(require_buffer(), 1);
 var POS_VALIDATORS_PAGE_MAX_V1 = 64;
-var POS_VALIDATOR_ENTRY_BYTES_V1 = 293;
+var POS_VALIDATOR_ENTRY_BYTES_V1 = 327;
 var POS_STATUSES = ["candidate", "standby", "active", "bond_deficient", "jailed", "tombstoned", "exiting"];
 var POS_JAIL_REASONS = ["downtime", "labs", "oracle"];
 var POS_ZERO32 = "00".repeat(32);
 function posReadAnswer(valueHex, prefix) {
   if (typeof valueHex !== "string" || !/^(?:[0-9a-fA-F]{2})*$/.test(valueHex)) throw new TypeError("Expected hex without prefix");
-  const bytes2 = import_buffer22.Buffer.from(valueHex, "hex");
+  const bytes2 = import_buffer24.Buffer.from(valueHex, "hex");
   if (bytes2.length < 4 || bytes2.subarray(0, 4).toString("latin1") !== prefix) throw new TypeError(`Expected a ${prefix} read`);
   return bytes2;
 }
 var posU64 = (b, at) => b.readBigUInt64BE(at);
 var posU128 = (b, at) => b.readBigUInt64BE(at) << 64n | b.readBigUInt64BE(at + 8);
 var posHex = (b, at, length) => b.subarray(at, at + length).toString("hex");
+var posSchemeName = (byte) => Object.keys(KEY_SCHEMES_V1).find((name) => KEY_SCHEMES_V1[name].byte === byte);
 function decodePosEntry(b) {
   if (b.length !== POS_VALIDATOR_ENTRY_BYTES_V1) throw new TypeError("Invalid validator entry length");
   const flags = b[119];
-  if (flags & 128) throw new TypeError("Unknown validator entry flag");
   const has = (bit) => (flags & 1 << bit) !== 0;
+  const scheme = (at) => {
+    const name = posSchemeName(b[at]);
+    if (name === void 0) throw new TypeError("Unknown key scheme");
+    return name;
+  };
   const status = POS_STATUSES[b[84] - 1];
   if (status === void 0) throw new TypeError("Unknown validator status");
   let jail = null;
@@ -10421,7 +11720,9 @@ function decodePosEntry(b) {
   }
   return {
     validator: posHex(b, 0, 32),
-    consensusKey: posHex(b, 32, 32),
+    consensusKeyId: posHex(b, 32, 32),
+    consensusKeyScheme: scheme(293),
+    nextConsensusKey: has(7) ? { keyId: posHex(b, 294, 32), scheme: scheme(326) } : null,
     controller: addressFromBytes(b.subarray(64, 84)),
     status,
     selfBondAtoms: posU128(b, 85),
@@ -10432,9 +11733,9 @@ function decodePosEntry(b) {
     readinessStreak: b.readUInt16BE(139),
     lastReadyEpoch: has(2) ? posU64(b, 141) : null,
     profile: posHex(b, 149, 32),
-    availabilityKey: has(3) ? posHex(b, 181, 32) : null,
-    activeAvailabilityKey: has(4) ? posHex(b, 213, 32) : null,
-    oracleKey: has(5) ? posHex(b, 245, 32) : null,
+    availabilityKeyId: has(3) ? posHex(b, 181, 32) : null,
+    activeAvailabilityKeyId: has(4) ? posHex(b, 213, 32) : null,
+    oracleKeyId: has(5) ? posHex(b, 245, 32) : null,
     inCommittee: has(6),
     votingPower: posU64(b, 277),
     posRevision: posU64(b, 285)
@@ -10442,9 +11743,9 @@ function decodePosEntry(b) {
 }
 function posValidatorsReadKeyV1(after, limit = POS_VALIDATORS_PAGE_MAX_V1) {
   if (!Number.isInteger(limit) || limit < 1 || limit > POS_VALIDATORS_PAGE_MAX_V1) throw new TypeError("Page limit must be 1..=64");
-  const page = import_buffer22.Buffer.alloc(2);
+  const page = import_buffer24.Buffer.alloc(2);
   page.writeUInt16BE(limit);
-  return import_buffer22.Buffer.concat([import_buffer22.Buffer.from("PVL1"), fixedHexV1(after ?? POS_ZERO32, 32, "after"), page]).toString("hex");
+  return import_buffer24.Buffer.concat([import_buffer24.Buffer.from("PVL1"), fixedHexV1(after ?? POS_ZERO32, 32, "after"), page]).toString("hex");
 }
 function decodePosValidatorsReadV1(valueHex) {
   const b = posReadAnswer(valueHex, "PVL1");
@@ -10462,13 +11763,13 @@ function decodePosValidatorsReadV1(valueHex) {
   return { validators, next: more === 1 ? next : null };
 }
 function posValidatorReadKeyV1(validator) {
-  return import_buffer22.Buffer.concat([import_buffer22.Buffer.from("PVD1"), fixedHexV1(validator, 32, "validator", true)]).toString("hex");
+  return import_buffer24.Buffer.concat([import_buffer24.Buffer.from("PVD1"), fixedHexV1(validator, 32, "validator", true)]).toString("hex");
 }
 function decodePosValidatorReadV1(valueHex) {
   return decodePosEntry(posReadAnswer(valueHex, "PVD1").subarray(4));
 }
 function posEpochReadKeyV1() {
-  return import_buffer22.Buffer.from("PEP1").toString("hex");
+  return import_buffer24.Buffer.from("PEP1").toString("hex");
 }
 function decodePosEpochReadV1(valueHex) {
   const b = posReadAnswer(valueHex, "PEP1");
@@ -10478,7 +11779,7 @@ function decodePosEpochReadV1(valueHex) {
   if (pending > 1 || b.length !== 119 + 72 * count2) throw new TypeError("Invalid epoch read");
   const committee = [];
   for (let at = 119; at < b.length; at += 72)
-    committee.push({ validator: posHex(b, at, 32), consensusKey: posHex(b, at + 32, 32), votingPower: posU64(b, at + 64) });
+    committee.push({ validator: posHex(b, at, 32), consensusKeyId: posHex(b, at + 32, 32), votingPower: posU64(b, at + 64) });
   return {
     height: posU64(b, 4),
     epoch: posU64(b, 12),
@@ -10496,7 +11797,7 @@ function decodePosEpochReadV1(valueHex) {
   };
 }
 function posRevisionReadKeyV1(account) {
-  return import_buffer22.Buffer.concat([import_buffer22.Buffer.from("PRV1"), accountBytes(account)]).toString("hex");
+  return import_buffer24.Buffer.concat([import_buffer24.Buffer.from("PRV1"), accountBytes(account)]).toString("hex");
 }
 function decodePosRevisionReadV1(valueHex) {
   const b = posReadAnswer(valueHex, "PRV1");
@@ -10504,8 +11805,8 @@ function decodePosRevisionReadV1(valueHex) {
   return posU64(b, 4);
 }
 async function readPosNative(client, keyHex, signal) {
-  const { height, value: answer } = await client.read("native", import_buffer22.Buffer.from(keyHex, "hex"), signal);
-  return { height, valueHex: answer === null ? null : import_buffer22.Buffer.from(answer).toString("hex") };
+  const { height, value: answer } = await client.read("native", import_buffer24.Buffer.from(keyHex, "hex"), signal);
+  return { height, valueHex: answer === null ? null : import_buffer24.Buffer.from(answer).toString("hex") };
 }
 async function readPosValidatorsV1(client, after, limit, signal) {
   const { height, valueHex } = await readPosNative(client, posValidatorsReadKeyV1(after, limit), signal);
@@ -10519,34 +11820,46 @@ async function readPosEpochV1(client, signal) {
   const { height, valueHex } = await readPosNative(client, posEpochReadKeyV1(), signal);
   return { height, epoch: valueHex === null ? null : decodePosEpochReadV1(valueHex) };
 }
+function validatorKeyReadKeyV1(keyId) {
+  return import_buffer24.Buffer.concat([import_buffer24.Buffer.from("CVK1"), fixedHexV1(keyId, 32, "keyId", true)]).toString("hex");
+}
+function decodeValidatorKeyReadV1(valueHex, keyId) {
+  const key = decodeSchemeKeyV1(import_buffer24.Buffer.from(valueHex, "hex"), "validator key");
+  if (schemeKeyIdV1(key) !== keyId.toLowerCase()) throw new TypeError("The node answered another key than the id names");
+  return key;
+}
+async function readValidatorKeyV1(client, keyId, signal) {
+  const { height, valueHex } = await readPosNative(client, validatorKeyReadKeyV1(keyId), signal);
+  return { height, key: valueHex === null ? null : decodeValidatorKeyReadV1(valueHex, keyId) };
+}
 async function readPosRevisionV1(client, account, signal) {
   const { height, valueHex } = await readPosNative(client, posRevisionReadKeyV1(account), signal);
   return { height, revision: valueHex === null ? null : decodePosRevisionReadV1(valueHex) };
 }
 
 // src/products/module-control.ts
-var import_buffer23 = __toESM(require_buffer(), 1);
+var import_buffer25 = __toESM(require_buffer(), 1);
 function prepareNativeModuleControlRequestV1(input) {
   const c = input.control;
   if (![3, 6, 200].includes(c.module) || c.rolesRevision <= 0n || c.modeRevision <= 0n)
     throw new TypeError("Invalid module control identity or revision");
-  const fields2 = import_buffer23.Buffer.concat([unsignedBigEndianV1(BigInt(c.module), 2), unsignedBigEndianV1(c.rolesRevision, 8), unsignedBigEndianV1(c.modeRevision, 8)]);
+  const fields2 = import_buffer25.Buffer.concat([unsignedBigEndianV1(BigInt(c.module), 2), unsignedBigEndianV1(c.rolesRevision, 8), unsignedBigEndianV1(c.modeRevision, 8)]);
   let payload2;
   let version;
   switch (c.kind) {
     case "pause":
       if (c.untilHeight <= 0n) throw new TypeError("Zero pause deadline");
       version = 8;
-      payload2 = import_buffer23.Buffer.concat([import_buffer23.Buffer.from("AMP1"), fields2, unsignedBigEndianV1(c.untilHeight, 8), fixedHexV1(c.reason, 32, "reason", true)]);
+      payload2 = import_buffer25.Buffer.concat([import_buffer25.Buffer.from("AMP1"), fields2, unsignedBigEndianV1(c.untilHeight, 8), fixedHexV1(c.reason, 32, "reason", true)]);
       break;
     case "schedule_resume":
       if (c.governanceGeneration <= 0n || c.activationHeight <= 0n) throw new TypeError("Invalid resume generation or height");
       version = 9;
-      payload2 = import_buffer23.Buffer.concat([import_buffer23.Buffer.from("AMU1"), import_buffer23.Buffer.from([1]), fields2, unsignedBigEndianV1(c.governanceGeneration, 2), unsignedBigEndianV1(c.activationHeight, 8)]);
+      payload2 = import_buffer25.Buffer.concat([import_buffer25.Buffer.from("AMU1"), import_buffer25.Buffer.from([1]), fields2, unsignedBigEndianV1(c.governanceGeneration, 2), unsignedBigEndianV1(c.activationHeight, 8)]);
       break;
     case "cancel_resume":
       version = 9;
-      payload2 = import_buffer23.Buffer.concat([import_buffer23.Buffer.from("AMU1"), import_buffer23.Buffer.from([2]), fields2, fixedHexV1(c.request, 32, "request", true)]);
+      payload2 = import_buffer25.Buffer.concat([import_buffer25.Buffer.from("AMU1"), import_buffer25.Buffer.from([2]), fields2, fixedHexV1(c.request, 32, "request", true)]);
       break;
     default:
       throw new TypeError("Unknown module control");
@@ -10555,7 +11868,7 @@ function prepareNativeModuleControlRequestV1(input) {
 }
 
 // src/products/chain-governance.ts
-var import_buffer24 = __toESM(require_buffer(), 1);
+var import_buffer26 = __toESM(require_buffer(), 1);
 var PROTECTED_ROLES_V3 = [
   "LabsGovernance",
   "EmergencyCouncil",
@@ -10577,10 +11890,10 @@ function roleOf(code) {
   if (role === void 0) throw new TypeError("Unknown protected role");
   return role;
 }
-var PROTECTED_ROLES_KEY_V3 = import_buffer24.Buffer.from("CHR1NAR4");
+var PROTECTED_ROLES_KEY_V3 = import_buffer26.Buffer.from("CHR1NAR4");
 function decodeProtectedRolesV3(bytes2) {
-  const r = new ExactNativeReaderV3(import_buffer24.Buffer.from(bytes2));
-  if (!r.take(4).equals(import_buffer24.Buffer.from("NAR4"))) throw new TypeError("Invalid NAR4 roles");
+  const r = new ExactNativeReaderV3(import_buffer26.Buffer.from(bytes2));
+  if (!r.take(4).equals(import_buffer26.Buffer.from("NAR4"))) throw new TypeError("Invalid NAR4 roles");
   const chainDomain = r.take(32).toString("hex"), protocolDomain = r.take(32).toString("hex");
   const revision2 = r.u64(), effectiveHeight = r.u64(), rewardEpochBlocks = r.u64(), timelockEpochs = r.u16();
   const count2 = r.u8();
@@ -10614,20 +11927,20 @@ function protectedRoleOfV3(roles, account) {
 }
 function encodeProtectedRoleControlV3(rolesRevision, c) {
   if (rolesRevision <= 0n) throw new TypeError("Zero roles revision");
-  const head = (kind) => import_buffer24.Buffer.concat([
-    import_buffer24.Buffer.from("NGC3"),
-    import_buffer24.Buffer.from([kind, roleCode(c.role)]),
+  const head = (kind) => import_buffer26.Buffer.concat([
+    import_buffer26.Buffer.from("NGC3"),
+    import_buffer26.Buffer.from([kind, roleCode(c.role)]),
     unsignedBigEndianV1(rolesRevision, 8),
     unsignedBigEndianV1(c.slotRevision, 8)
   ]);
   switch (c.kind) {
     case "schedule":
-      return import_buffer24.Buffer.concat([head(1), encodeMultisigV1(c.policy)]);
+      return import_buffer26.Buffer.concat([head(1), encodeMultisigV1(c.policy)]);
     case "cancel":
-      return import_buffer24.Buffer.concat([head(2), fixedHexV1(c.requestId, 32, "requestId", true)]);
+      return import_buffer26.Buffer.concat([head(2), fixedHexV1(c.requestId, 32, "requestId", true)]);
     case "recover":
       if (c.targetPolicyRevision <= 0n) throw new TypeError("Zero target policy revision");
-      return import_buffer24.Buffer.concat([head(3), unsignedBigEndianV1(c.targetPolicyRevision, 8), encodeMultisigV1(c.policy)]);
+      return import_buffer26.Buffer.concat([head(3), unsignedBigEndianV1(c.targetPolicyRevision, 8), encodeMultisigV1(c.policy)]);
     default:
       throw new TypeError("Unsupported protected role control");
   }
@@ -10640,11 +11953,11 @@ function prepareProtectedRoleRequestV3(input) {
   });
 }
 function protectedRoleSlotKeyV3(role) {
-  return import_buffer24.Buffer.concat([import_buffer24.Buffer.from("NGS3"), import_buffer24.Buffer.from([roleCode(role)])]);
+  return import_buffer26.Buffer.concat([import_buffer26.Buffer.from("NGS3"), import_buffer26.Buffer.from([roleCode(role)])]);
 }
 function decodeProtectedRoleSlotV3(bytes2) {
-  const r = new ExactNativeReaderV3(import_buffer24.Buffer.from(bytes2));
-  if (!r.take(4).equals(import_buffer24.Buffer.from("NGS3"))) throw new TypeError("Invalid NGS3 slot");
+  const r = new ExactNativeReaderV3(import_buffer26.Buffer.from(bytes2));
+  if (!r.take(4).equals(import_buffer26.Buffer.from("NGS3"))) throw new TypeError("Invalid NGS3 slot");
   const revision2 = r.u64(), lastRequest = r.take(32).toString("hex"), lastHeight = r.u64();
   const outcome = r.u8(), policyRevision = r.u64();
   if (!revision2 || /^0+$/.test(lastRequest) || !lastHeight || !policyRevision || outcome < 1 || outcome > 6)
@@ -10674,19 +11987,19 @@ function treasuryCode(role) {
 }
 function encodeTreasuryTransferV1(rolesRevision, c) {
   if (rolesRevision <= 0n) throw new TypeError("Zero roles revision");
-  const head = (op) => import_buffer24.Buffer.concat([
-    import_buffer24.Buffer.from("NTT1"),
+  const head = (op) => import_buffer26.Buffer.concat([
+    import_buffer26.Buffer.from("NTT1"),
     unsignedBigEndianV1(rolesRevision, 8),
-    import_buffer24.Buffer.from([op, treasuryCode(c.treasury)])
+    import_buffer26.Buffer.from([op, treasuryCode(c.treasury)])
   ]);
   switch (c.kind) {
     case "schedule": {
       const recipient = accountBytes(c.recipient, "recipient");
       if (c.amount <= 0n) throw new TypeError("A payment is positive atoms");
-      return import_buffer24.Buffer.concat([head(1), recipient, unsignedBigEndianV1(c.amount, 16)]);
+      return import_buffer26.Buffer.concat([head(1), recipient, unsignedBigEndianV1(c.amount, 16)]);
     }
     case "cancel":
-      return import_buffer24.Buffer.concat([head(2), fixedHexV1(c.requestId, 32, "requestId", true)]);
+      return import_buffer26.Buffer.concat([head(2), fixedHexV1(c.requestId, 32, "requestId", true)]);
     default:
       throw new TypeError("Unsupported treasury control");
   }
@@ -10699,11 +12012,11 @@ function prepareTreasuryTransferRequestV1(input) {
   });
 }
 function treasuryQueueKeyV1(treasury) {
-  return import_buffer24.Buffer.concat([import_buffer24.Buffer.from("TTQ1"), import_buffer24.Buffer.from([treasuryCode(treasury)])]);
+  return import_buffer26.Buffer.concat([import_buffer26.Buffer.from("TTQ1"), import_buffer26.Buffer.from([treasuryCode(treasury)])]);
 }
 function decodeTreasuryQueueV1(bytes2) {
-  const r = new ExactNativeReaderV3(import_buffer24.Buffer.from(bytes2));
-  if (!r.take(4).equals(import_buffer24.Buffer.from("TTQ1"))) throw new TypeError("Invalid TTQ1 queue");
+  const r = new ExactNativeReaderV3(import_buffer26.Buffer.from(bytes2));
+  if (!r.take(4).equals(import_buffer26.Buffer.from("TTQ1"))) throw new TypeError("Invalid TTQ1 queue");
   const count2 = r.u8();
   if (count2 === 0 || count2 > TREASURY_PENDING_LIMIT_V1) throw new TypeError("Invalid TTQ1 queue");
   const payments = [];
@@ -10717,44 +12030,63 @@ function decodeTreasuryQueueV1(bytes2) {
   return payments;
 }
 function treasuryResultKeyV1(treasury, requestId) {
-  return import_buffer24.Buffer.concat([import_buffer24.Buffer.from("TTR1"), import_buffer24.Buffer.from([treasuryCode(treasury)]), fixedHexV1(requestId, 32, "requestId", true)]);
+  return import_buffer26.Buffer.concat([import_buffer26.Buffer.from("TTR1"), import_buffer26.Buffer.from([treasuryCode(treasury)]), fixedHexV1(requestId, 32, "requestId", true)]);
 }
 function decodeTreasuryResultV1(bytes2) {
-  const r = new ExactNativeReaderV3(import_buffer24.Buffer.from(bytes2));
-  if (!r.take(4).equals(import_buffer24.Buffer.from("TTR1"))) throw new TypeError("Invalid TTR1 result");
+  const r = new ExactNativeReaderV3(import_buffer26.Buffer.from(bytes2));
+  if (!r.take(4).equals(import_buffer26.Buffer.from("TTR1"))) throw new TypeError("Invalid TTR1 result");
   const height = r.u64(), outcome = ["paid", "voided", "withdrawn", "vetoed"][r.u8() - 1];
   r.finish();
   if (!height || outcome === void 0) throw new TypeError("Invalid TTR1 result");
   return { height, outcome };
 }
-var CHAIN_RULES_KEY_V1 = import_buffer24.Buffer.from("RUL1");
-var CHAIN_RULES_NEXT_KEY_V1 = import_buffer24.Buffer.from("RUP1");
+var kinds = (r) => [r.keys.validator, r.keys.account, r.keys.agent];
+function schemeBits(schemes) {
+  let bits = 0, last = 0;
+  for (const scheme of schemes) {
+    if (!Number.isInteger(scheme) || scheme <= last || scheme > 31) return null;
+    bits += 2 ** scheme;
+    last = scheme;
+  }
+  return bits;
+}
+var schemesOf = (bits) => Array.from({ length: 32 }, (_, scheme) => scheme).filter((scheme) => Math.floor(bits / 2 ** scheme) % 2 === 1);
+var CHAIN_RULES_KEY_V1 = import_buffer26.Buffer.from("RUL1");
+var CHAIN_RULES_NEXT_KEY_V1 = import_buffer26.Buffer.from("RUP1");
 var NEVER = (1n << 64n) - 1n;
 var PROFILES = [void 0, "mainnet", "testnet"];
 var activations = (r) => [r.evmLargeActionsFrom, r.evmDeferralFrom, r.evmFeeDecayFrom, r.evmCadenceFrom];
 function encodeChainRulesV1(r) {
   const forks = r.evmForks;
-  if (r.revision <= 0n || r.revision >= 1n << 32n || !Number.isInteger(r.protocolVersion) || r.protocolVersion < 1 || !Number.isInteger(r.blockTimeMs) || r.blockTimeMs < 50 || r.blockTimeMs > 6e4 || !Number.isInteger(r.checkpointInterval) || r.checkpointInterval < 2 || r.checkpointInterval > 1e5 || !Number.isInteger(r.checkpointLag) || r.checkpointLag < 1 || r.checkpointLag >= r.checkpointInterval || forks.length === 0 || forks.length > 8 || forks[0].height !== 0n || forks.some((f, i) => !Number.isInteger(f.fork) || f.fork < 1 || f.fork > 255 || f.height >= NEVER || i > 0 && (f.height <= forks[i - 1].height || f.fork <= forks[i - 1].fork)) || activations(r).some((h) => h === NEVER) || PROFILES.indexOf(r.profile) < 1)
+  if (r.revision <= 0n || r.revision >= 1n << 32n || !Number.isInteger(r.protocolVersion) || r.protocolVersion < 1 || !Number.isInteger(r.blockTimeMs) || r.blockTimeMs < 50 || r.blockTimeMs > 6e4 || !Number.isInteger(r.checkpointInterval) || r.checkpointInterval < 2 || r.checkpointInterval > 1e5 || !Number.isInteger(r.checkpointLag) || r.checkpointLag < 1 || r.checkpointLag >= r.checkpointInterval || forks.length === 0 || forks.length > 8 || forks[0].height !== 0n || forks.some((f, i) => !Number.isInteger(f.fork) || f.fork < 1 || f.fork > 255 || f.height >= NEVER || i > 0 && (f.height <= forks[i - 1].height || f.fork <= forks[i - 1].fork)) || activations(r).some((h) => h === NEVER) || PROFILES.indexOf(r.profile) < 1 || r.keys.agentLifetimeMs < 1n || r.keys.agentLifetimeMs > MAX_AGENT_LIFETIME_MS_V1)
     throw new TypeError("Invalid chain rules");
   const u323 = (n) => unsignedBigEndianV1(BigInt(n), 4);
-  return import_buffer24.Buffer.concat([
-    import_buffer24.Buffer.from("RUL1"),
-    unsignedBigEndianV1(3n, 2),
+  const schemes = kinds(r).flatMap((kind) => {
+    const allowed = schemeBits(kind.allowed), rekeyOnly = schemeBits(kind.rekeyOnly);
+    if (!allowed || rekeyOnly === null || kind.rekeyOnly.some((scheme) => kind.allowed.includes(scheme)))
+      throw new TypeError("Invalid chain rules");
+    return [u323(allowed), u323(rekeyOnly)];
+  });
+  return import_buffer26.Buffer.concat([
+    import_buffer26.Buffer.from("RUL1"),
+    unsignedBigEndianV1(4n, 2),
     unsignedBigEndianV1(r.revision, 4),
     unsignedBigEndianV1(r.effectiveHeight, 8),
     u323(r.blockTimeMs),
     u323(r.protocolVersion),
     u323(r.checkpointInterval),
     u323(r.checkpointLag),
-    import_buffer24.Buffer.from([PROFILES.indexOf(r.profile), forks.length]),
-    ...forks.map((f) => import_buffer24.Buffer.concat([unsignedBigEndianV1(f.height, 8), import_buffer24.Buffer.from([f.fork])])),
+    import_buffer26.Buffer.from([PROFILES.indexOf(r.profile), forks.length]),
+    ...forks.map((f) => import_buffer26.Buffer.concat([unsignedBigEndianV1(f.height, 8), import_buffer26.Buffer.from([f.fork])])),
     ...activations(r).map((h) => unsignedBigEndianV1(h ?? NEVER, 8)),
-    unsignedBigEndianV1(r.evmMinimumBaseFee, 16)
+    unsignedBigEndianV1(r.evmMinimumBaseFee, 16),
+    ...schemes,
+    unsignedBigEndianV1(r.keys.agentLifetimeMs, 8)
   ]);
 }
 function decodeChainRulesV1(bytes2) {
-  const r = new ExactNativeReaderV3(import_buffer24.Buffer.from(bytes2));
-  if (!r.take(4).equals(import_buffer24.Buffer.from("RUL1")) || r.u16() !== 3) throw new TypeError("Invalid RUL1 rules");
+  const r = new ExactNativeReaderV3(import_buffer26.Buffer.from(bytes2));
+  if (!r.take(4).equals(import_buffer26.Buffer.from("RUL1")) || r.u16() !== 4) throw new TypeError("Invalid RUL1 rules");
   const revision2 = BigInt(r.u32()), effectiveHeight = r.u64(), blockTimeMs = r.u32(), protocolVersion = r.u32();
   const checkpointInterval = r.u32(), checkpointLag = r.u32();
   const profile = PROFILES[r.u8()];
@@ -10764,6 +12096,7 @@ function decodeChainRulesV1(bytes2) {
     const h = r.u64();
     return h === NEVER ? null : h;
   };
+  const kind = () => ({ allowed: schemesOf(r.u32()), rekeyOnly: schemesOf(r.u32()) });
   const rules = {
     revision: revision2,
     effectiveHeight,
@@ -10777,11 +12110,15 @@ function decodeChainRulesV1(bytes2) {
     evmDeferralFrom: height(),
     evmFeeDecayFrom: height(),
     evmCadenceFrom: height(),
-    evmMinimumBaseFee: r.u128()
+    evmMinimumBaseFee: r.u128(),
+    keys: { validator: kind(), account: kind(), agent: kind(), agentLifetimeMs: r.u64() }
   };
   r.finish();
-  if (!encodeChainRulesV1(rules).equals(import_buffer24.Buffer.from(bytes2))) throw new TypeError("Noncanonical RUL1 rules");
+  if (!encodeChainRulesV1(rules).equals(import_buffer26.Buffer.from(bytes2))) throw new TypeError("Noncanonical RUL1 rules");
   return rules;
+}
+function lastRulesCancelHeightV1(effectiveHeight) {
+  return effectiveHeight >= 3n ? effectiveHeight - 2n : null;
 }
 function chainRulesSuccessorErrorV1(current, next) {
   try {
@@ -10789,6 +12126,19 @@ function chainRulesSuccessorErrorV1(current, next) {
   } catch {
     return "invalid rules";
   }
+  if (next.protocolVersion === 1) {
+    const { secp256k1: secp256k12, ed25519: ed255192, mldsa65, fndsa512 } = KEY_SCHEMES_V1;
+    const validators = [ed255192.byte, mldsa65.byte, fndsa512.byte];
+    const proofs = [secp256k12.byte, ...validators];
+    for (const kind of ["validator", "account", "agent"]) {
+      const { allowed, rekeyOnly } = next.keys[kind];
+      const supported = kind === "validator" ? validators : proofs;
+      if ([...allowed, ...rekeyOnly].some((s) => !supported.includes(s)))
+        return `protocol V1 does not support this ${kind} key scheme`;
+    }
+  }
+  if ([...current.keys.account.allowed, ...current.keys.account.rekeyOnly].some((s) => !next.keys.account.allowed.includes(s) && !next.keys.account.rekeyOnly.includes(s)))
+    return "historical account schemes must remain in allowed or rekeyOnly";
   const from = next.effectiveHeight;
   if (next.revision !== current.revision + 1n) return "revision must be the current one plus 1";
   if (from <= current.effectiveHeight) return "effective height must be after the current rules'";
@@ -10808,9 +12158,9 @@ function chainRulesSuccessorErrorV1(current, next) {
 }
 function encodeChainRulesUpgradeV1(rolesRevision, u3) {
   if (rolesRevision <= 0n) throw new TypeError("Zero roles revision");
-  const head = (kind) => import_buffer24.Buffer.concat([import_buffer24.Buffer.from("CRU1"), import_buffer24.Buffer.from([kind]), unsignedBigEndianV1(rolesRevision, 8)]);
-  if (u3.kind === "schedule") return import_buffer24.Buffer.concat([head(1), encodeChainRulesV1(u3.rules)]);
-  if (u3.kind === "cancel" && u3.revision >= 2n) return import_buffer24.Buffer.concat([head(2), unsignedBigEndianV1(u3.revision, 4)]);
+  const head = (kind) => import_buffer26.Buffer.concat([import_buffer26.Buffer.from("CRU1"), import_buffer26.Buffer.from([kind]), unsignedBigEndianV1(rolesRevision, 8)]);
+  if (u3.kind === "schedule") return import_buffer26.Buffer.concat([head(1), encodeChainRulesV1(u3.rules)]);
+  if (u3.kind === "cancel" && u3.revision >= 2n) return import_buffer26.Buffer.concat([head(2), unsignedBigEndianV1(u3.revision, 4)]);
   throw new TypeError("Invalid chain rules upgrade");
 }
 function prepareChainRulesUpgradeRequestV1(input) {
@@ -10820,99 +12170,143 @@ function prepareChainRulesUpgradeRequestV1(input) {
     payload: encodeChainRulesUpgradeV1(input.rolesRevision, input.upgrade)
   });
 }
+function rolePreflightDigestV1(input) {
+  const error = chainRulesSuccessorErrorV1(input.rules, input.next);
+  if (error || input.next.protocolVersion !== 1 || input.height < input.rules.effectiveHeight || input.height >= input.next.effectiveHeight || input.rolesRevision <= 0n)
+    throw new TypeError(error ?? "Invalid V1 preflight height or revision");
+  const accounts = /* @__PURE__ */ new Set();
+  if (input.roles.length !== PROTECTED_ROLES_V3.length) throw new TypeError("Expected nine protected roles");
+  const rows = PROTECTED_ROLES_V3.map((role) => {
+    const row = input.roles.find((r) => r.role === role);
+    if (!row || row.frozen !== false || row.multisigRevision <= 0n || row.multisig.threshold < 2 || row.slot !== null && ![2, 3, 4, 5].includes(row.slot.outcome))
+      throw new TypeError(`Missing, frozen or pending role: ${role}`);
+    const account = accountBytes(row.account);
+    accounts.add(account.toString("hex"));
+    return import_buffer26.Buffer.concat([import_buffer26.Buffer.from([roleCode(role)]), account, unsignedBigEndianV1(row.multisigRevision, 8), encodeMultisigV1(row.multisig)]);
+  });
+  if (accounts.size !== rows.length) throw new TypeError("Duplicate role account");
+  return sha256Bytes(
+    import_buffer26.Buffer.from("Hydoria/role-preflight/v1\0"),
+    fixedHexV1(input.chainDomain, 32, "chain domain"),
+    unsignedBigEndianV1(input.height, 8),
+    unsignedBigEndianV1(input.rolesRevision, 8),
+    sha256Bytes(encodeChainRulesV1(input.rules)),
+    sha256Bytes(encodeChainRulesV1(input.next)),
+    ...rows
+  );
+}
+function verifyRolePreflightV1(input, proofs) {
+  const digest = rolePreflightDigestV1(input);
+  const signed = /* @__PURE__ */ new Set();
+  const members = new Set(input.roles.flatMap((r) => r.multisig.members));
+  if (proofs.length > members.size) throw new TypeError("Too many member proofs");
+  for (const proof of proofs) {
+    const signer = keyProofSignerV1(proof, digest);
+    if (!members.has(signer) || signed.has(signer)) throw new TypeError("Unknown or repeated role signer");
+    const scheme = KEY_SCHEMES_V1[proof.kind === "wallet" ? "secp256k1" : proof.kind].byte;
+    if (scheme !== KEY_SCHEMES_V1.mldsa65.byte && !input.next.keys.account.allowed.includes(scheme)) throw new TypeError("Signer unavailable under proposed rules");
+    signed.add(signer);
+  }
+  return input.roles.map(({ role, multisig }) => {
+    const count2 = multisig.members.filter((m) => signed.has(m)).length;
+    if (count2 < multisig.threshold) throw new TypeError(`Insufficient surviving quorum: ${role}`);
+    const overlaps = input.roles.filter((other) => other.role !== role && other.multisig.members.some((m) => multisig.members.includes(m)));
+    return { role, count: count2, threshold: multisig.threshold, sharedWith: overlaps.map((r) => r.role) };
+  });
+}
 
 // src/products/perp-views.ts
-var import_buffer25 = __toESM(require_buffer(), 1);
+var import_buffer27 = __toESM(require_buffer(), 1);
 var PERP_VIEW_HISTORY_READ = 128;
 function perpUserViewKeyV1(account) {
-  return import_buffer25.Buffer.concat([import_buffer25.Buffer.from("USR"), accountBytes(account)]);
+  return import_buffer27.Buffer.concat([import_buffer27.Buffer.from("USR"), accountBytes(account)]);
 }
 function perpFillsKeyV1(account, after) {
-  const key = import_buffer25.Buffer.concat([import_buffer25.Buffer.from("FIL"), accountBytes(account)]);
+  const key = import_buffer27.Buffer.concat([import_buffer27.Buffer.from("FIL"), accountBytes(account)]);
   if (after === void 0) return key;
   if (typeof after !== "bigint" || after < 0n || after >= 1n << 64n) throw new TypeError("after must be a u64");
-  const height = import_buffer25.Buffer.alloc(8);
+  const height = import_buffer27.Buffer.alloc(8);
   height.writeBigUInt64BE(after);
-  return import_buffer25.Buffer.concat([key, height]);
+  return import_buffer27.Buffer.concat([key, height]);
 }
 function perpFundingKeyV1(account) {
-  return import_buffer25.Buffer.concat([import_buffer25.Buffer.from("FND"), accountBytes(account)]);
+  return import_buffer27.Buffer.concat([import_buffer27.Buffer.from("FND"), accountBytes(account)]);
 }
 function perpMarketFundingKeyV1(market3) {
-  return import_buffer25.Buffer.concat([import_buffer25.Buffer.from("MFD"), fixedHexV1(market3, 32, "market")]);
+  return import_buffer27.Buffer.concat([import_buffer27.Buffer.from("MFD"), fixedHexV1(market3, 32, "market")]);
 }
 var PERP_BOOK_LEVELS = 20;
 function perpBookKeyV1(market3) {
-  return import_buffer25.Buffer.concat([import_buffer25.Buffer.from("BOK"), fixedHexV1(market3, 32, "market")]);
+  return import_buffer27.Buffer.concat([import_buffer27.Buffer.from("BOK"), fixedHexV1(market3, 32, "market")]);
 }
 var PERP_CANDLE_INTERVALS = ["1m", "5m", "15m", "1h", "4h", "1d"];
 function perpCandlesKeyV1(market3, interval, fromMs) {
-  const key = import_buffer25.Buffer.concat([import_buffer25.Buffer.from("CDL"), fixedHexV1(market3, 32, "market"), import_buffer25.Buffer.from([intervalCode(interval)])]);
+  const key = import_buffer27.Buffer.concat([import_buffer27.Buffer.from("CDL"), fixedHexV1(market3, 32, "market"), import_buffer27.Buffer.from([intervalCode(interval)])]);
   if (fromMs === void 0) return key;
   if (typeof fromMs !== "bigint" || fromMs < 0n || fromMs >= 1n << 64n) throw new TypeError("fromMs must be a u64");
-  const from = import_buffer25.Buffer.alloc(8);
+  const from = import_buffer27.Buffer.alloc(8);
   from.writeBigUInt64BE(fromMs);
-  return import_buffer25.Buffer.concat([key, from]);
+  return import_buffer27.Buffer.concat([key, from]);
 }
 var PERP_MARKET_PAGE = 256;
 function marketPage(tag, after, limit) {
   if (!Number.isInteger(limit) || limit < 1 || limit > PERP_MARKET_PAGE)
     throw new TypeError(`limit must be 1..${PERP_MARKET_PAGE}`);
-  const count2 = import_buffer25.Buffer.alloc(2);
+  const count2 = import_buffer27.Buffer.alloc(2);
   count2.writeUInt16BE(limit);
-  return import_buffer25.Buffer.concat([import_buffer25.Buffer.from(tag), fixedHexV1(after, 32, "after"), count2]);
+  return import_buffer27.Buffer.concat([import_buffer27.Buffer.from(tag), fixedHexV1(after, 32, "after"), count2]);
 }
 function perpMarketContextsKeyV1(after = "00".repeat(32), limit = PERP_MARKET_PAGE) {
   return marketPage("CTX", after, limit);
 }
 function perpMarketContextKeyV1(market3) {
-  return import_buffer25.Buffer.concat([import_buffer25.Buffer.from("CTX"), fixedHexV1(market3, 32, "market")]);
+  return import_buffer27.Buffer.concat([import_buffer27.Buffer.from("CTX"), fixedHexV1(market3, 32, "market")]);
 }
 function perpMarketCatalogKeyV1(after = "00".repeat(32), limit = PERP_MARKET_PAGE) {
   return marketPage("PMI1", after, limit);
 }
 function perpMarketMetadataKeyV1(market3) {
-  return import_buffer25.Buffer.concat([import_buffer25.Buffer.from("PMI1"), fixedHexV1(market3, 32, "market")]);
+  return import_buffer27.Buffer.concat([import_buffer27.Buffer.from("PMI1"), fixedHexV1(market3, 32, "market")]);
 }
 function perpVaultKeyV1(dexId, asset) {
-  return import_buffer25.Buffer.concat([import_buffer25.Buffer.from("VLT"), u64Bytes(dexId, "dexId"), fixedHexV1(asset, 32, "asset")]);
+  return import_buffer27.Buffer.concat([import_buffer27.Buffer.from("VLT"), u64Bytes(dexId, "dexId"), fixedHexV1(asset, 32, "asset")]);
 }
 var PERP_TRADES_KEPT = 1024;
 function perpTradesKeyV1(market3, after) {
-  const key = import_buffer25.Buffer.concat([import_buffer25.Buffer.from("TRD"), fixedHexV1(market3, 32, "market")]);
-  return after === void 0 ? key : import_buffer25.Buffer.concat([key, u64Bytes(after, "after")]);
+  const key = import_buffer27.Buffer.concat([import_buffer27.Buffer.from("TRD"), fixedHexV1(market3, 32, "market")]);
+  return after === void 0 ? key : import_buffer27.Buffer.concat([key, u64Bytes(after, "after")]);
 }
 var PERP_ORDER_STATUS_KEPT = 262144;
 function perpOrderStatusKeyV1(order2) {
-  return import_buffer25.Buffer.concat([import_buffer25.Buffer.from("OST"), fixedHexV1(order2, 32, "order")]);
+  return import_buffer27.Buffer.concat([import_buffer27.Buffer.from("OST"), fixedHexV1(order2, 32, "order")]);
 }
 function perpOrderStatusByCloidKeyV1(account, market3, cloid) {
   if (typeof cloid !== "bigint" || cloid < 0n || cloid >= 1n << 128n) throw new TypeError("cloid must be a u128");
-  const bytes2 = import_buffer25.Buffer.alloc(16);
+  const bytes2 = import_buffer27.Buffer.alloc(16);
   bytes2.writeBigUInt64BE(cloid >> 64n);
   bytes2.writeBigUInt64BE(cloid & (1n << 64n) - 1n, 8);
-  return import_buffer25.Buffer.concat([import_buffer25.Buffer.from("OSC"), accountBytes(account), fixedHexV1(market3, 32, "market"), bytes2]);
+  return import_buffer27.Buffer.concat([import_buffer27.Buffer.from("OSC"), accountBytes(account), fixedHexV1(market3, 32, "market"), bytes2]);
 }
 function perpOracleKeyV1() {
-  return import_buffer25.Buffer.from("ORC");
+  return import_buffer27.Buffer.from("ORC");
 }
 var PERP_ORACLE_FEEDS_PAGE = 256;
 function perpOracleFeedsKeyV1(from = 0, limit = PERP_ORACLE_FEEDS_PAGE) {
   if (!Number.isInteger(from) || from < 0 || from > 4294967295) throw new TypeError("from must be a u32");
   if (!Number.isInteger(limit) || limit < 1 || limit > PERP_ORACLE_FEEDS_PAGE)
     throw new TypeError(`limit must be 1..=${PERP_ORACLE_FEEDS_PAGE}`);
-  const key = import_buffer25.Buffer.alloc(9);
+  const key = import_buffer27.Buffer.alloc(9);
   key.write("ORC", "ascii");
   key.writeUInt32BE(from, 3);
   key.writeUInt16BE(limit, 7);
   return key;
 }
 function perpDexOracleKeyV1(dexId) {
-  return import_buffer25.Buffer.concat([import_buffer25.Buffer.from("DXO"), u64Bytes(dexId, "dexId")]);
+  return import_buffer27.Buffer.concat([import_buffer27.Buffer.from("DXO"), u64Bytes(dexId, "dexId")]);
 }
 function u64Bytes(value, label) {
   if (typeof value !== "bigint" || value < 0n || value >= 1n << 64n) throw new TypeError(`${label} must be a u64`);
-  const bytes2 = import_buffer25.Buffer.alloc(8);
+  const bytes2 = import_buffer27.Buffer.alloc(8);
   bytes2.writeBigUInt64BE(value);
   return bytes2;
 }
@@ -10956,7 +12350,7 @@ var ViewReader = class extends ExactNativeReaderV3 {
   }
 };
 function tagged(bytes2, tag) {
-  const reader3 = new ViewReader(import_buffer25.Buffer.from(bytes2));
+  const reader3 = new ViewReader(import_buffer27.Buffer.from(bytes2));
   if (reader3.take(4).toString("ascii") !== tag) throw new TypeError(`Expected Perp view ${tag}`);
   return reader3;
 }
@@ -11074,6 +12468,29 @@ function decodePerpFundingV1(bytes2) {
   }));
   r.finish();
   return entries;
+}
+function decodePerpRiskRecordV1(bytes2) {
+  const r = new ViewReader(import_buffer27.Buffer.from(bytes2));
+  const tag = r.take(4).toString("ascii");
+  const head = { episode: r.hash(), parentRoot: r.hash(), principalScope: r.hash() };
+  let record;
+  if (tag === "ADP5") {
+    record = { ...head, kind: "deleverage", donorScope: r.hash(), lots: r.u128(), transferredAtoms: r.u128() };
+  } else if (tag === "HTP1") {
+    record = {
+      ...head,
+      kind: "takeover",
+      inventoryScope: r.hash(),
+      markAtoms: r.u128(),
+      hedgedLots: r.u128(),
+      takenLots: r.u128(),
+      penaltyAtoms: r.u128(),
+      borrowedAtoms: r.u128(),
+      limit: pick(["none", "budget", "maintenance", "flow", "family", "closed"], r.u8())
+    };
+  } else throw new TypeError("Expected Perp risk record ADP5 or HTP1");
+  r.finish();
+  return Object.freeze(record);
 }
 function decodePerpMarketFundingV1(bytes2) {
   const r = tagged(bytes2, "PMF1");
@@ -11299,17 +12716,17 @@ function decodePerpStreamFrameV1(text) {
 }
 function hexBytes(value) {
   if (value.length % 2 !== 0 || !/^[0-9a-f]*$/.test(value)) throw new TypeError("Invalid Perp stream value");
-  return import_buffer25.Buffer.from(value, "hex");
+  return import_buffer27.Buffer.from(value, "hex");
 }
 function frameMarket(market3) {
   if (typeof market3 !== "string") throw new TypeError("Invalid Perp stream market");
   return fixedHexV1(market3, 32, "market").toString("hex");
 }
 function perpFeesKeyV1(account, asset) {
-  return import_buffer25.Buffer.concat([import_buffer25.Buffer.from("PFA"), accountBytes(account), fixedHexV1(asset, 32, "asset")]);
+  return import_buffer27.Buffer.concat([import_buffer27.Buffer.from("PFA"), accountBytes(account), fixedHexV1(asset, 32, "asset")]);
 }
 function decodePerpFeesV1(bytes2) {
-  if (!import_buffer25.Buffer.from(bytes2).subarray(0, 4).equals(import_buffer25.Buffer.from("PFA1"))) throw new TypeError("Invalid PFA1 tag");
+  if (!import_buffer27.Buffer.from(bytes2).subarray(0, 4).equals(import_buffer27.Buffer.from("PFA1"))) throw new TypeError("Invalid PFA1 tag");
   const r = tagged(bytes2, "PFA1");
   const result = {
     height: r.u64(),
@@ -11329,10 +12746,10 @@ function decodePerpFeesV1(bytes2) {
   return result;
 }
 function perpAgentsKeyV1(account) {
-  return import_buffer25.Buffer.concat([import_buffer25.Buffer.from("AGT"), accountBytes(account)]);
+  return import_buffer27.Buffer.concat([import_buffer27.Buffer.from("AGT"), accountBytes(account)]);
 }
 function decodePerpAgentsV1(bytes2) {
-  if (!import_buffer25.Buffer.from(bytes2).subarray(0, 4).equals(import_buffer25.Buffer.from("PAG4"))) throw new TypeError("Invalid PAG4 tag");
+  if (!import_buffer27.Buffer.from(bytes2).subarray(0, 4).equals(import_buffer27.Buffer.from("PAG4"))) throw new TypeError("Invalid PAG4 tag");
   const r = tagged(bytes2, "PAG4");
   const height = r.u64();
   const configs = Array.from({ length: r.u8() }, () => ({
@@ -11540,24 +12957,24 @@ function decodeSpotEffectsV1(bytes2) {
         break;
       }
       case 12: {
-        const id2 = r.uleb();
+        const id3 = r.uleb();
         const code = r.u8();
         const names = ["armed", "triggered", "cancelled", "expired", "oco_cancelled", "rejected", "finished", "started", "lot_changed"];
         const status = names[code - 1];
         if (status === void 0) throw new TypeError("Unknown Spot off-book status");
-        if (code === 2) out.push({ kind: "offbook_status", id: id2, status, oid: r.uleb() });
-        else if (code === 6) out.push({ kind: "offbook_status", id: id2, status, rejection: spotRejectionV1(r.u8()) });
-        else if (code === 7) out.push({ kind: "offbook_status", id: id2, status, filled: r.uleb() });
-        else out.push({ kind: "offbook_status", id: id2, status });
+        if (code === 2) out.push({ kind: "offbook_status", id: id3, status, oid: r.uleb() });
+        else if (code === 6) out.push({ kind: "offbook_status", id: id3, status, rejection: spotRejectionV1(r.u8()) });
+        else if (code === 7) out.push({ kind: "offbook_status", id: id3, status, filled: r.uleb() });
+        else out.push({ kind: "offbook_status", id: id3, status });
         break;
       }
       case 13: {
-        const id2 = r.uleb();
+        const id3 = r.uleb();
         const index = r.small(U32);
         const lots = r.uleb();
         const ok = r.u8();
-        if (ok === 0) out.push({ kind: "twap_slice", id: id2, index, lots, oid: r.uleb() });
-        else if (ok === 1) out.push({ kind: "twap_slice", id: id2, index, lots, rejection: spotRejectionV1(r.u8()) });
+        if (ok === 0) out.push({ kind: "twap_slice", id: id3, index, lots, oid: r.uleb() });
+        else if (ok === 1) out.push({ kind: "twap_slice", id: id3, index, lots, rejection: spotRejectionV1(r.u8()) });
         else throw new TypeError("Unknown TWAP slice result");
         break;
       }
@@ -11571,6 +12988,10 @@ function decodeSpotEffectsV1(bytes2) {
         const action = r.small(U32);
         const op = r.u8();
         out.push({ kind: "account_transfer", action, op, to: r.address(), asset: r.hex(32), amount: r.uleb() });
+        break;
+      }
+      case 17: {
+        out.push({ kind: "market_extended", market: r.small(U32), payer: r.address(), fee: r.uleb(), end: r.uleb() });
         break;
       }
       case 16: {
@@ -11615,11 +13036,11 @@ function decodeSpotActionResultV1(status, ops, modifies = /* @__PURE__ */ new Ma
 }
 
 // src/products/gas.ts
-var import_buffer26 = __toESM(require_buffer(), 1);
-var NATIVE_GAS_POLICY_KEY_V1 = import_buffer26.Buffer.from("CHR1NGP1");
+var import_buffer28 = __toESM(require_buffer(), 1);
+var NATIVE_GAS_POLICY_KEY_V1 = import_buffer28.Buffer.from("CHR1NGP1");
 function decodeNativeGasPolicyV1(bytes2) {
-  const r = new ExactNativeReaderV3(import_buffer26.Buffer.from(bytes2));
-  if (!r.take(4).equals(import_buffer26.Buffer.from("NGP1"))) throw new TypeError("Invalid NGP1 gas policy");
+  const r = new ExactNativeReaderV3(import_buffer28.Buffer.from(bytes2));
+  if (!r.take(4).equals(import_buffer28.Buffer.from("NGP1"))) throw new TypeError("Invalid NGP1 gas policy");
   const revision2 = r.u64(), effectiveHeight = r.u64(), pricePerUnit = r.u128();
   r.finish();
   if (!revision2 || !effectiveHeight || !pricePerUnit) throw new TypeError("Invalid NGP1 gas policy");
@@ -11627,8 +13048,8 @@ function decodeNativeGasPolicyV1(bytes2) {
 }
 function prepareNativeGasPolicyRequestV1(input) {
   if (input.rolesRevision <= 0n || input.pricePerUnit <= 0n) throw new TypeError("Invalid Native gas policy");
-  const payload2 = import_buffer26.Buffer.concat([
-    import_buffer26.Buffer.from("NGS1"),
+  const payload2 = import_buffer28.Buffer.concat([
+    import_buffer28.Buffer.from("NGS1"),
     unsignedBigEndianV1(input.rolesRevision, 8),
     unsignedBigEndianV1(input.expectedRevision, 8),
     unsignedBigEndianV1(input.pricePerUnit, 16)
@@ -11637,7 +13058,7 @@ function prepareNativeGasPolicyRequestV1(input) {
 }
 
 // src/products/listing.ts
-var import_buffer27 = __toESM(require_buffer(), 1);
+var import_buffer29 = __toESM(require_buffer(), 1);
 var COUNCIL_HOLD_HEIGHTS = 108e4;
 var MAX_FEE_PPM = 5e4;
 var MAX_SPOT_PAIRS = 1 << 20;
@@ -11650,14 +13071,14 @@ var MAX_FEE_TIERS2 = 8;
 var MAX_REBATE_TIERS2 = 4;
 var MAX_REBATE_PPM = 1e3;
 var u2 = unsignedBigEndianV1;
-var ascii3 = (text) => import_buffer27.Buffer.from(text, "ascii");
+var ascii3 = (text) => import_buffer29.Buffer.from(text, "ascii");
 function u322(value, label) {
   if (!Number.isInteger(value) || value < 0 || value > 4294967295) throw new TypeError(`Invalid ${label}`);
   return u2(BigInt(value), 4);
 }
 function encodeTerms(terms) {
   if (terms.makerFeePpm > MAX_FEE_PPM || terms.takerFeePpm > MAX_FEE_PPM || terms.maxMatchSteps === 0 || terms.maxMatchSteps > 1024 || terms.maxLevelsPerSide === 0 || terms.maxOrders === 0 || terms.maxOrdersPerOwner === 0) throw new TypeError("Invalid Spot pair terms");
-  return import_buffer27.Buffer.concat([
+  return import_buffer29.Buffer.concat([
     u322(terms.makerFeePpm, "maker fee"),
     u322(terms.takerFeePpm, "taker fee"),
     u322(terms.maxMatchSteps, "match steps"),
@@ -11668,7 +13089,7 @@ function encodeTerms(terms) {
 }
 function encodeSpotListingPolicyV1(policy) {
   if (policy.revision <= 0n || !Number.isInteger(policy.maxMarkets) || policy.maxMarkets <= 0 || policy.maxMarkets > MAX_SPOT_PAIRS) throw new TypeError("Invalid Spot listing policy");
-  return import_buffer27.Buffer.concat([
+  return import_buffer29.Buffer.concat([
     ascii3("LSP1"),
     u2(policy.revision, 8),
     u2(policy.pairFee, 16),
@@ -11683,14 +13104,14 @@ function checkFeeTiers(value) {
 }
 function encodeSpotFeeTiersV1(value) {
   checkFeeTiers(value);
-  return import_buffer27.Buffer.concat([
+  return import_buffer29.Buffer.concat([
     ascii3("LFT1"),
     u2(value.revision, 8),
     fixedHexV1(value.volumeAsset, 32, "volume asset", true),
-    import_buffer27.Buffer.from([value.tiers.length]),
-    ...value.tiers.map((t) => import_buffer27.Buffer.concat([u2(t.minVolume, 16), u322(t.takerMultPpm, "taker multiplier"), u322(t.makerMultPpm, "maker multiplier")])),
-    import_buffer27.Buffer.from([value.rebates.length]),
-    ...value.rebates.map((r) => import_buffer27.Buffer.concat([u322(r.minMakerSharePpm, "maker share"), u322(r.rebatePpm, "rebate")]))
+    import_buffer29.Buffer.from([value.tiers.length]),
+    ...value.tiers.map((t) => import_buffer29.Buffer.concat([u2(t.minVolume, 16), u322(t.takerMultPpm, "taker multiplier"), u322(t.makerMultPpm, "maker multiplier")])),
+    import_buffer29.Buffer.from([value.rebates.length]),
+    ...value.rebates.map((r) => import_buffer29.Buffer.concat([u322(r.minMakerSharePpm, "maker share"), u322(r.rebatePpm, "rebate")]))
   ]);
 }
 function market2(value, label) {
@@ -11701,63 +13122,67 @@ function encodeLabsAssetOpV1(op) {
   let body;
   switch (op.kind) {
     case "set-registration-fee":
-      body = import_buffer27.Buffer.concat([import_buffer27.Buffer.from([1]), u2(op.amount, 16)]);
+      body = import_buffer29.Buffer.concat([import_buffer29.Buffer.from([1]), u2(op.amount, 16)]);
       break;
     case "set-asset-availability":
       if (op.expectedAssetRevision <= 0n) throw new TypeError("Invalid asset revision");
-      body = import_buffer27.Buffer.concat([
-        import_buffer27.Buffer.from([2]),
+      body = import_buffer29.Buffer.concat([
+        import_buffer29.Buffer.from([2]),
         fixedHexV1(op.asset, 32, "asset", true),
         u2(op.expectedAssetRevision, 8),
-        import_buffer27.Buffer.from([op.available ? 1 : 0])
+        import_buffer29.Buffer.from([op.available ? 1 : 0])
       ]);
       break;
     case "clear-asset-restriction":
-      body = import_buffer27.Buffer.concat([import_buffer27.Buffer.from([3]), fixedHexV1(op.asset, 32, "asset", true)]);
+      body = import_buffer29.Buffer.concat([import_buffer29.Buffer.from([3]), fixedHexV1(op.asset, 32, "asset", true)]);
       break;
     case "set-quote-asset":
-      body = import_buffer27.Buffer.concat([import_buffer27.Buffer.from([4]), fixedHexV1(op.asset, 32, "asset", true), import_buffer27.Buffer.from([op.enabled ? 1 : 0])]);
+      body = import_buffer29.Buffer.concat([import_buffer29.Buffer.from([4]), fixedHexV1(op.asset, 32, "asset", true), import_buffer29.Buffer.from([op.enabled ? 1 : 0])]);
       break;
     case "set-spot-listing-policy":
-      body = import_buffer27.Buffer.concat([import_buffer27.Buffer.from([5]), encodeSpotListingPolicyV1(op.policy)]);
+      body = import_buffer29.Buffer.concat([import_buffer29.Buffer.from([5]), encodeSpotListingPolicyV1(op.policy)]);
       break;
     case "set-spot-market-status": {
       const status = STATUSES.indexOf(op.status);
       if (status < 0 || status > 1) throw new TypeError("Invalid Spot market status");
-      body = import_buffer27.Buffer.concat([import_buffer27.Buffer.from([6]), market2(op.market, "Spot market"), import_buffer27.Buffer.from([status])]);
+      body = import_buffer29.Buffer.concat([import_buffer29.Buffer.from([6]), market2(op.market, "Spot market"), import_buffer29.Buffer.from([status])]);
       break;
     }
     case "add-perp-settlement-asset":
-      body = import_buffer27.Buffer.concat([import_buffer27.Buffer.from([7]), fixedHexV1(op.asset, 32, "asset", true)]);
+      body = import_buffer29.Buffer.concat([import_buffer29.Buffer.from([7]), fixedHexV1(op.asset, 32, "asset", true)]);
       break;
     case "set-spot-market-fees":
       if (op.makerFeePpm > MAX_FEE_PPM || op.takerFeePpm > MAX_FEE_PPM) throw new TypeError("Invalid Spot market fees");
-      body = import_buffer27.Buffer.concat([
-        import_buffer27.Buffer.from([8]),
+      body = import_buffer29.Buffer.concat([
+        import_buffer29.Buffer.from([8]),
         market2(op.market, "Spot market"),
         u322(op.makerFeePpm, "maker fee"),
         u322(op.takerFeePpm, "taker fee")
       ]);
       break;
     case "set-spot-fee-tiers":
-      body = import_buffer27.Buffer.concat([import_buffer27.Buffer.from([9]), encodeSpotFeeTiersV1(op.tiers)]);
+      body = import_buffer29.Buffer.concat([import_buffer29.Buffer.from([9]), encodeSpotFeeTiersV1(op.tiers)]);
       break;
     case "execute-pending":
     case "cancel-pending":
       if (op.id <= 0n) throw new TypeError("Invalid pending change");
-      body = import_buffer27.Buffer.concat([import_buffer27.Buffer.from([op.kind === "execute-pending" ? 10 : 11]), u2(op.id, 8)]);
+      body = import_buffer29.Buffer.concat([import_buffer29.Buffer.from([op.kind === "execute-pending" ? 10 : 11]), u2(op.id, 8)]);
       break;
     case "set-quote-quota-rate":
-      body = import_buffer27.Buffer.concat([import_buffer27.Buffer.from([12]), fixedHexV1(op.asset, 32, "asset", true), encodeQuoteQuotaRateBodyV1(op.rate)]);
+      body = import_buffer29.Buffer.concat([import_buffer29.Buffer.from([12]), fixedHexV1(op.asset, 32, "asset", true), encodeQuoteQuotaRateBodyV1(op.rate)]);
       break;
     case "set-spot-market-lot":
       if (!Number.isInteger(op.lotExponent) || op.lotExponent < 0 || op.lotExponent > MAX_LOT_EXPONENT)
         throw new TypeError("Invalid Spot lot");
-      body = import_buffer27.Buffer.concat([import_buffer27.Buffer.from([14]), market2(op.market, "Spot market"), import_buffer27.Buffer.from([op.lotExponent])]);
+      body = import_buffer29.Buffer.concat([import_buffer29.Buffer.from([14]), market2(op.market, "Spot market"), import_buffer29.Buffer.from([op.lotExponent])]);
+      break;
+    case "set-market-limits":
+      if (op.annual <= 0n || op.daily <= 0n || op.daily * 3n >= 1n << 128n) throw new RangeError("Invalid market turnover threshold");
+      body = import_buffer29.Buffer.concat([import_buffer29.Buffer.from([15]), fixedHexV1(op.asset, 32, "asset", true), u2(op.annual, 16), u2(op.daily, 16)]);
       break;
     case "set-quote-minimum-order":
       if (op.amount <= 0n) throw new TypeError("Invalid minimum order");
-      body = import_buffer27.Buffer.concat([import_buffer27.Buffer.from([13]), fixedHexV1(op.asset, 32, "asset", true), u2(op.amount, 16)]);
+      body = import_buffer29.Buffer.concat([import_buffer29.Buffer.from([13]), fixedHexV1(op.asset, 32, "asset", true), u2(op.amount, 16)]);
       break;
     default:
       throw new TypeError("Unsupported Labs asset control");
@@ -11766,68 +13191,68 @@ function encodeLabsAssetOpV1(op) {
 }
 function encodeQuoteQuotaRateBodyV1(rate) {
   if (!Number.isInteger(rate.shift) || rate.shift < 0 || rate.shift > 38) throw new TypeError("Invalid quota rate shift");
-  return import_buffer27.Buffer.concat([u2(rate.numerator, 8), import_buffer27.Buffer.from([rate.shift])]);
+  return import_buffer29.Buffer.concat([u2(rate.numerator, 8), import_buffer29.Buffer.from([rate.shift])]);
 }
 function encodeQuoteQuotaRateV1(rate) {
-  return import_buffer27.Buffer.concat([import_buffer27.Buffer.from("LQR1", "ascii"), encodeQuoteQuotaRateBodyV1(rate)]);
+  return import_buffer29.Buffer.concat([import_buffer29.Buffer.from("LQR1", "ascii"), encodeQuoteQuotaRateBodyV1(rate)]);
 }
 function decodeQuoteQuotaRateV1(bytes2) {
-  const r = new Reader5(import_buffer27.Buffer.from(bytes2), "LQR1");
+  const r = new Reader5(import_buffer29.Buffer.from(bytes2), "LQR1");
   const rate = Object.freeze({ numerator: r.uint(8), shift: r.num(1) });
   r.finish();
   encodeQuoteQuotaRateBodyV1(rate);
   return rate;
 }
 function quoteQuotaRateKeyV1(asset) {
-  return import_buffer27.Buffer.concat([import_buffer27.Buffer.from("LQR1", "ascii"), fixedHexV1(asset, 32, "asset", true)]);
+  return import_buffer29.Buffer.concat([import_buffer29.Buffer.from("LQR1", "ascii"), fixedHexV1(asset, 32, "asset", true)]);
 }
 function encodeLabsAssetControlV1(rolesRevision, op) {
   if (rolesRevision <= 0n) throw new TypeError("Invalid roles revision");
-  return import_buffer27.Buffer.concat([ascii3("LAC1"), u2(rolesRevision, 8), encodeLabsAssetOpV1(op)]);
+  return import_buffer29.Buffer.concat([ascii3("LAC1"), u2(rolesRevision, 8), encodeLabsAssetOpV1(op)]);
 }
 function councilHold(reason, holdHeights) {
   if (!Number.isInteger(reason) || reason <= 0 || reason > 65535) throw new TypeError("Invalid Council reason");
   if (!Number.isInteger(holdHeights) || holdHeights < 0 || holdHeights > COUNCIL_HOLD_HEIGHTS)
     throw new TypeError("Invalid Council hold");
-  return import_buffer27.Buffer.concat([u2(BigInt(reason), 2), u2(BigInt(holdHeights), 4)]);
+  return import_buffer29.Buffer.concat([u2(BigInt(reason), 2), u2(BigInt(holdHeights), 4)]);
 }
 function decodeCouncilHoldV1(bytes2) {
-  const r = new Reader5(import_buffer27.Buffer.from(bytes2), "CHD1");
+  const r = new Reader5(import_buffer29.Buffer.from(bytes2), "CHD1");
   const hold = Object.freeze({ untilHeight: r.uint(8), reason: r.num(2), count: r.num(4) });
   r.finish();
   if (hold.untilHeight === 0n || hold.reason === 0 || hold.count === 0) throw new TypeError("Invalid Council hold");
   return hold;
 }
 function councilAccountHoldKeyV1(account) {
-  return import_buffer27.Buffer.concat([ascii3("CFH1"), accountBytes(account)]);
+  return import_buffer29.Buffer.concat([ascii3("CFH1"), accountBytes(account)]);
 }
 function councilPairHoldKeyV1(market3) {
-  return import_buffer27.Buffer.concat([ascii3("CPH1"), u2(BigInt(market3), 4)]);
+  return import_buffer29.Buffer.concat([ascii3("CPH1"), u2(BigInt(market3), 4)]);
 }
 function encodeCouncilControlV1(rolesRevision, op) {
   if (rolesRevision <= 0n) throw new TypeError("Invalid roles revision");
   let body;
   switch (op.kind) {
     case "freeze-account":
-      body = import_buffer27.Buffer.concat([import_buffer27.Buffer.from([1]), accountBytes(op.account), councilHold(op.reason, op.holdHeights)]);
+      body = import_buffer29.Buffer.concat([import_buffer29.Buffer.from([1]), accountBytes(op.account), councilHold(op.reason, op.holdHeights)]);
       break;
     case "unfreeze-account":
-      body = import_buffer27.Buffer.concat([import_buffer27.Buffer.from([2]), accountBytes(op.account)]);
+      body = import_buffer29.Buffer.concat([import_buffer29.Buffer.from([2]), accountBytes(op.account)]);
       break;
     case "suspend-spot-pair":
-      body = import_buffer27.Buffer.concat([import_buffer27.Buffer.from([3]), market2(op.market, "Spot market"), councilHold(op.reason, op.holdHeights)]);
+      body = import_buffer29.Buffer.concat([import_buffer29.Buffer.from([3]), market2(op.market, "Spot market"), councilHold(op.reason, op.holdHeights)]);
       break;
     case "resume-spot-pair":
-      body = import_buffer27.Buffer.concat([import_buffer27.Buffer.from([4]), market2(op.market, "Spot market")]);
+      body = import_buffer29.Buffer.concat([import_buffer29.Buffer.from([4]), market2(op.market, "Spot market")]);
       break;
     case "veto-pending":
       if (op.id <= 0n) throw new TypeError("Invalid pending change");
-      body = import_buffer27.Buffer.concat([import_buffer27.Buffer.from([5]), u2(op.id, 8)]);
+      body = import_buffer29.Buffer.concat([import_buffer29.Buffer.from([5]), u2(op.id, 8)]);
       break;
     default:
       throw new TypeError("Unsupported Council control");
   }
-  return import_buffer27.Buffer.concat([ascii3("NCC1"), u2(rolesRevision, 8), body]);
+  return import_buffer29.Buffer.concat([ascii3("NCC1"), u2(rolesRevision, 8), body]);
 }
 function prepareCouncilControlRequestV1(input) {
   const payload2 = encodeCouncilControlV1(input.rolesRevision, input.op);
@@ -11842,7 +13267,7 @@ function encodeCreateSpotMarketV1(request) {
   const quote = fixedHexV1(request.quote, 32, "quote", true);
   const lot = request.lotExponent;
   if (base.equals(quote) || !Number.isInteger(lot) || lot < 0 || lot > MAX_LOT_EXPONENT) throw new TypeError("Invalid Spot pair");
-  return import_buffer27.Buffer.concat([ascii3("CSM1"), base, quote, import_buffer27.Buffer.from([lot]), u2(request.maxFee, 16)]);
+  return import_buffer29.Buffer.concat([ascii3("CSM1"), base, quote, import_buffer29.Buffer.from([lot]), u2(request.maxFee, 16)]);
 }
 var SPOT_PRICE_DECIMALS = 6;
 var MAX_LOT_EXPONENT = 38;
@@ -11905,13 +13330,13 @@ function readTerms(r) {
   });
 }
 function decodeSpotListingPolicyV1(bytes2) {
-  const r = new Reader5(import_buffer27.Buffer.from(bytes2), "LSP1");
+  const r = new Reader5(import_buffer29.Buffer.from(bytes2), "LSP1");
   const policy = Object.freeze({ revision: r.uint(8), pairFee: r.uint(16), terms: readTerms(r), maxMarkets: r.num(4) });
   r.finish();
   return policy;
 }
 function decodeSpotFeeTiersV1(bytes2) {
-  const r = new Reader5(import_buffer27.Buffer.from(bytes2), "LFT1");
+  const r = new Reader5(import_buffer29.Buffer.from(bytes2), "LFT1");
   const revision2 = r.uint(8), volumeAsset = r.hex(32);
   const tierCount = r.num(1);
   if (tierCount > MAX_FEE_TIERS2) throw new TypeError("Invalid Spot fee tiers");
@@ -11926,7 +13351,7 @@ function decodeSpotFeeTiersV1(bytes2) {
   return value;
 }
 function decodeSpotPairV1(bytes2) {
-  const r = new Reader5(import_buffer27.Buffer.from(bytes2), "LPR1");
+  const r = new Reader5(import_buffer29.Buffer.from(bytes2), "LPR1");
   const market3 = r.num(4), base = r.hex(32), quote = r.hex(32);
   const baseAtomsPerLot = r.uint(16), quoteAtomsPerTickLot = r.uint(16), minNotionalQuoteAtoms = r.uint(16);
   const terms = readTerms(r), feeAccount = r.address(), status = STATUSES[r.num(1)];
@@ -11947,8 +13372,8 @@ function decodeSpotPairV1(bytes2) {
     createdHeight
   });
 }
-function decodeLabsPendingV1(id2, bytes2) {
-  const buffer = import_buffer27.Buffer.from(bytes2);
+function decodeLabsPendingV1(id3, bytes2) {
+  const buffer = import_buffer29.Buffer.from(bytes2);
   const r = new Reader5(buffer, "LTP1");
   const etaMs = r.uint(8);
   const tag = r.num(1);
@@ -11959,6 +13384,8 @@ function decodeLabsPendingV1(id2, bytes2) {
     op = Object.freeze({ kind: "set-spot-market-fees", market: r.num(4), makerFeePpm: r.num(4), takerFeePpm: r.num(4) });
   } else if (tag === 9) {
     op = Object.freeze({ kind: "set-spot-fee-tiers", tiers: decodeSpotFeeTiersV1(r.take(buffer.length - 13)) });
+  } else if (tag === 15) {
+    op = Object.freeze({ kind: "set-market-limits", asset: r.take(32).toString("hex"), annual: r.uint(16), daily: r.uint(16) });
   } else if (tag === 14) {
     op = Object.freeze({ kind: "set-spot-market-lot", market: r.num(4), lotExponent: r.num(1) });
   } else if (tag === 12) {
@@ -11967,10 +13394,10 @@ function decodeLabsPendingV1(id2, bytes2) {
   } else throw new TypeError("Unknown pending Labs change");
   r.finish();
   if (etaMs === 0n || !buffer.subarray(12).equals(encodeLabsAssetOpV1(op))) throw new TypeError("Invalid pending Labs change");
-  return Object.freeze({ id: id2, etaMs, op });
+  return Object.freeze({ id: id3, etaMs, op });
 }
 function decodeAccountFreezesV1(bytes2) {
-  const r = new Reader5(import_buffer27.Buffer.from(bytes2), "AFZ1");
+  const r = new Reader5(import_buffer29.Buffer.from(bytes2), "AFZ1");
   const height = r.uint(8), count2 = r.num(2);
   if (count2 === 0 || count2 > MAX_FREEZES_PER_BLOCK) throw new TypeError("Invalid account freezes");
   const accounts = Array.from({ length: count2 }, () => r.address());
@@ -11979,7 +13406,7 @@ function decodeAccountFreezesV1(bytes2) {
   return Object.freeze({ height, accounts: Object.freeze(accounts) });
 }
 function decodeEvmRegisteredAssetV1(bytes2) {
-  const r = new Reader5(import_buffer27.Buffer.from(bytes2), "ERG1");
+  const r = new Reader5(import_buffer29.Buffer.from(bytes2), "ERG1");
   const asset = r.hex(32), token = r.address(), registrant = r.address(), created = r.address();
   const creator = /^0x0+$/.test(created) ? null : created;
   const codeHash = r.hex(32), decimals = r.num(1);
@@ -11988,7 +13415,7 @@ function decodeEvmRegisteredAssetV1(bytes2) {
   r.finish();
   return Object.freeze({ asset, token, registrant, creator, codeHash, decimals, observationHeight, name, symbol: symbol2 });
 }
-var charter = (key) => import_buffer27.Buffer.concat([ascii3("CHR1"), key]);
+var charter = (key) => import_buffer29.Buffer.concat([ascii3("CHR1"), key]);
 async function readSpotListingPolicyV1(client, signal) {
   const { value } = await client.read("native", charter(ascii3("LSP1")), signal);
   return value === null ? null : decodeSpotListingPolicyV1(value);
@@ -12000,14 +13427,14 @@ async function readSpotFeeTiersV1(client, signal) {
 async function readLabsPendingV1(client, from = 1n, signal) {
   const latest = (await client.read("native", charter(ascii3("LTN1")), signal)).value;
   const pending = [];
-  for (let id2 = from; latest !== null && id2 <= BigInt(`0x${latest.toString("hex")}`); id2 += 1n) {
-    const { value } = await client.read("native", charter(import_buffer27.Buffer.concat([ascii3("LTP1"), u2(id2, 8)])), signal);
-    if (value !== null) pending.push(decodeLabsPendingV1(id2, value));
+  for (let id3 = from; latest !== null && id3 <= BigInt(`0x${latest.toString("hex")}`); id3 += 1n) {
+    const { value } = await client.read("native", charter(import_buffer29.Buffer.concat([ascii3("LTP1"), u2(id3, 8)])), signal);
+    if (value !== null) pending.push(decodeLabsPendingV1(id3, value));
   }
   return pending;
 }
 async function readSpotQuoteAssetV1(client, asset, signal) {
-  const { value } = await client.read("native", charter(import_buffer27.Buffer.concat([ascii3("LQA1"), fixedHexV1(asset, 32, "asset", true)])), signal);
+  const { value } = await client.read("native", charter(import_buffer29.Buffer.concat([ascii3("LQA1"), fixedHexV1(asset, 32, "asset", true)])), signal);
   if (value === null) return false;
   if (value.length !== 13 || value.subarray(0, 4).toString("ascii") !== "LQA1" || value[12] > 1)
     throw new TypeError("Invalid quote asset record");
@@ -12018,11 +13445,11 @@ async function readRegisteredAssetCountV1(client, signal) {
   return value === null ? 0n : BigInt(`0x${value.toString("hex")}`);
 }
 async function readRegisteredAssetAtV1(client, sequence, signal) {
-  const { value } = await client.read("native", import_buffer27.Buffer.concat([ascii3("CRG1"), u2(sequence, 8)]), signal);
+  const { value } = await client.read("native", import_buffer29.Buffer.concat([ascii3("CRG1"), u2(sequence, 8)]), signal);
   return value === null ? null : decodeEvmRegisteredAssetV1(value);
 }
 async function readRegisteredAssetV1(client, asset, signal) {
-  const key = import_buffer27.Buffer.concat([ascii3("CRG1"), fixedHexV1(asset, 32, "asset", true)]);
+  const key = import_buffer29.Buffer.concat([ascii3("CRG1"), fixedHexV1(asset, 32, "asset", true)]);
   const { value } = await client.read("native", key, signal);
   return value === null ? null : decodeEvmRegisteredAssetV1(value);
 }
@@ -12044,19 +13471,79 @@ async function readSpotPairsV1(client, from = 0, limit = 256, signal) {
   };
   const pairs = [];
   for (let at = from; at < Math.min(count2, from + limit); at += 1) {
-    const { value } = await client.read("native", charter(import_buffer27.Buffer.concat([ascii3("LPR1"), market2(at, "Spot market")])), signal);
+    const { value } = await client.read("native", charter(import_buffer29.Buffer.concat([ascii3("LPR1"), market2(at, "Spot market")])), signal);
     if (value === null) throw new TypeError(`Missing Spot pair ${at}`);
     const pair = decodeSpotPairV1(value);
     pairs.push(Object.freeze({ ...pair, baseToken: await token(pair.base), quoteToken: await token(pair.quote) }));
   }
   return pairs;
 }
+function initialSpotPolicyV1(volumeAsset, decimals, maxMarkets, book) {
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 28) throw new RangeError("Invalid volume decimals");
+  const unit = 10n ** BigInt(decimals);
+  const fee = 10000n * 10n ** 18n;
+  const levels = [
+    [0, 700, 400],
+    [5e6, 600, 300],
+    [25e6, 500, 200],
+    [1e8, 400, 100],
+    [5e8, 350, 0],
+    [2e9, 300, 0],
+    [7e9, 250, 0]
+  ];
+  const tiers = levels.map(([volume, taker, maker]) => ({
+    minVolume: BigInt(volume) * unit,
+    takerMultPpm: Math.ceil(taker * PPM / 700),
+    makerMultPpm: maker * 2500
+  }));
+  const rebates = [5e3, 15e3, 3e4].map((minMakerSharePpm, i) => ({ minMakerSharePpm, rebatePpm: (i + 1) * 10 }));
+  const ops = [
+    { kind: "set-registration-fee", amount: fee },
+    { kind: "set-spot-listing-policy", policy: {
+      revision: 1n,
+      pairFee: fee,
+      maxMarkets,
+      terms: { ...book, makerFeePpm: 400, takerFeePpm: 700 }
+    } },
+    { kind: "set-spot-fee-tiers", tiers: { revision: 1n, volumeAsset, tiers, rebates } },
+    { kind: "set-market-limits", asset: volumeAsset, annual: 1000000n * unit, daily: 3000n * unit }
+  ];
+  for (const op of ops) encodeLabsAssetControlV1(1n, op);
+  return ops;
+}
+async function readMarketTermV1(client, request, signal) {
+  const key = marketTermKeyV1(request);
+  const { height, value } = await client.read(request.domain, key, signal);
+  return value === null ? null : decodeMarketTermV1(request.domain, height, value);
+}
+function marketTermKeyV1(request) {
+  return request.domain === "spot" ? import_buffer29.Buffer.concat([ascii3("SLV1"), u2(BigInt(request.market), 4)]) : import_buffer29.Buffer.concat([ascii3("PTY1"), fixedHexV1(request.market, 32, "market", true)]);
+}
+function decodeMarketTermV1(domain, height, value) {
+  const r = new ExactNativeReaderV3(import_buffer29.Buffer.from(value));
+  const startMs = r.u64(), renewalStartMs = r.u64(), endMs = r.u64();
+  const annual = r.u128(), volume = r.u128(), nextAnnual = r.u128();
+  if (startMs >= renewalStartMs || renewalStartMs >= endMs || annual === 0n || nextAnnual && volume < annual)
+    throw new TypeError("Invalid market term");
+  const term = { height, startMs, renewalStartMs, endMs, annual, volume, prepaid: nextAnnual !== 0n, nextAnnual };
+  if (domain === "perp") {
+    r.finish();
+    return { ...term, domain };
+  }
+  const sinceMs = r.uleb(64), daily = r.uleb(128), nextDaily = r.uleb(128), lastDay = r.uleb(64);
+  const buckets = Array.from({ length: 4 }, () => r.uleb(128));
+  const multiplier = r.u8();
+  r.finish();
+  if (!!nextDaily !== term.prepaid || !daily || sinceMs > startMs || multiplier !== 1 && multiplier !== 3)
+    throw new TypeError("Invalid Spot market term");
+  return { ...term, domain, sinceMs, daily, nextDaily, lastDay, buckets, multiplier };
+}
 
 // src/products/public-views.ts
-var import_buffer28 = __toESM(require_buffer(), 1);
+var import_buffer30 = __toESM(require_buffer(), 1);
 function reader2(bytes2, tag) {
-  const r = new ExactNativeReaderV3(import_buffer28.Buffer.from(bytes2));
-  if (!r.take(tag.length).equals(import_buffer28.Buffer.from(tag, "latin1")))
+  const r = new ExactNativeReaderV3(import_buffer30.Buffer.from(bytes2));
+  if (!r.take(tag.length).equals(import_buffer30.Buffer.from(tag, "latin1")))
     throw new TypeError(`Invalid ${tag} view`);
   return r;
 }
@@ -12137,7 +13624,7 @@ function decodePerpDexCatalogV1(bytes2) {
     if (r.take(4).toString("ascii") !== "PDX3" || dexId === 0n)
       throw new TypeError("Invalid DEX record");
     const name = decodePerpDexNameV1(r.take(8)), creator = r.account(), stakeAtoms = r.u128(), requiredStakeAtoms = r.u128(), feeShareBps = r.u16(), liveMarkets = r.u16(), unlockHeight = r.u64(), oracleUpdater = r.account(), oracleTimeMs = r.u64(), finesToday = { finedBps: r.u16(), outages: r.u16() };
-    if (finesToday.finedBps > 1e4 || feeShareBps > 6e3 || requiredStakeAtoms === 0n) throw new TypeError("Invalid DEX record");
+    if (finesToday.finedBps > 1e4 || feeShareBps > 3e4 || requiredStakeAtoms === 0n) throw new TypeError("Invalid DEX record");
     return {
       dexId,
       name,
@@ -12146,6 +13633,7 @@ function decodePerpDexCatalogV1(bytes2) {
       requiredStakeAtoms,
       feeShareBps,
       liveMarkets,
+      /** 0 active, 1 paid and closed, otherwise the earliest exit claim height. */
       unlockHeight,
       oracleUpdater,
       oracleTimeMs,
@@ -12161,7 +13649,7 @@ function decodePerpDexCatalogV1(bytes2) {
   return { height, dexes };
 }
 function decodeSpotDepthV1(bytes2) {
-  const r = new ExactNativeReaderV3(import_buffer28.Buffer.from(bytes2));
+  const r = new ExactNativeReaderV3(import_buffer30.Buffer.from(bytes2));
   const side2 = () => Array.from({ length: count(r, Number(r.uleb(16)), 3) }, () => ({
     priceTicks: r.uleb(64),
     sizeLots: r.uleb(128),
@@ -12172,7 +13660,7 @@ function decodeSpotDepthV1(bytes2) {
   return { bids, asks };
 }
 function decodeSpotOpenOrdersV1(bytes2) {
-  const r = new ExactNativeReaderV3(import_buffer28.Buffer.from(bytes2));
+  const r = new ExactNativeReaderV3(import_buffer30.Buffer.from(bytes2));
   const orders = Array.from({ length: count(r, Number(r.uleb(32)), 7) }, () => {
     const oid = r.uleb(64), side2 = r.u8(), priceTicks = r.uleb(64), remainingLots = r.uleb(64), sequence = r.uleb(64);
     if (side2 > 1) throw new TypeError("Invalid order side");
@@ -12196,8 +13684,8 @@ function decodeSpotOpenOrdersV1(bytes2) {
   return orders;
 }
 function decodeSpotOpenOrdersPageV1(bytes2) {
-  const b = import_buffer28.Buffer.from(bytes2);
-  if (b.length < 75 || b.length > 74 + 2 + 200 * 69 || !b.subarray(0, 4).equals(import_buffer28.Buffer.from("OPG1"))) throw new TypeError("Invalid Spot order page");
+  const b = import_buffer30.Buffer.from(bytes2);
+  if (b.length < 75 || b.length > 74 + 2 + 200 * 69 || !b.subarray(0, 4).equals(import_buffer30.Buffer.from("OPG1"))) throw new TypeError("Invalid Spot order page");
   const account = addressFromBytes(b.subarray(4, 24)), market3 = b.readUInt32BE(24), offset = b.readUInt32BE(28), limit = b.readUInt16BE(32), total = b.readBigUInt64BE(34), digest = b.subarray(42, 74).toString("hex");
   const orders = decodeSpotOpenOrdersV1(b.subarray(74));
   const remaining = total - BigInt(offset), expected = remaining < 0n ? 0n : remaining < BigInt(limit) ? remaining : BigInt(limit);
@@ -12271,9 +13759,9 @@ var HistoryClientV1 = class {
               throw new Error("Invalid execution bytes");
           if (r.id !== null && !/^[a-f0-9]{64}$/.test(r.id)) throw new Error("Invalid action id");
         } else if (row.kind === "projection") {
-          if (row.projection.module !== 200 || ![1, 2, 3].includes(row.projection.type) || !/^[a-f0-9]{38}$/.test(row.projection.account) || !/^(?:[a-f0-9]{2})+$/.test(row.projection.data))
+          if (row.projection.module !== 200 || ![1, 2, 3, 4].includes(row.projection.type) || !/^[a-f0-9]{40}$/.test(row.projection.account) || !/^(?:[a-f0-9]{2})+$/.test(row.projection.data))
             throw new Error("Invalid business projection");
-        } else if (!/^[a-f0-9]{38}$/.test(row.transfer.account) || !/^[a-f0-9]{64}$/.test(row.transfer.asset) || !/^\d+$/.test(row.transfer.amount))
+        } else if (!/^[a-f0-9]{40}$/.test(row.transfer.account) || !/^[a-f0-9]{64}$/.test(row.transfer.asset) || !/^\d+$/.test(row.transfer.amount))
           throw new Error("Invalid execution transfer");
         items.push(row);
       }
@@ -12288,7 +13776,7 @@ var HistoryClientV1 = class {
 };
 
 // src/products/spot-offbook.ts
-var import_buffer29 = __toESM(require_buffer(), 1);
+var import_buffer31 = __toESM(require_buffer(), 1);
 var HEADER_BYTES2 = 74;
 var MIN_ROW_BYTES = 34;
 var MAX_ROW_BYTES = 192;
@@ -12302,17 +13790,17 @@ function option(r) {
   return tag ? r.uleb(64) : null;
 }
 function order(r) {
-  const id2 = r.uleb(64), account = r.account(), market3 = Number(r.uleb(32));
+  const id3 = r.uleb(64), account = r.account(), market3 = Number(r.uleb(32));
   const sideTag = r.u8(), sizeLots = r.uleb(64), cloidTag = r.u8();
-  check(sideTag <= 1 && cloidTag <= 1 && id2 > 0n);
+  check(sideTag <= 1 && cloidTag <= 1 && id3 > 0n);
   const cloid = cloidTag ? r.u128() : null;
   const expiryHeight = option(r), parent = option(r), oco = option(r), stateTag = r.u8(), kindTag = r.u8();
   check(
-    stateTag <= 2 && (parent === null || parent > 0n) && (oco === null || oco > 0n && oco !== id2)
+    stateTag <= 2 && (parent === null || parent > 0n) && (oco === null || oco > 0n && oco !== id3)
   );
   const state = ["waiting", "armed", "running"][stateTag];
   const common = {
-    id: id2,
+    id: id3,
     account,
     market: market3,
     side: sideTag === 0 ? "buy" : "sell",
@@ -12381,11 +13869,11 @@ function spotOffbookNeedV1(order2, pair, quotes) {
   const price = order2.limitPriceTicks ?? (order2.kind === "trigger" ? order2.triggerPriceTicks === null ? null : through(order2.triggerPriceTicks, 1n, 10n) : quotes === void 0 ? null : through(quotes, 2n, 3n));
   if (price === null) return null;
   const notional = price * lots * pair.quoteAtomsPerTickLot;
-  const ppm = BigInt(Math.max(pair.terms.makerFeePpm, pair.terms.takerFeePpm));
+  const ppm = BigInt(Math.max(pair.terms.makerFeePpm, pair.terms.takerFeePpm)) * BigInt(pair.multiplier);
   return notional + (notional * ppm + 999999n) / 1000000n;
 }
 function decodeSpotOffbookV1(bytes2) {
-  const r = new ExactNativeReaderV3(import_buffer29.Buffer.from(bytes2)), n = Number(r.uleb(32));
+  const r = new ExactNativeReaderV3(import_buffer31.Buffer.from(bytes2)), n = Number(r.uleb(32));
   check(n <= (r.bytes.length - r.offset) / MIN_ROW_BYTES);
   const orders = Array.from({ length: n }, () => order(r));
   r.finish();
@@ -12393,9 +13881,9 @@ function decodeSpotOffbookV1(bytes2) {
   return orders;
 }
 function decodeSpotOffbookPageV1(bytes2) {
-  const b = import_buffer29.Buffer.from(bytes2);
+  const b = import_buffer31.Buffer.from(bytes2);
   check(
-    b.length >= HEADER_BYTES2 + 1 && b.length <= HEADER_BYTES2 + 2 + 200 * MAX_ROW_BYTES && b.subarray(0, 4).equals(import_buffer29.Buffer.from("OBP1"))
+    b.length >= HEADER_BYTES2 + 1 && b.length <= HEADER_BYTES2 + 2 + 200 * MAX_ROW_BYTES && b.subarray(0, 4).equals(import_buffer31.Buffer.from("OBP1"))
   );
   const account = addressFromBytes(b.subarray(4, 24)), market3 = b.readUInt32BE(24), offset = b.readUInt32BE(28), limit = b.readUInt16BE(32), total = b.readBigUInt64BE(34), digest = b.subarray(42, 74).toString("hex");
   const orders = decodeSpotOffbookV1(b.subarray(HEADER_BYTES2)), remaining = total - BigInt(offset);
@@ -12416,7 +13904,7 @@ function decodeSpotOffbookPageV1(bytes2) {
 }
 
 // src/products/perp-user-page.ts
-var import_buffer30 = __toESM(require_buffer(), 1);
+var import_buffer32 = __toESM(require_buffer(), 1);
 var PERP_USER_CATEGORIES = ["scopes", "orders", "conditions", "protections"];
 function check2(ok) {
   if (!ok) throw new TypeError("Invalid Perp user page");
@@ -12426,7 +13914,7 @@ function perpUserPageKeyV1(account, category, offset, limit) {
   check2(
     c >= 0 && Number.isInteger(offset) && offset >= 0 && offset <= 4294967295 && Number.isInteger(limit) && limit >= 1 && limit <= 200
   );
-  const out = import_buffer30.Buffer.alloc(31);
+  const out = import_buffer32.Buffer.alloc(31);
   out.write("UPG1");
   accountBytes(account).copy(out, 4);
   out[24] = c;
@@ -12435,9 +13923,9 @@ function perpUserPageKeyV1(account, category, offset, limit) {
   return out;
 }
 function decodePerpUserPageV1(bytes2) {
-  const b = import_buffer30.Buffer.from(bytes2);
+  const b = import_buffer32.Buffer.from(bytes2);
   check2(
-    b.length >= 87 && b.length <= 87 + 200 * 320 && b.subarray(0, 4).equals(import_buffer30.Buffer.from("UPG1")) && b.subarray(67, 71).equals(import_buffer30.Buffer.from("PUS2"))
+    b.length >= 87 && b.length <= 87 + 200 * 320 && b.subarray(0, 4).equals(import_buffer32.Buffer.from("UPG1")) && b.subarray(67, 71).equals(import_buffer32.Buffer.from("PUS2"))
   );
   const account = addressFromBytes(b.subarray(4, 24)), category = PERP_USER_CATEGORIES[b[24]], offset = b.readUInt32BE(25), limit = b.readUInt16BE(29), total = BigInt(b.readUInt32BE(31)), digest = b.subarray(35, 67).toString("hex");
   check2(category !== void 0 && !/^0x0+$/.test(account) && limit >= 1 && limit <= 200);
@@ -12478,7 +13966,7 @@ function decodePerpUserPageV1(bytes2) {
 }
 
 // src/products/perp-margin-page.ts
-var import_buffer31 = __toESM(require_buffer(), 1);
+var import_buffer33 = __toESM(require_buffer(), 1);
 var PERP_MARGIN_CATEGORIES = ["configs", "scopes", "members", "pools", "risks"];
 function check3(ok) {
   if (!ok) throw new TypeError("Invalid Perp margin page");
@@ -12488,7 +13976,7 @@ function perpMarginPageKeyV1(account, category, offset, limit) {
   check3(
     c >= 0 && Number.isInteger(offset) && offset >= 0 && offset <= 4294967295 && Number.isInteger(limit) && limit >= 1 && limit <= 50
   );
-  const out = import_buffer31.Buffer.alloc(31);
+  const out = import_buffer33.Buffer.alloc(31);
   out.write("APG1");
   accountBytes(account).copy(out, 4);
   out[24] = c;
@@ -12497,9 +13985,9 @@ function perpMarginPageKeyV1(account, category, offset, limit) {
   return out;
 }
 function decodePerpMarginPageV1(bytes2) {
-  const b = import_buffer31.Buffer.from(bytes2);
+  const b = import_buffer33.Buffer.from(bytes2);
   check3(
-    b.length >= 96 && b.length <= 96 + 50 * 2048 && b.subarray(0, 4).equals(import_buffer31.Buffer.from("APG1")) && b.subarray(67, 71).equals(import_buffer31.Buffer.from("PAG4"))
+    b.length >= 96 && b.length <= 96 + 50 * 2048 && b.subarray(0, 4).equals(import_buffer33.Buffer.from("APG1")) && b.subarray(67, 71).equals(import_buffer33.Buffer.from("PAG4"))
   );
   const account = addressFromBytes(b.subarray(4, 24)), category = PERP_MARGIN_CATEGORIES[b[24]], offset = b.readUInt32BE(25), limit = b.readUInt16BE(29), total = BigInt(b.readUInt32BE(31)), digest = b.subarray(35, 67).toString("hex");
   check3(category !== void 0 && !/^0x0+$/.test(account) && limit >= 1 && limit <= 50);
@@ -12522,6 +14010,7 @@ function decodePerpMarginPageV1(bytes2) {
 export {
   ADDRESS_BYTES,
   AGENT_CANCEL,
+  AGENT_KEY_ID_BYTES_V1,
   AGENT_TRADE,
   APPROVE_BUILDER_ACTION,
   CANCEL_TWAP_ACTION,
@@ -12538,6 +14027,7 @@ export {
   HALT_MARKET_ACTION,
   HistoryClientV1,
   INITIALIZE_POOL_RISK_ACTION,
+  KEY_SCHEMES_V1,
   LABS_TIMELOCK_MS,
   LIST_MARKET_ACTION,
   LIST_OFFICIAL_MARKET_ACTION,
@@ -12552,11 +14042,13 @@ export {
   MAX_AGENT_MARKETS,
   MAX_BUILDER_FEE_PPM,
   MAX_DEX_MARK_PRICES,
-  MAX_LANE_ACTION_BYTES_V3,
+  MAX_LANE_ACTION_BYTES_V1,
+  MAX_LANE_UNSIGNED_BYTES_V1,
   MAX_MARKET_FEE_PPM,
   MAX_MULTISIG_MEMBERS_V1,
   MAX_NATIVE_INTENT_BYTES_V2,
-  MAX_NATIVE_SPOT_ACTION_BYTES_V3,
+  MAX_NATIVE_LANE_ACTION_BYTES_V3,
+  MAX_NATIVE_QUORUM_FRAME_BYTES,
   MAX_NATIVE_SPOT_OPS_PER_ACTION_V3,
   MAX_PERP_DEX_NAME,
   MAX_REBATE_TIERS,
@@ -12569,6 +14061,7 @@ export {
   NATIVE_CONTROL_KINDS_V2,
   NATIVE_GAS_POLICY_KEY_V1,
   NATIVE_INTENT_RULES_KEY_V2,
+  NO_LANE_SIGNATURE_V1,
   PAUSE_MARKET_ACTION,
   PERP_ACTION_REJECTIONS_V1,
   PERP_ALL_MARKETS,
@@ -12599,9 +14092,11 @@ export {
   PROTOCOL_ADDRESSES,
   PUBLISH_MARKET_POLICY_ACTION,
   PUBLISH_MARKET_SPEC_ACTION,
+  RENEW_MARKET_ACTION,
   REQUEST_VAULT_WITHDRAWAL_ACTION,
   SET_AGENT_PERMISSIONS_ACTION,
   SET_ASSET_CONFIG_ACTION,
+  SET_BOOK_GRANT_ACTION,
   SET_CROSS_ELIGIBLE_ACTION,
   SET_CROSS_THRESHOLDS_ACTION,
   SET_DEX_FEE_SHARE_ACTION,
@@ -12610,7 +14105,6 @@ export {
   SET_DEX_POLICY_ACTION,
   SET_DEX_TAKEOVER_ACTION,
   SET_FEE_SCHEDULE_ACTION,
-  SET_MARKET_FEES_ACTION,
   SET_MARKET_MARGIN_ACTION,
   SET_MARKET_ORACLE_ACTION,
   SET_OI_POLICY_ACTION,
@@ -12635,7 +14129,9 @@ export {
   actionTypedDataV1,
   addressBytes,
   addressFromBytes,
-  agentPossessionMessageV1,
+  agentKeyIdV1,
+  agentPossessionDigestV1,
+  agentPossessionV1,
   assemblePerpLanePolicyV2,
   assembleSignedNativeIntentV2,
   assembleSpotOwnerFrameV1,
@@ -12644,9 +14140,9 @@ export {
   canonicalMultisigV1,
   chainRulesSuccessorErrorV1,
   checksumAddress,
+  consensusKeyPossessionBytesV1,
   councilAccountHoldKeyV1,
   councilPairHoldKeyV1,
-  createWebCryptoEd25519SignerV1,
   decodeAccountFreezesV1,
   decodeChainRulesV1,
   decodeCouncilHoldV1,
@@ -12658,6 +14154,7 @@ export {
   decodeHydoTransferReceiptV1,
   decodeKeyProofV1,
   decodeLabsPendingV1,
+  decodeMarketTermV1,
   decodeMultisigV1,
   decodeNativeAccountModeV1,
   decodeNativeAccountViewV1,
@@ -12668,6 +14165,7 @@ export {
   decodeNativeSignerNoncesV1,
   decodeNativeSpotActionV3,
   decodeNativeSpotFeesV3,
+  decodeNativeSpotQuotaV1,
   decodePerpActionResultV1,
   decodePerpAgentsV1,
   decodePerpAppliedV1,
@@ -12698,6 +14196,7 @@ export {
   decodePerpPendingChangesV1,
   decodePerpPoolRiskPolicyV1,
   decodePerpRiskParamsV1,
+  decodePerpRiskRecordV1,
   decodePerpStreamFrameV1,
   decodePerpTradesV1,
   decodePerpUserPageV1,
@@ -12710,6 +14209,7 @@ export {
   decodeProtectedRoleSlotV3,
   decodeProtectedRolesV3,
   decodeQuoteQuotaRateV1,
+  decodeSchemeKeyV1,
   decodeSpotActionResultV1,
   decodeSpotDepthV1,
   decodeSpotEffectsV1,
@@ -12722,10 +14222,10 @@ export {
   decodeSpotPairV1,
   decodeTreasuryQueueV1,
   decodeTreasuryResultV1,
+  decodeValidatorKeyReadV1,
   deriveEvmBlockBodyReferenceV1,
   ed25519ActionMessageV1,
   ed25519Address,
-  ed25519KeyProofV1,
   encodeApproveAgentV1,
   encodeChainRulesUpgradeV1,
   encodeChainRulesV1,
@@ -12735,6 +14235,7 @@ export {
   encodeLabsAssetControlV1,
   encodeMultisigV1,
   encodeNativeAvailabilityKeyV1,
+  encodeNativeConsensusKeyV1,
   encodeNativeOracleKeyV1,
   encodeNativeSpotActionV3,
   encodePerpCreateMarketV5,
@@ -12749,11 +14250,20 @@ export {
   encodePerpRiskParamsV1,
   encodeProtectedRoleControlV3,
   encodeQuoteQuotaRateV1,
+  encodeSchemeKeyV1,
+  encodeSchemeSignatureV1,
   encodeSetSubAccountV1,
   encodeSpotFeeTiersV1,
   encodeSpotListingPolicyV1,
   encodeTreasuryTransferV1,
+  fnDsa512Address,
+  fnDsa512KeyPair,
+  fnDsa512Sign,
+  fnDsa512SignerV1,
+  fnDsa512Verify,
   formatPerpMarketNameV1,
+  initialSpotPolicyV1,
+  inspectLaneFrameV1,
   inspectNativeHistoryRequestV3,
   inspectNativeIntentV2,
   inspectNativeSignedRequestV3,
@@ -12766,13 +14276,22 @@ export {
   isTerminalLaneStatusV3,
   keccak256,
   keyProofAddressV1,
+  keyProofMessageV1,
   keyProofSignerV1,
+  keyProofV1,
+  laneActionIdV1,
   laneActionIdV3,
+  lastRulesCancelHeightV1,
+  marketTermKeyV1,
+  mlDsa65Address,
+  mlDsa65SignerV1,
   nativeAccountModeKeyV1,
   nativeAccountViewKeyV1,
+  nativeAgentAuthorizedV1,
   nativeAgentLiveV1,
   nativeAgentSlotKeyV1,
   nativeIntentTypedDataV2,
+  nativeLaneSizeAllowed,
   nativeLedgerRevisionKeyV1,
   nativeLegIdV3,
   nativePerpLaneSigningDigestV1,
@@ -12784,16 +14303,19 @@ export {
   nativeSpotOffbookPageKeyV1,
   nativeSpotOpenOrdersKeyV3,
   nativeSpotOpenOrdersPageKeyV1,
+  nativeSpotQuotaKeyV1,
   nativeSpotScheduleCancelKeyV3,
   nativeSpotSigningDigestV3,
   nextNativeNonceV1,
   normalizePerpDexNameV1,
+  ownerLaneFrameV1,
   parseAddress,
   parsePerpMarketNameV1,
   perpActionRejectionV1,
   perpAgentsKeyV1,
   perpBookKeyV1,
   perpCandlesKeyV1,
+  perpDexLatestListingKeyV1,
   perpDexMarketIdV1,
   perpDexOracleKeyV1,
   perpFeesKeyV1,
@@ -12824,6 +14346,7 @@ export {
   posRevisionReadKeyV1,
   posValidatorReadKeyV1,
   posValidatorsReadKeyV1,
+  prepareAccountMigrationV2,
   prepareChainRulesUpgradeRequestV1,
   prepareCouncilControlRequestV1,
   prepareCreateSpotMarketRequestV1,
@@ -12837,6 +14360,7 @@ export {
   prepareNativeModuleControlRequestV1,
   prepareNativePosRequestV3,
   preparePerpLanePolicyV2,
+  preparePolicyAcceptanceV2,
   prepareProtectedRoleRequestV3,
   prepareSetCommitteeTargetSizeRequestV1,
   prepareSetValidatorJailRequestV1,
@@ -12846,6 +14370,7 @@ export {
   protectedRoleSlotKeyV3,
   quoteQuotaRateKeyV1,
   readLabsPendingV1,
+  readMarketTermV1,
   readPosEpochV1,
   readPosRevisionV1,
   readPosValidatorV1,
@@ -12858,16 +14383,23 @@ export {
   readSpotPairCountV1,
   readSpotPairsV1,
   readSpotQuoteAssetV1,
+  readValidatorKeyV1,
   retainNativeSignedRequestV3,
+  rolePreflightDigestV1,
+  schemeKeyAddressV1,
+  schemeKeyIdV1,
+  secp256k1SignerV1,
   signInDigestV1,
   signInSignerV1,
   signInTypedDataV1,
+  signLaneFrameV1,
   signNativeSpotActionV3,
   signPerpLaneAdminV1,
   signPerpLaneBusinessV1,
   signPerpLaneUnsignedV1,
   signingDomainSeparatorV1,
   sortMultisigProofsV1,
+  splitLaneFrameV1,
   spotLotExponentV1,
   spotOffbookNeedV1,
   spotPriceOnTickV1,
@@ -12878,8 +14410,11 @@ export {
   subAccountAddressV1,
   treasuryQueueKeyV1,
   treasuryResultKeyV1,
+  validatorKeyReadKeyV1,
   verifyEvmBlockBodyV1,
   verifyMultisigProofsV1,
+  verifyRolePreflightV1,
+  verifySchemeSignatureV1,
   walletAddress,
   walletProofFromSignatureV1
 };

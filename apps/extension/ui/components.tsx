@@ -29,7 +29,7 @@ export function ErrorText({ error }: { error: unknown }) {
   return <p className="err small" role="alert">{describeError(error)}</p>;
 }
 
-const ERRORS: Record<string, string> = {
+const errorMessages = (): Record<string, string> => ({
   WRONG_PASSWORD: tr('密码错误'),
   WEB_DENIED: tr('你没有允许这次访问'),
   ADDRESS_DENIED: tr('你没有允许 AI 看完整地址'),
@@ -112,6 +112,9 @@ const ERRORS: Record<string, string> = {
   PURE_DISABLED_MAINNET: tr('验签合约审计完成前，正式网络暂不开放升级为纯 ML-DSA（混合模式已抗量子）'),
   THRESHOLD_UNCHANGED: tr('新门限与当前相同'),
   // Hydoria
+  HYDORIA_GAS_POLICY: tr('Native Gas 策略不可用、已变化或超出钱包上限，请刷新后重试'),
+  HYDORIA_BAD_FACILITY: tr('未能验证 Hydoria 回转接口，已停止操作'),
+  HYDORIA_OWNER_REQUIRED: tr('当前账户不支持单钥签名，请检查账户状态'),
   HYDORIA_PIN_MISMATCH: tr('网关返回的链身份与网络配置不一致（可能连到了另一条链），已拒绝'),
   HYDORIA_CHAIN_ID_MISMATCH: tr('EVM 链 ID 与网络配置不一致，已拒绝'),
   HYDORIA_UNREACHABLE: tr('连不上 Hydoria 网关：服务未启动，或尚未授权钱包访问该地址'),
@@ -129,9 +132,10 @@ const ERRORS: Record<string, string> = {
   'HYDORIA_CONFIG:protocolDomain': tr('protocolDomain 必须是 32 字节十六进制'),
   'HYDORIA_CONFIG:nativeAsset': tr('nativeAsset 必须是 32 字节十六进制'),
   'HYDORIA_CONFIG:format': tr('网络配置格式不正确'),
-};
+});
 
 export function describeError(e: unknown): string {
+  const ERRORS = errorMessages();
   const m = (e as Error)?.message ?? String(e);
   const name = (e as Error)?.name;
   if (name && ERRORS[name]) return ERRORS[name]!;

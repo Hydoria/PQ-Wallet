@@ -1,10 +1,17 @@
 // Hydoria 公链接入：网络配置、待签意图的独立解码（后台与确认窗口共用）。
 // 编码、EIP-712 待签数据与 NUP7 组装用内置的 Hydoria SDK（vendor/hydoria-sdk，原样复制，不修改）。
-import { inspectNativeIntentV2, type InspectedNativeIntentV2 } from '../vendor/hydoria-sdk/index.js';
+import { PROTOCOL_ADDRESSES, isProtocolAddress, prepareSpotOwnerFrameV1, preparePerpLanePolicyV2, PERP_POLICY_AGENT, type SigningDomainV1, inspectNativeIntentV2, type InspectedNativeIntentV2 } from '../vendor/hydoria-sdk/index.js';
 import { lazyTr, trKey } from '@/lib/i18n';
 
 /** HYDO 精度（crates/protocol/hydoria.rs：HYDO_DECIMALS = 18）。 */
 export const HYDO_DECIMALS = 18;
+
+// Hydoria crates/protocol/hydo_transfer.rs, payable sendToCore(address,uint128).
+export const CORE_TRANSFER = PROTOCOL_ADDRESSES.hydoCoreTransfer;
+export function coreTransferData(address: string, amount: bigint): `0x${string}` {
+  if (!/^0x[0-9a-f]{40}$/i.test(address) || amount <= 0n || amount >= 1n << 128n) throw new Error('HYDORIA_BAD_DOMAIN');
+  return `0x132bd1ac${address.slice(2).toLowerCase().padStart(64, '0')}${amount.toString(16).padStart(64, '0')}`;
+}
 /** 单个原生意图的上限（与 SDK MAX_LANE_ACTION_BYTES_V3 同量级；钱包只构造很小的转账意图）。 */
 export const MAX_INTENT_BYTES = 4096;
 
@@ -85,7 +92,17 @@ export function parseHydoriaNetwork(input: unknown, override: { gateway?: string
 }
 
 /** 钱包能识别并显示的原生操作。识别不了的一律不签。 */
+export interface ReturnMove { from: 'spot' | 'perp'; amount: string; asset: string; evmChainId: number }
+
+export function prepareReturn(move: ReturnMove, domain: SigningDomainV1, account: string, nonce: bigint) {
+  const transfer = { to: 'native' as const, asset: move.asset, amount: BigInt(move.amount) };
+  if (move.from === 'spot') return prepareSpotOwnerFrameV1({ domain, account, nonce, ops: [{ kind: 'transfer', ...transfer }] });
+  if (move.from !== 'perp') throw new Error('HYDORIA_BAD_DOMAIN');
+  return preparePerpLanePolicyV2({ domain, action: { account, nonce, agent: PERP_POLICY_AGENT, ...transfer } });
+}
+
 export type HydoriaOp =
+  | { kind: 'return'; from: 'spot' | 'perp'; to: 'native'; amount: string; asset: string }
   | { kind: 'ledger-transfer'; asset: string; recipient: string; amount: string }
   | { kind: 'domain-move'; to: 'spot' | 'perp'; amount: string }
   | { kind: 'domain-move'; to: 'evm'; destination: string; amount: string };
@@ -98,6 +115,7 @@ export interface DecodedIntent {
   nonce: string;
   module: number;
   action: number;
+  gas?: { policyRevision: bigint; maximumUnits: bigint };
   expectedRevision?: string;
   op: HydoriaOp;
 }
@@ -108,8 +126,16 @@ const be = (b: Uint8Array) => b.reduce((a, x) => (a << 8n) | BigInt(x), 0n);
 const ascii = (b: Uint8Array) => String.fromCharCode(...b);
 
 /** 解码钱包支持的 Ledger 控制（GLT4、HDT3、HDT4）。不在白名单内的意图抛错。 */
-export function decodeIntent(canonicalIntent: string): DecodedIntent {
+export function decodeIntent(canonicalIntent: string, move?: ReturnMove): DecodedIntent {
   const i: InspectedNativeIntentV2 = inspectNativeIntentV2(canonicalIntent, MAX_INTENT_BYTES);
+  // Only the exact single, self-directed owner frame is allowed. No extra legs or payments.
+  if (move) {
+    const rebuilt = prepareReturn(move, { chainDomain: i.chainDomain, evmChainId: BigInt(move.evmChainId) }, i.account, i.nonce);
+    if (rebuilt.canonicalIntent !== canonicalIntent || i.account !== i.signer) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
+    return { requestId: i.requestId, chainDomain: i.chainDomain, account: i.account, signer: i.signer,
+      nonce: i.nonce.toString(), module: i.module, action: i.action,
+      op: { kind: 'return', from: move.from, to: 'native', asset: move.asset, amount: BigInt(move.amount).toString() } };
+  }
   if (i.body.kind !== 'kernel-control') throw new Error('HYDORIA_UNSUPPORTED_INTENT');
   const b = i.body;
   const p = bytes(b.payload);
@@ -122,6 +148,8 @@ export function decodeIntent(canonicalIntent: string): DecodedIntent {
   } else if (b.controlKind === 9 && tag === 'HDT4' && p.length === 4 + 20 + 16) {
     op = { kind: 'domain-move', to: 'evm', destination: '0x' + hex(p.subarray(4, 24)), amount: be(p.subarray(24, 40)).toString() };
   } else throw new Error('HYDORIA_UNSUPPORTED_INTENT');
+  const recipient = op.kind === 'ledger-transfer' ? op.recipient : op.to === 'evm' ? op.destination : undefined;
+  if (recipient && (/^0x0{40}$/.test(recipient) || isProtocolAddress(recipient))) throw new Error('BAD_ADDRESS');
   return {
     requestId: i.requestId,
     chainDomain: i.chainDomain,
@@ -130,6 +158,7 @@ export function decodeIntent(canonicalIntent: string): DecodedIntent {
     nonce: i.nonce.toString(),
     module: i.module,
     action: i.action,
+    gas: i.gas,
     expectedRevision: b.expectedRevision?.toString(),
     op,
   };
