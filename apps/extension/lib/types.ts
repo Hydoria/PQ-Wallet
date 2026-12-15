@@ -144,6 +144,8 @@ export interface HydoriaPlan extends PlanBase {
   messageKind: 'typedDataV4';
   payload: Hex;
   hydoria: {
+    gasPrice?: string;
+    returnMove?: import('./hydoria').ReturnMove;
     networkId: string;
     networkName: string;
     gateway: string;
@@ -161,6 +163,10 @@ export interface HydoriaPlan extends PlanBase {
 
 /** 已提交的 Hydoria 原生请求（保存在 KV.hydoriaActions，保留所有待处理记录及最近 200 条终态记录）。 */
 export interface HydoriaAction {
+  operation?: import('./hydoria').HydoriaOp;
+  refusalCode?: string;
+  lane?: 'spot' | 'perp';
+  chainDomain?: string;
   planId: string;
   requestId: string;
   actionId: string;

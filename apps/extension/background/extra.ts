@@ -37,13 +37,13 @@ export async function routeExtra(type: string, msg: any, caller: Caller): Promis
     case 'hydoriaProbe':
       return hydoria.probeGateway(msg.gateway);
     case 'hydoriaOverview':
-      return hydoria.overview(Number(msg.accountIndex) || 0);
+      return hydoria.overview(Number(msg.accountIndex) || 0, msg.networkId);
     case 'hydoriaPropose': {
-      const { planId } = await hydoria.proposeHydoria({ accountIndex: Number(msg.accountIndex) || 0, op: msg.op, to: msg.to, domain: msg.domain, amount: msg.amount, note: msg.note, source: { kind: 'wallet-ui', origin: 'extension' } });
+      const { planId } = await hydoria.proposeHydoria({ accountIndex: Number(msg.accountIndex) || 0, op: msg.op, fromDomain: msg.fromDomain, networkId: msg.networkId, to: msg.to, domain: msg.domain, amount: msg.amount, note: msg.note, source: { kind: 'wallet-ui', origin: 'extension' } });
       return { planId };
     }
     case 'hydoriaHistory':
-      return hydoria.hydoriaHistory();
+      return hydoria.hydoriaHistory(msg.networkId);
     case 'btcReceive':
       return btc.btcReceiveOffline(Number(msg.accountIndex) || 0);
     case 'btcOverview':

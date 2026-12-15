@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeIntent, parseHydoriaNetwork } from '../../lib/hydoria';
+import { prepareReturn, decodeIntent, parseHydoriaNetwork } from '../../lib/hydoria';
 import { prepareNativeLedgerRequestV3, nextNativeNonceV1 } from '../../vendor/hydoria-sdk/index.js';
 
 const pins = { chainDomain: '11'.repeat(32), protocolDomain: '22'.repeat(32), nativeAsset: '33'.repeat(32) };
@@ -47,4 +47,14 @@ describe('decodeIntent', () => {
     expect(() => decodeIntent(p.canonicalIntent.replace(tag, Buffer.from('HDT9').toString('hex')))).toThrow();
     expect(() => decodeIntent('00')).toThrow();
   });
+});
+
+it.each(['spot', 'perp'] as const)('核对 %s 回转的完整意图，拒绝错域、错资产、错金额及盲签', from => {
+  const move = { from, amount: '1000000000000000001', asset: pins.nativeAsset, evmChainId: Number(domain.evmChainId) };
+  const { canonicalIntent } = prepareReturn(move, domain, A, 7n);
+  expect(decodeIntent(canonicalIntent, move).op).toMatchObject({ from, to: 'native', amount: move.amount });
+  expect(() => decodeIntent(canonicalIntent)).toThrow();
+  expect(() => decodeIntent(canonicalIntent, { ...move, amount: '1' })).toThrow();
+  expect(() => decodeIntent(canonicalIntent, { ...move, asset: pins.protocolDomain })).toThrow();
+  expect(() => decodeIntent(canonicalIntent, { ...move, from: from === 'spot' ? 'perp' : 'spot' })).toThrow();
 });

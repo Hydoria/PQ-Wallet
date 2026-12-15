@@ -19,7 +19,7 @@ import { assessPersonal, assessTx, assessTypedData, confirmMode, maxLevel, type 
 import { sanitizeText } from '@/lib/text-safety';
 import type { Account, Execution, HydoriaPlan, Network, Plan, Recipient, RiskFinding, RiskLevel, SafeOwnerPlan, Token, Vault } from '@/lib/types';
 import { formatUnits } from '@/lib/units';
-import { DOMAIN_LABEL, HYDO_DECIMALS, decodeIntent, type DecodedIntent, type HydoriaNetwork } from '@/lib/hydoria';
+import { CORE_TRANSFER, coreTransferData, DOMAIN_LABEL, HYDO_DECIMALS, decodeIntent, type DecodedIntent, type HydoriaNetwork } from '@/lib/hydoria';
 import { nativeIntentTypedDataV2 } from '@/vendor/hydoria-sdk/index.js';
 import { Address, describeError } from '@/ui/components';
 import { assertWithDigest } from '@/ui/webauthn';
@@ -259,7 +259,7 @@ async function buildHydoriaView(plan: HydoriaPlan, accounts: Account[], ctx: Add
   const v: View = { plan, digestOk, fingerprint: core.digest_fingerprint(digest), findings, level: 'standard', recipients: ctx.recipientsList, hydoria: { net } };
   let decoded: DecodedIntent | undefined;
   try {
-    decoded = decodeIntent(plan.hydoria.canonicalIntent);
+    decoded = decodeIntent(plan.hydoria.canonicalIntent, plan.hydoria.returnMove);
     v.hydoria!.decoded = decoded;
   } catch {
     findings.push({ code: 'UNDECODABLE', level: 'blocked', message: tr('钱包不认识这种 Hydoria 操作，不能签名') });
@@ -267,8 +267,10 @@ async function buildHydoriaView(plan: HydoriaPlan, accounts: Account[], ctx: Add
   if (decoded && net) {
     if (!own || decoded.account !== own.address.toLowerCase() || decoded.signer !== decoded.account || own.address.toLowerCase() !== plan.from.toLowerCase())
       findings.push({ code: 'ACCOUNT_MISMATCH', level: 'blocked', message: tr('签名账户与钱包记录不一致') });
+    if (decoded.op.kind !== 'return' && (!decoded.gas || !plan.hydoria.gasPrice))
+      findings.push({ code: 'HYDORIA_GAS_POLICY', level: 'blocked', message: tr('Native Gas 策略不可用、已变化或超出钱包上限，请刷新后重试') });
     if (decoded.chainDomain !== net.chainDomain) findings.push({ code: 'HYDORIA_DOMAIN', level: 'blocked', message: tr('请求属于另一条链') });
-    if (decoded.op.kind === 'ledger-transfer' && decoded.op.asset !== net.nativeAsset) findings.push({ code: 'HYDORIA_ASSET', level: 'blocked', message: tr('转账资产不是本网络的 HYDO') });
+    if ('asset' in decoded.op && decoded.op.asset !== net.nativeAsset) findings.push({ code: 'HYDORIA_ASSET', level: 'blocked', message: tr('转账资产不是本网络的 HYDO') });
     const expected = JSON.stringify(
       nativeIntentTypedDataV2({
         canonicalIntent: plan.hydoria.canonicalIntent,
@@ -297,7 +299,7 @@ async function buildHydoriaView(plan: HydoriaPlan, accounts: Account[], ctx: Add
     }
   }
   if (decoded && plan.hydoria.balanceBefore !== undefined && BigInt(plan.hydoria.balanceBefore) < BigInt(decoded.op.amount))
-    findings.push({ code: 'HYDORIA_INSUFFICIENT', level: 'elevated', message: tr('Native 余额不足：链上会拒绝执行（不会扣款）') });
+    findings.push({ code: 'HYDORIA_INSUFFICIENT', level: 'elevated', message: tr('来源资金域余额不足') });
   if (net?.kind === 'mainnet') findings.push({ code: 'HYDORIA_MAINNET', level: 'elevated', message: tr('这是 Hydoria 主网，资产有真实价值，提交后不可撤销') });
   if (Math.floor(Date.now() / 1000) >= plan.expiresAt) findings.push({ code: 'PLAN_EXPIRED', level: 'blocked', message: tr('签名计划已过期') });
   v.level = maxLevel(findings);
@@ -309,11 +311,12 @@ function HydoriaDetails({ v }: { v: View }) {
   const d = v.hydoria.decoded;
   const amt = `${formatUnits(BigInt(d.op.amount), HYDO_DECIMALS)} HYDO`;
   const p = v.plan;
+  const maxGas = d.gas ? d.gas.maximumUnits * BigInt(p.hydoria.gasPrice ?? '0') : 0n;
   return (
     <>
       <dt>{tr('操作')}</dt>
       <dd data-testid="action">
-        {d.op.kind === 'ledger-transfer' ? <>{tr('Native 账本转账')}{' '}<b className="mono" data-testid="amount">{amt}</b></> : <>{tr('把')}{' '}<b className="mono" data-testid="amount">{amt}</b>{' '}{tr('从 Native 移到')}{' '}<b>{DOMAIN_LABEL[d.op.to]}</b></>}
+        {d.op.kind === 'ledger-transfer' ? <>{tr('Native 账本转账')}{' '}<b className="mono" data-testid="amount">{amt}</b></> : <>{tr('把')}{' '}<b className="mono" data-testid="amount">{amt}</b>{' '}{d.op.kind === 'return' ? DOMAIN_LABEL[d.op.from] + ' →' : tr('从 Native 移到')}{' '}<b>{DOMAIN_LABEL[d.op.to]}</b></>}
       </dd>
       {d.op.kind === 'ledger-transfer' && (
         <>
@@ -335,12 +338,12 @@ function HydoriaDetails({ v }: { v: View }) {
       )}
       {p.hydoria.balanceBefore !== undefined && (
         <>
-          <dt>{tr('Native 余额')}</dt>
-          <dd className="small mono">{formatUnits(BigInt(p.hydoria.balanceBefore), HYDO_DECIMALS)} → {BigInt(p.hydoria.balanceBefore) >= BigInt(d.op.amount) ? `${formatUnits(BigInt(p.hydoria.balanceBefore) - BigInt(d.op.amount), HYDO_DECIMALS)} HYDO` : <span className="err">{tr('余额不足')}</span>}</dd>
+          <dt>{d.op.kind === 'return' ? DOMAIN_LABEL[d.op.from] : tr('Native 余额')}</dt>
+          <dd className="small mono">{formatUnits(BigInt(p.hydoria.balanceBefore), HYDO_DECIMALS)} → {BigInt(p.hydoria.balanceBefore) >= BigInt(d.op.amount) + maxGas ? `${formatUnits(BigInt(p.hydoria.balanceBefore) - BigInt(d.op.amount) - maxGas, HYDO_DECIMALS)} HYDO` : <span className="err">{tr('余额不足')}</span>}</dd>
         </>
       )}
       <dt>{tr('手续费')}</dt>
-      <dd className="small">{tr('Native 账本操作不收 gas')}</dd>
+      <dd className="small">{d.gas ? tr('最高手续费') + ' · ' + formatUnits(maxGas, 18) + ' HYDO (' + d.gas.maximumUnits.toString() + ' gas)' : '0 HYDO'}</dd>
       <dt>{tr('签名方式')}</dt>
       <dd className="small">{tr('EIP-712 Hydoria Action（账户 = 签名者，序号 {nonce}，账本版本 {1}）', { nonce: d.nonce, 1: d.expectedRevision ?? '—' })}</dd>
       <dt>{tr('请求 ID')}</dt>
@@ -491,6 +494,9 @@ function TxDetails({ v }: { v: View }) {
   const net = v.network;
   const sym = net?.nativeSymbol ?? '';
   const hint = v.plan.kind === 'evm-tx' ? v.plan.tokenHint : undefined;
+  const coreReturn = v.plan.kind === 'evm-tx' && v.plan.requestedBy.kind === 'wallet-ui' && sym === 'HYDO' &&
+    tx.to?.toLowerCase() === CORE_TRANSFER && BigInt(tx.value) > 0n && BigInt(tx.value) < (1n << 128n) &&
+    tx.data.toLowerCase() === coreTransferData(v.plan.from, BigInt(tx.value));
   const tokenMeta = hint && tx.to && hint.address.toLowerCase() === tx.to.toLowerCase() ? hint : undefined;
   const tokAmt = (amt: bigint) => (tokenMeta ? `${formatUnits(amt, tokenMeta.decimals)} ${tokenMeta.symbol}` : tr('{0}（最小单位，代币精度未知）', { 0: amt.toString() }));
   return (
@@ -506,7 +512,7 @@ function TxDetails({ v }: { v: View }) {
         {c.kind === 'permit2-approve' && (c.amount === 0n ? tr('撤销 Permit2 授权') : tr('Permit2 授权'))}
         {c.kind === 'vault-adapter' && tr('部署保险箱成员适配器')}
         {c.kind === 'vault-create' && tr('创建保险箱')}
-        {c.kind === 'unknown' && (tx.to ? tr('合约调用（无法解码）') : tr('部署合约'))}
+        {c.kind === 'unknown' && (coreReturn ? 'HYDO · EVM → Native' : tx.to ? tr('合约调用（无法解码）') : tr('部署合约'))}
       </dd>
       {c.kind === 'vault-adapter' && (
         <>

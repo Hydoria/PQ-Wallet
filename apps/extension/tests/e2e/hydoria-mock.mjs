@@ -46,6 +46,9 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
     const key = Buffer.from(keyHex, 'hex');
     const tag = key.subarray(0, 4).toString('latin1');
     if (tag === 'NIR4' && key.length === 4) return rules();
+    if (key.toString() === 'CHR1NGP1') return state.noGas ? null :
+      Buffer.concat([Buffer.from('NGP1'), u64(4), u64(1), u64(0), u64(1000)]).toString('hex');
+    if (tag === 'ACQ1' && key.length === 24) return state.mode ?? null;
     if (tag === 'LRV1') {
       const acct = '0x' + key.subarray(5).toString('hex');
       const r = state.revisions.get(acct);
@@ -62,6 +65,7 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
   function execute(frameHex) {
     const i = sdk.inspectSignedNativeIntentV2(frameHex, 2048, domain); // 核对链与签名
     if (i.body.kind !== 'kernel-control') return { rejected: 5 };
+    if (i.gas?.policyRevision !== 4n || i.gas.maximumUnits < 1n) return { rejected: 5 };
     const acct = i.account;
     const rev = state.revisions.get(acct) ?? 0n;
     if (i.body.expectedRevision !== undefined && i.body.expectedRevision !== rev) return { rejected: 4 };
@@ -85,8 +89,8 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
       amount = BigInt('0x' + p.subarray(24, 40).toString('hex'));
       apply = () => add('evm', dest, amount * 1n);
     } else return { rejected: 5 };
-    if (bal('native', acct) < amount) return { rejected: 4 }; // 与节点一致：REJECT_BUSINESS
-    add('native', acct, -amount);
+    if (bal('native', acct) < amount + i.gas.maximumUnits * 1000n) return { rejected: 4 }; // 与节点一致：REJECT_BUSINESS
+    add('native', acct, -amount - 1000n); // one simulated unit
     apply();
     state.revisions.set(acct, rev + 1n);
     state.nonces.set(acct, [...used, i.nonce].slice(-32));
@@ -114,6 +118,15 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
     if (req.method === 'POST' && p === '/evm') {
       const q = JSON.parse(body.toString());
       const one = (m) => {
+        if (m.method === 'eth_call') {
+          const tx = m.params[0];
+          state.lastCall = tx;
+          if (state.facility && tx.value === '0x0') return { jsonrpc: '2.0', id: m.id, error: { code: 3, message: 'execution reverted' } };
+          return { jsonrpc: '2.0', id: m.id, result: '0x' };
+        }
+        const responses = { eth_getTransactionCount: '0x0', eth_estimateGas: '0x10000', eth_getCode: '0x',
+          eth_getBlockByNumber: { baseFeePerGas: '0x1' }, eth_maxPriorityFeePerGas: '0x1' };
+        if (Object.hasOwn(responses, m.method)) return { jsonrpc: '2.0', id: m.id, result: responses[m.method] };
         if (m.method === 'eth_chainId') return { jsonrpc: '2.0', id: m.id, result: '0x' + pins.evmChainId.toString(16) };
         if (m.method === 'net_version') return { jsonrpc: '2.0', id: m.id, result: String(pins.evmChainId) };
         if (m.method === 'eth_blockNumber') return { jsonrpc: '2.0', id: m.id, result: '0x' + state.height.toString(16) };
@@ -137,7 +150,8 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
       const a = state.actions.get(m[1]);
       return a ? send(200, { status: a }) : send(404, { error: 'unknown_action' });
     }
-    if (req.method === 'POST' && p === '/v3/lanes/native/actions') {
+    const lane = p.match(/^\/v3\/lanes\/(native|spot|perp)\/actions$/)?.[1];
+    if (req.method === 'POST' && lane) {
       const id = sdk.laneActionIdV3(body);
       if (state.actions.has(id)) return send(409, { error: 'duplicate', status: state.actions.get(id) });
       if (state.refuseNext) {
@@ -147,7 +161,21 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
       }
       let r;
       try {
-        r = execute(body.toString('hex'));
+        if (lane === 'native') r = execute(body.toString('hex'));
+        else {
+          const unsigned = body.subarray(0, -1);
+          const i = sdk.inspectSignedNativeIntentV2(unsigned.subarray(30).toString('hex'), 4096, domain);
+          const decoded = lane === 'spot' ? sdk.decodeNativeSpotActionV3(unsigned) : sdk.decodePerpLaneFrameV2(unsigned);
+          const op = lane === 'spot' ? decoded.ops[0] : decoded;
+          const used = state.nonces.get(i.account) ?? [];
+          if (body.at(-1) !== 0 || i.signer !== decoded.account || i.nonce !== decoded.nonce || used.includes(i.nonce)
+              || op.to !== 'native' || op.asset !== pins.nativeAsset || op.amount > bal(lane, i.account)) throw Error('invalid return');
+          add(lane, i.account, -op.amount);
+          add('native', i.account, op.amount);
+          state.nonces.set(i.account, [...used, i.nonce]);
+          state.height++;
+          r = { inspected: i };
+        }
       } catch (e) {
         state.submissions.push({ id, error: e.message });
         return send(400, { error: e.message.includes('signer') || e.message.includes('proof') ? 'bad_signature' : 'malformed' });

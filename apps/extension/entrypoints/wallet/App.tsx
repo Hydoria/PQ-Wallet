@@ -403,9 +403,12 @@ export function App({ compact = false }: { compact?: boolean } = {}) {
           {chain === 'btc' && tab === 'send' && btc.data && <BtcSend key={`${account}/${btc.data.network}/${btc.data.esploraUrl}`} account={account} config={btc.data} compact={compact} />}
           {chain === 'hydoria' && !hydNet && compact && hyd.data && <Callout title={tr('还没有添加 Hydoria 网络')} action={<button className="primary small" onClick={() => openFull('hdev')}>{tr('去添加')}</button>} />}
           {chain === 'hydoria' && !hydNet && !compact && tab !== 'hdev' && !isGlobal && <HydoriaAddNetwork onAdded={() => { hyd.reload(); reload(); setTab('hassets'); }} />}
-          {chain === 'hydoria' && hydNet && tab === 'hassets' && <HydoriaAssets account={account} net={hydNet} onNav={(t, p) => { setHydPreset(p); go(t); }} />}
+          {chain === 'hydoria' && hydNet && tab === 'hassets' && <HydoriaAssets key={JSON.stringify([account, hydNet.id])} address={acc.address} account={account} net={hydNet} onNav={(t, p) => { setHydPreset(p); go(t); }} />}
           {chain === 'hydoria' && hydNet && tab === 'hsend' && <HydoriaSend key={`${account}/${hydNet.id}/${JSON.stringify(hydPreset)}`} account={account} net={hydNet} preset={hydPreset} />}
-          {chain === 'hydoria' && hydNet && tab === 'hhistory' && <HydoriaHistory net={hydNet} />}
+          {chain === 'hydoria' && hydNet && tab === 'hhistory' && <>
+            <HydoriaHistory key={JSON.stringify([account, hydNet.id])} address={acc.address} net={hydNet} />
+            {hydNet.evmNetworkId && <><h3>Hydoria EVM</h3><History state={st} chain="evm" networkId={hydNet.evmNetworkId} address={acc.address} /></>}
+          </>}
           {chain === 'hydoria' && tab === 'hdev' && hyd.data && <HydoriaDev data={hyd.data} onChanged={() => { hyd.reload(); reload(); }} onAdded={() => setTab('hassets')} />}
           {chain !== 'hydoria' && !vaultMode && tab === 'history' && <History key={`${chain}:${st.settings.networkId}:${account}`} state={st} chain={chain} />}
           {chain === 'evm' && !vaultMode && tab === 'recipients' && <Recipients />}
