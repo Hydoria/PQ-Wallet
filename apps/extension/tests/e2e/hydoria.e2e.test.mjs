@@ -78,6 +78,38 @@ test('H1 导入钱包后从网络选择器进入“添加 Hydoria 网络”', as
   await wallet.click(tid('skip-auth'));
   await wallet.click(tid('start-testnet'));
   await wallet.waitForSelector(tid('tab-assets'));
+  assert.equal((await networkOptions(wallet))[0][0], 'hyd:offline');
+  await pickNetwork(wallet, 'hyd:offline');
+  const popup = await ctx.newPage();
+  await popup.setViewportSize({width: 380, height: 600});
+  await popup.goto(ext('popup.html'));
+  for (const page of [wallet, popup]) {
+    await page.click(tid('tab-hassets'));
+    await page.waitForSelector(tid('hydoria-balances'), {timeout: 5000});
+    assert.equal(await page.locator(tid('hydoria-config')).count(), 0);
+    assert.match(await page.textContent(tid('hydoria-bal-native')), /—/);
+    assert.equal((await networkOptions(page))[0][0], 'hyd:offline');
+    await page.click(tid('tab-hreceive'));
+    assert.ok(await page.isVisible(tid('receive-copy')));
+    assert.equal((await page.textContent(tid('receive-address'))).toLowerCase(), a0);
+    if (page === wallet) {
+      await page.click(tid('tab-hassets'));
+      await page.click(tid('hydoria-move'));
+      assert.ok(await page.isChecked(tid('hydoria-op-move')));
+      await page.click(tid('tab-hassets'));
+      await page.click(tid('tab-hsend'));
+      assert.ok(await page.isChecked(tid('hydoria-op-transfer')));
+    } else await page.click(tid('tab-hsend'));
+    await page.fill(tid('hydoria-to'), ACC1);
+    await page.fill(tid('hydoria-amount'), '1');
+    assert.ok(await page.isDisabled(tid('hydoria-submit')));
+    await page.click(tid('hydoria-op-move'));
+    await page.selectOption(tid('hydoria-from'), 'perp');
+    assert.ok(await page.isDisabled(tid('hydoria-submit')));
+    await page.click(tid('tab-hhistory'));
+    await page.getByText('还没有记录。', {exact: true}).waitFor({timeout: 5000});
+  }
+  await popup.close();
   await pickNetwork(wallet, 'hyd:add');
   await wallet.waitForSelector(tid('hydoria-add'));
   assert.ok(await wallet.isVisible(tid('tab-hdev')));
@@ -111,8 +143,9 @@ test('H4 添加网络：核对通过，显示四个资金域余额，EVM 域自�
   assert.match((await wallet.textContent(tid('hydoria-address'))).toLowerCase(), new RegExp(a0.slice(2)));
   assert.match(await wallet.textContent(tid('hydoria-mode')), /无需注册/);
   await wallet.click(tid('hydoria-receive'));
-  assert.equal((await wallet.textContent(tid('hydoria-receive-address'))).toLowerCase(), a0);
+  assert.equal((await wallet.textContent(tid('receive-address'))).toLowerCase(), a0);
   const opts = await networkOptions(wallet);
+  assert.equal(opts[0][0], 'hyd:hydoria:' + gw.pins.evmChainId);
   assert.ok(opts.some(([v, t]) => v === `eip155:${gw.pins.evmChainId}` && /EVM/.test(t)), JSON.stringify(opts));
   assert.equal(await wallet.getAttribute(tid('network'), 'data-value'), `hyd:hydoria:${gw.pins.evmChainId}`);
 });
@@ -291,7 +324,8 @@ test('H11 冻结、多签、子账户及损坏的账户状态不得使用单钥�
       await tab('hsend');
       await tab('hassets');
       await wallet.waitForFunction(label => document.querySelector('[data-testid="hydoria-mode"]')?.textContent.includes(label), label, {timeout: 5000});
-      assert.equal(await wallet.locator(tid('hydoria-go-transfer')).count(), 0);
+      assert.ok(await wallet.isDisabled(tid('hydoria-go-transfer')));
+      assert.ok(await wallet.isEnabled(tid('hydoria-receive')));
       await tab('hsend');
       await wallet.fill(tid('hydoria-to'), ACC1);
       await wallet.fill(tid('hydoria-amount'), '1');
@@ -371,7 +405,7 @@ test('H15 切换账户后收款地址与本地记录隔离，冻结账户不能�
   assert.equal(await wallet.locator(tid('hydoria-history')).count(), 0);
   await tab('hassets');
   await wallet.click(tid('hydoria-receive'));
-  assert.equal((await wallet.textContent(tid('hydoria-receive-address'))).toLowerCase(), a1);
+  assert.equal((await wallet.textContent(tid('receive-address'))).toLowerCase(), a1);
   gw.state.mode = '4143513101' + '00'.repeat(29);
   try {
     const response = await wallet.evaluate(to => chrome.runtime.sendMessage({
@@ -390,10 +424,10 @@ test('H16 English compact wallet translates existing activity, clears recipients
   if (await pop.getAttribute(tid('network'), 'data-value') !== 'hyd:hydoria:' + gw.pins.evmChainId)
     await pickNetwork(pop, 'hyd:hydoria:' + gw.pins.evmChainId);
   if (await pop.getAttribute(tid('account'), 'data-value') !== 'a:0') await pickAccount(pop, 'a:0');
-  for (const [tab, ready] of [['hassets','hydoria-mode'], ['hsend','native-gas'], ['hhistory','hydoria-history']]) {
+  for (const [tab, ready] of [['hassets','hydoria-mode'], ['hreceive','receive-address'], ['hsend','native-gas'], ['hhistory','hydoria-history']]) {
     await pop.click(tid('tab-' + tab));
     await pop.waitForSelector(tid(ready), {timeout: 5000});
-    if (tab === 'hassets') await pop.click(tid('hydoria-receive'));
+    if (tab === 'hreceive') assert.equal((await pop.textContent(tid('receive-address'))).toLowerCase(), a0);
     if (tab === 'hsend') {
       await pop.fill(tid('hydoria-to'), ACC1);
       await pop.fill(tid('hydoria-amount'), '2');

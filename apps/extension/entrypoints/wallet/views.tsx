@@ -123,21 +123,21 @@ function AddToken({ onClose, onAdded }: { onClose: () => void; onAdded: () => vo
   );
 }
 
-export function Receive({ account, state }: { account: Account; state: WalletState }) {
+export function Receive({ account, state, hydoriaName }: { account: Account; state: WalletState; hydoriaName?: string }) {
   const net = state.networks.find((n) => n.id === state.settings.networkId);
   return (
     <div className="card receive">
       <div className="row" style={{ justifyContent: 'center', gap: 10 }}>
         <Avatar seed={account.address} size={28} />
         <strong>{account.label}</strong>
-        <span className="badge test">{net?.name}</span>
+        <span className="badge test">{hydoriaName ?? net?.name}</span>
       </div>
       <div style={{ textAlign: 'center', margin: '18px 0' }}><QrCode text={account.address} size={208} /></div>
       <div className="addr-box" data-testid="receive-address"><Address value={account.address} /></div>
       <div className="row" style={{ justifyContent: 'center', marginTop: 14 }}>
         <CopyButton text={account.address} label={tr('复制地址')} className="primary" testid="receive-copy" />
       </div>
-      <p className="muted small" style={{ textAlign: 'center' }}>{tr('仅限 EVM 网络资产，不要从比特币等链转入')}</p>
+      <p className="muted small" style={{ textAlign: 'center' }}>{hydoriaName ? tr('Hydoria Native 和 EVM 共用此地址，请确认收款网络和资金域。') : tr('仅限 EVM 网络资产，不要从比特币等链转入')}</p>
     </div>
   );
 }

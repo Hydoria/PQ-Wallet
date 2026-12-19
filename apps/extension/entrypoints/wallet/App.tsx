@@ -9,7 +9,7 @@ import { Assets, Audit, Connections, History, Receive, Recipients, Send } from '
 import { SettingsView } from './SettingsView';
 import { PqView } from './PqView';
 import { BTC_NETS, BtcAccountAddress, BtcAssets, BtcSend, type BtcConfig } from './BtcView';
-import { HydoriaAddNetwork, HydoriaAssets, HydoriaDev, HydoriaHistory, HydoriaSend, type HydoriaNetworksData, type SendPreset } from './HydoriaView';
+import { HydoriaAssets, HydoriaDev, HydoriaHistory, HydoriaSend, type HydoriaNetworksData, type SendPreset } from './HydoriaView';
 import { VaultCompact, VaultHome, VaultMembers, VaultPending, VaultSend, VaultSetup, type SafeListData } from './SafeView';
 import { tr } from '@/lib/i18n';
 import { syncPrefs } from '@/ui/prefs';
@@ -45,7 +45,8 @@ const CHAIN_TABS = {
   ],
   hydoria: [
     ['hassets', tr('资产'), 'home'],
-    ['hsend', tr('转账与移动'), 'swap'],
+    ['hsend', tr('发送'), 'send'],
+    ['hreceive', tr('收款'), 'receive'],
     ['hhistory', tr('交易记录'), 'activity'],
     ['hdev', tr('网络与开发'), 'code'],
   ],
@@ -76,7 +77,8 @@ const COMPACT_TABS = {
   ],
   hydoria: [
     ['hassets', tr('资产'), 'home'],
-    ['hsend', tr('转账'), 'swap'],
+    ['hsend', tr('发送'), 'send'],
+    ['hreceive', tr('收款'), 'receive'],
     ['hhistory', tr('记录'), 'activity'],
     AI_TAB,
   ],
@@ -268,14 +270,20 @@ export function App({ compact = false }: { compact?: boolean } = {}) {
   if (!st.unlocked) return <><Unlock onDone={reload} compact={compact} /><Toasts /></>;
 
   const netOptions: NetOption[] = [
+    ...(hyd.data?.networks ?? []).map((n) => ({ value: `hyd:${n.id}`, name: `Hydoria ${n.name}`, group: tr('Hydoria 公链'), testnet: n.kind !== 'mainnet' })),
+    ...(!hydNet ? [{ value: 'hyd:offline', name: 'Hydoria', group: tr('Hydoria 公链'), sub: tr('未连接网络') }] : []),
+    { value: 'hyd:add', name: tr('添加 Hydoria 网络'), group: tr('Hydoria 公链') },
     ...st.networks.filter((n) => !n.testnet && !n.custom).map((n) => ({ value: n.id, name: n.name, group: tr('EVM 主网') })),
     ...st.networks.filter((n) => n.testnet || n.custom).map((n) => ({ value: n.id, name: n.name, group: tr('EVM 测试网（无真实价值）'), testnet: true, sub: n.custom ? tr('自定义') : undefined })),
-    ...(hyd.data?.networks ?? []).map((n) => ({ value: `hyd:${n.id}`, name: `Hydoria ${n.name}`, group: tr('Hydoria 公链'), testnet: n.kind !== 'mainnet' })),
-    { value: 'hyd:add', name: tr('添加 Hydoria 网络'), group: tr('Hydoria 公链') },
     ...BTC_NETS.map(([k, l]) => ({ value: `btc:${k}`, name: tr('比特币 {l}', { l }), group: tr('比特币'), testnet: k !== 'bitcoin' })),
   ];
-  const netValue = chain === 'btc' && btc.data ? `btc:${btc.data.network}` : chain === 'hydoria' ? (hydNet ? `hyd:${hydNet.id}` : 'hyd:add') : st.settings.networkId;
+  const netValue = chain === 'btc' && btc.data ? `btc:${btc.data.network}` : chain === 'hydoria' ? (hydNet ? `hyd:${hydNet.id}` : 'hyd:offline') : st.settings.networkId;
   const pickNetwork = async (v: string) => {
+    if (v === 'hyd:offline') {
+      setChain('hydoria');
+      setTab('hassets');
+      return;
+    }
     if (v === 'hyd:add') {
       setChain('hydoria');
       if (compact) return openFull('hdev');
@@ -316,7 +324,10 @@ export function App({ compact = false }: { compact?: boolean } = {}) {
   const curVault = vaultMode === 'vault' ? netVaults.find((x) => x.address === vault) : undefined;
   const allTabs: readonly NavItem[] = [...tabs, ...GLOBAL_TABS];
   const title = allTabs.find(([k]) => k === tab)?.[1] ?? '';
-  const go = (t: string) => setTab(t as Tab);
+  const go = (t: string) => {
+    if (t !== 'hsend') setHydPreset(undefined);
+    setTab(t as Tab);
+  };
   const openChat = () => chrome.tabs.create({ url: chrome.runtime.getURL('/chat.html') });
   // 弹窗 AI 页签绑定的对象：与界面当前选中的链、网络、账户或保险箱一致
   const aiScope: AiScope | null = vaultMode === 'vault' && vault ? { chain: 'vault', networkId: st.settings.networkId, vault }
@@ -401,13 +412,16 @@ export function App({ compact = false }: { compact?: boolean } = {}) {
           {chain === 'evm' && !vaultMode && tab === 'receive' && <Receive account={acc} state={st} />}
           {chain === 'btc' && tab === 'assets' && btc.data && <BtcAssets key={`${account}/${btc.data.network}/${btc.data.esploraUrl}`} account={account} config={btc.data} onConfig={btc.reload} compact={compact} />}
           {chain === 'btc' && tab === 'send' && btc.data && <BtcSend key={`${account}/${btc.data.network}/${btc.data.esploraUrl}`} account={account} config={btc.data} compact={compact} />}
-          {chain === 'hydoria' && !hydNet && compact && hyd.data && <Callout title={tr('还没有添加 Hydoria 网络')} action={<button className="primary small" onClick={() => openFull('hdev')}>{tr('去添加')}</button>} />}
-          {chain === 'hydoria' && !hydNet && !compact && tab !== 'hdev' && !isGlobal && <HydoriaAddNetwork onAdded={() => { hyd.reload(); reload(); setTab('hassets'); }} />}
-          {chain === 'hydoria' && hydNet && tab === 'hassets' && <HydoriaAssets key={JSON.stringify([account, hydNet.id])} address={acc.address} account={account} net={hydNet} onNav={(t, p) => { setHydPreset(p); go(t); }} />}
-          {chain === 'hydoria' && hydNet && tab === 'hsend' && <HydoriaSend key={`${account}/${hydNet.id}/${JSON.stringify(hydPreset)}`} account={account} net={hydNet} preset={hydPreset} />}
-          {chain === 'hydoria' && hydNet && tab === 'hhistory' && <>
-            <HydoriaHistory key={JSON.stringify([account, hydNet.id])} address={acc.address} net={hydNet} />
-            {hydNet.evmNetworkId && <><h3>Hydoria EVM</h3><History state={st} chain="evm" networkId={hydNet.evmNetworkId} address={acc.address} /></>}
+          {chain === 'hydoria' && !hydNet && hyd.data && ['hassets', 'hsend', 'hhistory'].includes(tab) &&
+            <div className="row wrap"><span className="muted small">{tr('未连接网络')}</span>
+              <button className="small" onClick={() => compact ? openFull('hdev') : setTab('hdev')}>{tr('添加 Hydoria 网络')}</button>
+            </div>}
+          {chain === 'hydoria' && hyd.data && tab === 'hassets' && <HydoriaAssets key={JSON.stringify([account, hydNet?.id])} address={acc.address} account={account} net={hydNet} onNav={(t, p) => { setHydPreset(p); go(t); }} />}
+          {chain === 'hydoria' && tab === 'hreceive' && <Receive account={acc} state={st} hydoriaName={hydNet?.name ?? 'Hydoria'} />}
+          {chain === 'hydoria' && hyd.data && tab === 'hsend' && <HydoriaSend key={`${account}/${hydNet?.id}/${JSON.stringify(hydPreset)}`} account={account} net={hydNet} preset={hydPreset} />}
+          {chain === 'hydoria' && hyd.data && tab === 'hhistory' && <>
+            <HydoriaHistory key={JSON.stringify([account, hydNet?.id])} address={acc.address} net={hydNet} />
+            {hydNet?.evmNetworkId && <><h3>Hydoria EVM</h3><History state={st} chain="evm" networkId={hydNet.evmNetworkId} address={acc.address} /></>}
           </>}
           {chain === 'hydoria' && tab === 'hdev' && hyd.data && <HydoriaDev data={hyd.data} onChanged={() => { hyd.reload(); reload(); }} onAdded={() => setTab('hassets')} />}
           {chain !== 'hydoria' && !vaultMode && tab === 'history' && <History key={`${chain}:${st.settings.networkId}:${account}`} state={st} chain={chain} />}
