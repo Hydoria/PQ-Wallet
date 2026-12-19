@@ -8,8 +8,10 @@ import { platformAuthenticatorAvailable, registerPlatformAuthenticator } from '@
 import type { WalletState } from './App';
 import { AiSettings } from './AiSettings';
 import { BackupSettings } from './BackupSettings';
+import { KeystoreSettings } from './KeystoreSettings';
 import { tr } from '@/lib/i18n';
 import { syncPrefs } from '@/ui/prefs';
+import { newPasswordProblem } from '@/lib/password';
 
 const SECTIONS: [string, string, IconName][] = [
   ['set-appearance', tr('外观与语言'), 'moon'],
@@ -157,6 +159,7 @@ export function SettingsView({ state, reload, account }: { state: WalletState; r
             </div>
           )}
           <BackupSettings reload={reload} />
+          <KeystoreSettings currentAddress={state.accounts[0]?.address} reload={reload} />
         </Section>
 
         <Section id="set-accounts" title={tr('账户')}>
@@ -220,12 +223,12 @@ export function SettingsView({ state, reload, account }: { state: WalletState; r
         <Modal title={tr('修改钱包密码')} onClose={() => setPwOpen(false)}>
           <label style={{ marginTop: 0 }}>{tr('当前密码')}</label>
           <input type="password" value={oldPw} onChange={(e) => setOldPw(e.target.value)} autoFocus />
-          <label>{tr('新密码（至少 8 位）')}</label>
+          <label>{tr('新密码（至少 12 个字符）')}</label>
           <input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
           <ErrorText error={err} />
           <div className="row" style={{ marginTop: 16, justifyContent: 'flex-end' }}>
             <button className="ghost" onClick={() => setPwOpen(false)}>{tr('取消')}</button>
-            <button className="primary" disabled={!oldPw || newPw.length < 8} onClick={guard(async () => {
+            <button className="primary" disabled={!oldPw || !!newPasswordProblem(newPw)} onClick={guard(async () => {
               await call('changePassword', { oldPassword: oldPw, newPassword: newPw });
               setOldPw('');
               setNewPw('');

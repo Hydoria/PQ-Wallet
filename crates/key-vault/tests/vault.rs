@@ -216,3 +216,22 @@ fn entropy_bits_by_word_count() {
     let generated = UnlockedVault::from_mnemonic(Mnemonic::generate(&mut Fixed(3)));
     assert_eq!(generated.entropy_bits(), 256);
 }
+
+#[test]
+fn seal_key_and_backup_mac_domain_separation() {
+    // 审计 L-4、M-2：封装密钥、元数据 MAC、备份认证码三者互不相同，且只取决于种子与用途
+    let v = UnlockedVault::from_mnemonic(Mnemonic::parse(TEST_PHRASE).unwrap());
+    let other = UnlockedVault::from_mnemonic(Mnemonic::generate(&mut Fixed(9)));
+    let k_ai = v.seal_key("ai-api-key");
+    let k_conv = v.seal_key("conversation");
+    assert_ne!(*k_ai, *k_conv);
+    assert_eq!(*k_ai, *v.seal_key("ai-api-key"));
+    assert_ne!(*k_ai, *other.seal_key("ai-api-key"));
+    assert_ne!(*k_ai, v.metadata_mac(b"seal-key:ai-api-key"));
+
+    let m = v.backup_mac(b"body");
+    assert_eq!(m, v.backup_mac(b"body"));
+    assert_ne!(m, v.backup_mac(b"body2"));
+    assert_ne!(m, other.backup_mac(b"body"));
+    assert_ne!(m, v.metadata_mac(b"body"));
+}

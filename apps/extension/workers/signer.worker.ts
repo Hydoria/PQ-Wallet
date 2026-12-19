@@ -103,10 +103,31 @@ async function handle(m: any): Promise<object> {
       const r = JSON.parse(s.sign_btc_transaction(JSON.stringify(m.plan), JSON.stringify(m.approval), BigInt(m.now), rand(32)));
       return { raw: r.raw, txid: r.txid, authRecord: b64(s.authenticator_record()) };
     }
+    // 封装 v2（审计 L-4、L-5）：context 把密文绑定到具体记录（例如对话 ID）；读到旧格式时 legacy 为 true，宿主应重新封装
     case 'seal':
-      return { sealed: b64(need().seal(m.label, fromB64(m.plaintext), rand(12))) };
-    case 'open':
-      return { plaintext: b64(need().open(m.label, fromB64(m.sealed))) };
+      return { sealed: b64(need().seal(m.label, String(m.context ?? ''), new TextDecoder().decode(fromB64(m.plaintext)), rand(12))) };
+    case 'open': {
+      const s = need();
+      const text = s.open(m.label, String(m.context ?? ''), fromB64(m.sealed));
+      return { plaintext: b64(new TextEncoder().encode(text)), legacy: s.last_open_legacy() };
+    }
+    // 临时会话（不影响当前会话）：核对某个密钥库的密码
+    case 'verifyVault': {
+      const t = core.Session.unlock(fromB64(m.vault), m.password, new Uint8Array());
+      t.free();
+      return { ok: true };
+    }
+    // 临时会话：读出 keystore 的账户 1 地址并计算认证码，用来核对文件是否被改过
+    case 'inspectVault': {
+      const t = core.Session.unlock(fromB64(m.vault), m.password, new Uint8Array());
+      try {
+        return { address: t.evm_address(0), mac: t.backup_mac(new TextEncoder().encode(String(m.macData ?? ''))) };
+      } finally {
+        t.free();
+      }
+    }
+    case 'backupMac':
+      return { mac: need().backup_mac(new TextEncoder().encode(String(m.data ?? ''))) };
     case 'exportMnemonic':
       return { mnemonic: need().export_mnemonic(m.password) };
     case 'safeOwnerPublic':

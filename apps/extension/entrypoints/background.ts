@@ -171,6 +171,11 @@ export default defineBackground(() => {
     return true;
   });
 
+  // 系统锁屏或休眠时立即锁定钱包，不等空闲计时器（审计 L-7）。'idle' 权限不触发安装警告。
+  chrome.idle?.onStateChanged.addListener((state) => {
+    if (state === 'locked') void wallet.lock();
+  });
+
   chrome.windows.onRemoved.addListener((id) => {
     plans.onWindowRemoved(id);
     dapp.onConnectWindowRemoved(id);

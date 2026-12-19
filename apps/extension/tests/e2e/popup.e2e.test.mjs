@@ -131,7 +131,7 @@ test('P6 发送：弹窗发起，独立确认窗口批准，上链后记录里�
 });
 
 test('P7 权限：弹窗发不出敏感请求', async () => {
-  for (const type of ['exportMnemonic', 'exportBackup', 'resetWallet', 'changePassword', 'setSettings', 'addAccount', 'addNetwork', 'approve', 'safeSign', 'safePropose', 'safeManage', 'btcImportPsbt', 'audit']) {
+  for (const type of ['exportMnemonic', 'exportBackup', 'exportKeystore', 'importKeystore', 'resetWallet', 'changePassword', 'setSettings', 'addAccount', 'addNetwork', 'approve', 'safeSign', 'safePropose', 'safeManage', 'btcImportPsbt', 'audit']) {
     const r = await send(popup, { type, password: PASSWORD, confirm: 'RESET' });
     assert.ok(r?.error, `${type} 应被拒绝`);
   }

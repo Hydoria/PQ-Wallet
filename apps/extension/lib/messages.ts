@@ -46,7 +46,7 @@ export const ALLOWED: Record<CallerKind, ReadonlySet<string>> = {
     'state', 'createWallet', 'importWallet', 'confirmBackup', 'unlock', 'lock', 'registerAuthenticator', 'authenticatorOptions',
     'balances', 'maxTransfer', 'proposeTransfer', 'history', 'addToken', 'removeToken', 'setNetwork', 'addNetwork', 'removeNetwork',
     'recipients', 'addRecipient', 'removeRecipient', 'connections', 'revokeConnection', 'switchConnection', 'settings', 'setSettings', 'setUiPrefs', 'addAccount', 'renameAccount',
-    'exportMnemonic', 'pqCredentials', 'createPqCredential', 'pqSuites', 'pqSelfTest', 'pqEntropyBits', 'exportBackup', 'importBackup', 'aiConfig', 'setAiConfig', 'setUiContext',
+    'exportMnemonic', 'pqCredentials', 'createPqCredential', 'pqSuites', 'pqSelfTest', 'pqEntropyBits', 'exportBackup', 'importBackup', 'exportKeystore', 'importKeystore', 'aiConfig', 'setAiConfig', 'setUiContext',
     'audit', 'resetWallet', 'changePassword', 'btcOverview', 'btcReceive', 'btcConfig', 'setBtcConfig', 'btcFees', 'proposeBtc', 'btcExportPsbt', 'btcImportPsbt', 'btcBroadcast',
     'safeList', 'safeStatus', 'safeServiceSync', 'safeMemberExport', 'safeParseMember', 'safeRecoveryMember', 'safeLocalTestMember', 'safePrepare', 'safeDeploy', 'safePropose', 'safeSign',
     'safeExport', 'safeImport', 'safeExecute', 'safeManage', 'safeForget', 'safeReject', 'safeExportVault', 'safeBackupDone',

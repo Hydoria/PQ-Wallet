@@ -210,7 +210,12 @@ export async function setAiConfig(c: Record<string, unknown>): Promise<AiConfig>
 async function apiKey(): Promise<string | null> {
   const sealed = await kvGet<string>(KV.aiKey);
   if (!sealed) return null;
-  const r = await signer<{ plaintext: string }>({ op: 'open', label: 'ai-api-key', sealed });
+  const r = await signer<{ plaintext: string; legacy?: boolean }>({ op: 'open', label: 'ai-api-key', sealed });
+  if (r.legacy) {
+    // 旧格式（密钥与元数据 MAC 同源）：用 v2 重新封装后写回（审计 L-4）
+    const again = await signer<{ sealed: string }>({ op: 'seal', label: 'ai-api-key', plaintext: r.plaintext });
+    if ((await kvGet<string>(KV.aiKey)) === sealed) await kvSet(KV.aiKey, again.sealed);
+  }
   return new TextDecoder().decode(fromB64(r.plaintext));
 }
 
@@ -256,19 +261,26 @@ interface Conversation {
   allWallets?: boolean;
 }
 
-async function seal(o: unknown): Promise<string> {
-  const r = await signer<{ sealed: string }>({ op: 'seal', label: 'conversation', plaintext: b64(new TextEncoder().encode(JSON.stringify(o))) });
+// 对话密文绑定对话 ID（审计 L-5）：把一条对话的密文搬到另一条记录下会解密失败。
+async function seal(c: Conversation): Promise<string> {
+  const r = await signer<{ sealed: string }>({ op: 'seal', label: 'conversation', context: c.id, plaintext: b64(new TextEncoder().encode(JSON.stringify(c))) });
   return r.sealed;
 }
 
-async function unseal<T>(s: string): Promise<T> {
-  const r = await signer<{ plaintext: string }>({ op: 'open', label: 'conversation', sealed: s });
-  return JSON.parse(new TextDecoder().decode(fromB64(r.plaintext)));
+async function unseal(row: { id: string; sealed: string; updatedAt?: number }): Promise<Conversation> {
+  const r = await signer<{ plaintext: string; legacy?: boolean }>({ op: 'open', label: 'conversation', context: row.id, sealed: row.sealed });
+  const c = JSON.parse(new TextDecoder().decode(fromB64(r.plaintext))) as Conversation;
+  // 旧格式没有绑定记录：内容里的 ID 必须与记录一致，然后按 v2 重新封装写回
+  if (r.legacy) {
+    if (c.id !== row.id) throw new Error('CONVERSATION_MISMATCH');
+    await put(STORES.conversations, { id: c.id, sealed: await seal(c), updatedAt: row.updatedAt ?? c.updatedAt });
+  }
+  return c;
 }
 
 async function loadConv(id: string): Promise<Conversation | null> {
-  const row = await get<{ id: string; sealed: string }>(STORES.conversations, id);
-  return row ? unseal<Conversation>(row.sealed) : null;
+  const row = await get<{ id: string; sealed: string; updatedAt?: number }>(STORES.conversations, id);
+  return row ? unseal(row) : null;
 }
 
 async function saveConv(c: Conversation) {
@@ -285,7 +297,7 @@ export async function chatList() {
   const out = [];
   for (const r of rows.sort((a, b) => b.updatedAt - a.updatedAt)) {
     try {
-      const c = await unseal<Conversation>(r.sealed);
+      const c = await unseal(r);
       const info = c.scope ? await describeScope(c.scope) : undefined;
       out.push({ id: c.id, title: c.title, updatedAt: c.updatedAt, scopeKey: info?.key ?? null, scope: info ?? null });
     } catch {

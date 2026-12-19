@@ -13,6 +13,7 @@ const TEST_MNEMONIC = 'test test test test test test test test test test test ju
 const ANVIL0 = '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266';
 
 let vault: Uint8Array;
+const LEGACY_SEALED_HEX = '000102030405060708090a0b75d41be5352051e92a5831837480a5f5b8177d9d4d3b6148b0';
 
 beforeAll(() => {
   core.initSync({ module: readFileSync(new URL('../../public/core.wasm', import.meta.url)) });
@@ -94,12 +95,45 @@ describe('WASM 核心', () => {
     expect(core.evm_recover_message('personal', payload, sig)).toBe(ANVIL0);
     s.free();
   });
-  it('seal/open 按标签域分离', () => {
+  it('seal/open 按标签域分离，并绑定记录（审计 L-4、L-5）', () => {
     const s = core.Session.unlock(vault, PW, new Uint8Array());
-    const sealed = s.seal('ai-api-key', new TextEncoder().encode('sk-test'), rnd(12));
-    expect(new TextDecoder().decode(s.open('ai-api-key', sealed))).toBe('sk-test');
-    expect(() => s.open('conversation', sealed)).toThrow();
+    const sealed = s.seal('ai-api-key', '', 'sk-test', rnd(12));
+    expect(sealed[0]).toBe(2); // v2 格式
+    expect(s.open('ai-api-key', '', sealed)).toBe('sk-test');
+    expect(s.last_open_legacy()).toBe(false);
+    expect(() => s.open('conversation', '', sealed)).toThrow();
+    const conv = s.seal('conversation', 'conv-a', '{"id":"conv-a"}', rnd(12));
+    expect(s.open('conversation', 'conv-a', conv)).toBe('{"id":"conv-a"}');
+    expect(() => s.open('conversation', 'conv-b', conv)).toThrow(); // 搬到另一条记录下解密失败
+    const tampered = conv.slice();
+    tampered[tampered.length - 1] ^= 1;
+    expect(() => s.open('conversation', 'conv-a', tampered)).toThrow();
     s.free();
+  });
+  it('旧格式封装（v1：nonce ‖ 密文，元数据 MAC 派生的密钥）仍能读出，并标记需要重新封装', () => {
+    // 固定向量：按旧格式用 Node crypto 独立算出（BIP-39 种子 → HKDF-SHA-256 salt "pqw/meta-mac/v1"、
+    // info "pqw-meta-mac" ‖ "seal-key:ai-api-key" → AES-256-GCM，nonce 00..0b，AAD "ai-api-key"，明文 "sk-legacy"）
+    const s = core.Session.unlock(vault, PW, new Uint8Array());
+    const legacy = Uint8Array.from(Buffer.from(LEGACY_SEALED_HEX, 'hex'));
+    expect(s.open('ai-api-key', '', legacy)).toBe('sk-legacy');
+    expect(s.last_open_legacy()).toBe(true);
+    s.free();
+  });
+  it('备份认证码只取决于助记词与内容', () => {
+    const s = core.Session.unlock(vault, PW, new Uint8Array());
+    const m = s.backup_mac(new TextEncoder().encode('body'));
+    expect(m).toMatch(/^[0-9a-f]{64}$/);
+    expect(s.backup_mac(new TextEncoder().encode('body'))).toBe(m);
+    expect(s.backup_mac(new TextEncoder().encode('body2'))).not.toBe(m);
+    const other = core.Session.unlock(core.vault_create(PW, rnd(60), ...KDF).vault, PW, new Uint8Array());
+    expect(other.backup_mac(new TextEncoder().encode('body'))).not.toBe(m);
+    other.free();
+    s.free();
+  });
+  it('新密码少于 12 字节时核心拒绝创建、导入、改密（审计 M-1）', () => {
+    expect(() => core.vault_create('short-pw-11', rnd(60), ...KDF)).toThrow('PASSWORD_TOO_SHORT');
+    expect(() => core.vault_import(TEST_MNEMONIC, 'short-pw-11', rnd(28), ...KDF)).toThrow('PASSWORD_TOO_SHORT');
+    expect(() => core.vault_change_password(vault, PW, 'short-pw-11', rnd(28), ...KDF)).toThrow('PASSWORD_TOO_SHORT');
   });
   it('全部抗量子套件在 WASM 中自检通过（默认与备用实现交叉核对）', () => {
     const list = JSON.parse(core.pq_suites());

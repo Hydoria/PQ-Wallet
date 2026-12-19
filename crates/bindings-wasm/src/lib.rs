@@ -62,6 +62,9 @@ fn kdf(m_kib: u32, t: u32, p: u32) -> R<KdfParams> {
 pub const CREATE_ENTROPY_BYTES: usize = 60;
 /// 导入或改密码所需的随机字节数：16（盐）+ 12（nonce）。
 pub const ENCRYPT_ENTROPY_BYTES: usize = 28;
+/// 新密码的最低字节数（审计 M-1）。界面另有按字符数与字符种类的强度检查；这里是核心的兜底。
+/// 只约束新设密码：已有钱包用旧密码解锁、签名、导出不受影响。
+pub const MIN_NEW_PASSWORD_BYTES: usize = 12;
 
 #[wasm_bindgen]
 pub struct Created {
@@ -76,20 +79,23 @@ impl Created {
     pub fn vault(&self) -> Vec<u8> {
         self.vault.clone()
     }
-    /// 助记词，只在创建时返回一次，供用户抄写。读取后调用 `free()`。
-    #[wasm_bindgen(getter)]
-    pub fn mnemonic(&self) -> String {
-        self.mnemonic.to_string()
+    /// 助记词，只在创建时返回一次，供用户抄写。读取后调用 `free()`（释放时清零）。
+    /// 直接从受清零保护的缓冲区生成 JS 字符串，不在 WASM 堆里留下未清零的副本（审计 L-2）。
+    #[wasm_bindgen(getter, unchecked_return_type = "string")]
+    pub fn mnemonic(&self) -> JsValue {
+        JsValue::from_str(&self.mnemonic)
     }
 }
 
 /// 创建钱包：生成 24 词助记词并用密码加密。
 #[wasm_bindgen]
-pub fn vault_create(password: &str, entropy: &[u8], m_kib: u32, t: u32, p: u32) -> R<Created> {
+pub fn vault_create(password: String, entropy: &[u8], m_kib: u32, t: u32, p: u32) -> R<Created> {
+    // 取得所有权并在返回时清零（审计 L-2）：JS 传入的字符串复制进 WASM 堆后不留明文
+    let password = Zeroizing::new(password);
     if entropy.len() != CREATE_ENTROPY_BYTES {
         return Err(err("ENTROPY_LENGTH"));
     }
-    if password.len() < 8 {
+    if password.len() < MIN_NEW_PASSWORD_BYTES {
         return Err(err("PASSWORD_TOO_SHORT"));
     }
     let params = kdf(m_kib, t, p)?;
@@ -113,21 +119,23 @@ pub fn vault_create(password: &str, entropy: &[u8], m_kib: u32, t: u32, p: u32) 
 /// 导入助记词（12 或 24 词）并加密。
 #[wasm_bindgen]
 pub fn vault_import(
-    phrase: &str,
-    password: &str,
+    phrase: String,
+    password: String,
     entropy: &[u8],
     m_kib: u32,
     t: u32,
     p: u32,
 ) -> R<Vec<u8>> {
+    let phrase = Zeroizing::new(phrase);
+    let password = Zeroizing::new(password);
     if entropy.len() != ENCRYPT_ENTROPY_BYTES {
         return Err(err("ENTROPY_LENGTH"));
     }
-    if password.len() < 8 {
+    if password.len() < MIN_NEW_PASSWORD_BYTES {
         return Err(err("PASSWORD_TOO_SHORT"));
     }
     let params = kdf(m_kib, t, p)?;
-    let m = Mnemonic::parse(phrase).map_err(|_| err("INVALID_MNEMONIC"))?;
+    let m = Mnemonic::parse(&phrase).map_err(|_| err("INVALID_MNEMONIC"))?;
     let mut rng = HostEntropy {
         buf: entropy,
         pos: 0,
@@ -151,8 +159,8 @@ pub fn mnemonic_is_valid(phrase: &str) -> bool {
 #[wasm_bindgen]
 pub fn vault_change_password(
     vault: &[u8],
-    old: &str,
-    new: &str,
+    old: String,
+    new: String,
     entropy: &[u8],
     m_kib: u32,
     t: u32,
@@ -161,7 +169,9 @@ pub fn vault_change_password(
     if entropy.len() != ENCRYPT_ENTROPY_BYTES {
         return Err(err("ENTROPY_LENGTH"));
     }
-    if new.len() < 8 {
+    let old = Zeroizing::new(old);
+    let new = Zeroizing::new(new);
+    if new.len() < MIN_NEW_PASSWORD_BYTES {
         return Err(err("PASSWORD_TOO_SHORT"));
     }
     let params = kdf(m_kib, t, p)?;
@@ -847,6 +857,20 @@ pub struct Session {
     vault: UnlockedVault,
     encrypted: EncryptedVault,
     signer: Signer,
+    last_open_legacy: bool,
+}
+
+/// [`Session::seal`] 的格式版本字节。
+const SEAL_V2: u8 = 0x02;
+/// 封装明文上限（字节）。
+const SEAL_MAX_PLAINTEXT: usize = 8192;
+
+fn seal_aad(label: &str, context: &str) -> Vec<u8> {
+    encode(&Value::Array(vec![
+        Value::Text("pqw-seal/v2".into()),
+        Value::Text(label.into()),
+        Value::Text(context.into()),
+    ]))
 }
 
 fn release_registry() -> crypto_registry::Registry {
@@ -1049,7 +1073,8 @@ pub fn pq_self_test(suite: &str, seed_hex: &str, rnd_hex: &str) -> R<String> {
 impl Session {
     /// 解锁。`authenticator_record` 为空数组表示未登记认证器（密码回退）。
     /// 记录的 MAC 不正确时拒绝解锁，避免被替换的认证器静默生效。
-    pub fn unlock(vault: &[u8], password: &str, authenticator_record: &[u8]) -> R<Session> {
+    pub fn unlock(vault: &[u8], password: String, authenticator_record: &[u8]) -> R<Session> {
+        let password = Zeroizing::new(password);
         let encrypted = EncryptedVault(vault.to_vec());
         let v = encrypted.unlock(password.as_bytes()).map_err(|e| match e {
             key_vault::VaultError::WrongPasswordOrCorrupted => err("WRONG_PASSWORD"),
@@ -1064,6 +1089,7 @@ impl Session {
             vault: v,
             encrypted,
             signer,
+            last_open_legacy: false,
         })
     }
 
@@ -1207,11 +1233,12 @@ impl Session {
     /// 只允许在未登记时调用；更换认证器需重新导入钱包（ADR-004 §3）。返回受 MAC 保护的记录，由宿主持久化。
     pub fn register_authenticator(
         &mut self,
-        password: &str,
+        password: String,
         credential_id: &[u8],
         public_key_spki: &[u8],
         origin: &str,
     ) -> R<Vec<u8>> {
+        let password = Zeroizing::new(password);
         if self.signer.authenticator().is_some() {
             return Err(err("ALREADY_REGISTERED"));
         }
@@ -1290,53 +1317,107 @@ impl Session {
         Ok(format!("0x{}", hex::encode(sig)))
     }
 
-    /// 用由种子派生的密钥加密本地小秘密（例如 AI 服务的 API 密钥，架构 §10.7）。
-    /// `label` 做域分离；`nonce` 为 12 字节随机数（宿主提供）。返回 nonce ‖ 密文。
-    pub fn seal(&self, label: &str, plaintext: &[u8], nonce: &[u8]) -> R<Vec<u8>> {
+    /// 用由种子派生的密钥加密本地小秘密（例如 AI 服务的 API 密钥、AI 对话，架构 §10.7）。
+    ///
+    /// v2 格式：`0x02 ‖ nonce(12) ‖ AES-256-GCM 密文`。
+    /// - 密钥：[`UnlockedVault::seal_key`]，与元数据 MAC 分开派生（审计 L-4）；
+    /// - 附加认证数据：规范编码 `["pqw-seal/v2", label, context]`。`context` 把密文绑定到具体记录
+    ///   （例如对话 ID），对调两条记录的密文会解密失败（审计 L-5）；不需要时传空字符串。
+    /// - `plaintext` 取得所有权并在返回时清零（审计 L-2）。`nonce` 为 12 字节随机数（宿主提供）。
+    pub fn seal(&self, label: &str, context: &str, plaintext: String, nonce: &[u8]) -> R<Vec<u8>> {
         use aes_gcm::aead::{Aead, KeyInit, Payload};
-        if nonce.len() != 12 || plaintext.len() > 8192 || label.is_empty() || label.len() > 64 {
+        let plaintext = Zeroizing::new(plaintext);
+        if nonce.len() != 12
+            || plaintext.len() > SEAL_MAX_PLAINTEXT
+            || label.is_empty()
+            || label.len() > 64
+            || context.len() > 128
+        {
             return Err(err("SEAL_INPUT"));
         }
-        let key = Zeroizing::new(
-            self.vault
-                .metadata_mac(format!("seal-key:{label}").as_bytes()),
-        );
+        let key = self.vault.seal_key(label);
         let c = aes_gcm::Aes256Gcm::new_from_slice(key.as_ref()).map_err(|_| err("SEAL"))?;
         let n: [u8; 12] = nonce.try_into().map_err(|_| err("SEAL_INPUT"))?;
         let ct = c
             .encrypt(
                 &aes_gcm::Nonce::from(n),
                 Payload {
-                    msg: plaintext,
-                    aad: label.as_bytes(),
+                    msg: plaintext.as_bytes(),
+                    aad: &seal_aad(label, context),
                 },
             )
             .map_err(|_| err("SEAL"))?;
-        let mut out = n.to_vec();
+        let mut out = Vec::with_capacity(1 + 12 + ct.len());
+        out.push(SEAL_V2);
+        out.extend_from_slice(&n);
         out.extend_from_slice(&ct);
         Ok(out)
     }
 
-    /// 解密 [`Session::seal`] 的结果。
-    pub fn open(&self, label: &str, sealed: &[u8]) -> R<Vec<u8>> {
+    /// 解密 [`Session::seal`] 的结果，返回 UTF-8 文本。
+    /// 兼容旧格式（`nonce ‖ 密文`，密钥来自元数据 MAC，AAD 只有 label）；读到旧格式时
+    /// [`Session::last_open_legacy`] 为 true，宿主应立即用 [`Session::seal`] 重新封装。
+    /// 明文直接生成 JS 字符串，WASM 堆里的副本随即清零（审计 L-2）。
+    #[wasm_bindgen(unchecked_return_type = "string")]
+    pub fn open(&mut self, label: &str, context: &str, sealed: &[u8]) -> R<JsValue> {
         use aes_gcm::aead::{Aead, KeyInit, Payload};
-        if sealed.len() < 12 + 16 || sealed.len() > 8192 + 28 {
+        if sealed.len() < 12 + 16 || sealed.len() > SEAL_MAX_PLAINTEXT + 1 + 28 || label.is_empty()
+        {
             return Err(err("OPEN_INPUT"));
         }
-        let key = Zeroizing::new(
-            self.vault
-                .metadata_mac(format!("seal-key:{label}").as_bytes()),
-        );
-        let c = aes_gcm::Aes256Gcm::new_from_slice(key.as_ref()).map_err(|_| err("OPEN"))?;
-        let n: [u8; 12] = sealed[..12].try_into().map_err(|_| err("OPEN_INPUT"))?;
-        c.decrypt(
-            &aes_gcm::Nonce::from(n),
-            Payload {
-                msg: &sealed[12..],
-                aad: label.as_bytes(),
-            },
-        )
-        .map_err(|_| err("OPEN"))
+        // v2 优先；首字节恰好是 0x02 的旧密文（1/256 概率）会在 v2 认证失败后按旧格式重试
+        let mut pt: Option<Zeroizing<Vec<u8>>> = None;
+        if sealed[0] == SEAL_V2 && sealed.len() >= 1 + 12 + 16 {
+            let key = self.vault.seal_key(label);
+            let c = aes_gcm::Aes256Gcm::new_from_slice(key.as_ref()).map_err(|_| err("OPEN"))?;
+            let n: [u8; 12] = sealed[1..13].try_into().map_err(|_| err("OPEN_INPUT"))?;
+            pt = c
+                .decrypt(
+                    &aes_gcm::Nonce::from(n),
+                    Payload {
+                        msg: &sealed[13..],
+                        aad: &seal_aad(label, context),
+                    },
+                )
+                .ok()
+                .map(Zeroizing::new);
+        }
+        let legacy = pt.is_none();
+        if legacy {
+            let key = Zeroizing::new(
+                self.vault
+                    .metadata_mac(format!("seal-key:{label}").as_bytes()),
+            );
+            let c = aes_gcm::Aes256Gcm::new_from_slice(key.as_ref()).map_err(|_| err("OPEN"))?;
+            let n: [u8; 12] = sealed[..12].try_into().map_err(|_| err("OPEN_INPUT"))?;
+            pt = Some(Zeroizing::new(
+                c.decrypt(
+                    &aes_gcm::Nonce::from(n),
+                    Payload {
+                        msg: &sealed[12..],
+                        aad: label.as_bytes(),
+                    },
+                )
+                .map_err(|_| err("OPEN"))?,
+            ));
+        }
+        let pt = pt.ok_or_else(|| err("OPEN"))?;
+        let text = core::str::from_utf8(&pt).map_err(|_| err("OPEN_UTF8"))?;
+        self.last_open_legacy = legacy;
+        Ok(JsValue::from_str(text))
+    }
+
+    /// 最近一次 [`Session::open`] 是否读到了旧格式（需要重新封装）。
+    pub fn last_open_legacy(&self) -> bool {
+        self.last_open_legacy
+    }
+
+    /// 备份文件认证码（十六进制，审计 M-2）：只有持有同一助记词的人才能算出。
+    pub fn backup_mac(&self, data: &[u8]) -> R<String> {
+        if data.len() > 1024 * 1024 {
+            return Err(err("BACKUP_TOO_LARGE"));
+        }
+        Ok(hex::encode(self.vault.backup_mac(data)))
     }
 
     /// 导出助记词供再次备份：需再次输入密码。
@@ -1345,10 +1426,13 @@ impl Session {
         self.vault.entropy_bits()
     }
 
-    pub fn export_mnemonic(&self, password: &str) -> R<String> {
+    #[wasm_bindgen(unchecked_return_type = "string")]
+    pub fn export_mnemonic(&self, password: String) -> R<JsValue> {
+        let password = Zeroizing::new(password);
         self.encrypted
             .unlock(password.as_bytes())
             .map_err(|_| err("WRONG_PASSWORD"))?;
-        Ok(self.vault.mnemonic_for_backup().to_string())
+        // 从受清零保护的缓冲区直接生成 JS 字符串（审计 L-2）
+        Ok(JsValue::from_str(&self.vault.mnemonic_for_backup()))
     }
 }
