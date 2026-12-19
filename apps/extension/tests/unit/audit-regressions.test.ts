@@ -421,3 +421,23 @@ it('比特币：PSBT 导入查询期间切网，不得改变待签计划的网�
   expect(p.chainId).toBe(3);
   expect(p.from).toBe('btc:regtest:0');
 });
+
+it.each(['edit', 'delete', 'clear'])('旧对话重新封装期间发生 %s，迁移不覆盖新内容或恢复已删除记录', async (action) => {
+  const { chatGet, chatDelete, chatClearAll } = await import('../../background/ai');
+  const c = { id: 'old', title: 'old', messages: [], updatedAt: 1 };
+  const edited = { id: c.id, sealed: 'new-content', updatedAt: 1 };
+  await put(STORES.conversations, { id: c.id, sealed: Buffer.from(JSON.stringify(c)).toString('base64'), updatedAt: 1 });
+  mocks.signer.mockImplementation(async (m) => {
+    if (m.op === 'open') return { plaintext: m.sealed, legacy: true };
+    if (m.op === 'seal') {
+      if (action === 'edit') await put(STORES.conversations, edited);
+      else if (action === 'delete') await chatDelete(c.id);
+      else await chatClearAll();
+      return { sealed: 'migrated' };
+    }
+    return {};
+  });
+  await chatGet(c.id);
+  expect(mocks.signer).toHaveBeenCalledWith(expect.objectContaining({ op: 'seal', context: c.id }));
+  expect(await get(STORES.conversations, c.id)).toEqual(action === 'edit' ? edited : undefined);
+});

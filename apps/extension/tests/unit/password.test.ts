@@ -21,3 +21,9 @@ it('足够长且不易猜的密码可以使用', () => {
   expect(passwordScore('river-lamp-93-orbit')).toBeGreaterThan(passwordScore('test-password'));
   expect(passwordScore('aaaaaaaaaaaa')).toBe(0);
 });
+
+it('新密码上限按 Unicode 码点计算', () => {
+  const pw = '😀🎨🎸🎮🚲🌊🍇🍋'.repeat(32);
+  expect(newPasswordProblem(pw)).toBeNull();
+  expect(newPasswordProblem(pw + 'x')).toBe('PASSWORD_TOO_WEAK');
+});

@@ -6,6 +6,11 @@
 export const MIN_PASSWORD_CHARS = 12;
 export const MAX_PASSWORD_CHARS = 256;
 
+/** 与新密码统一按 Unicode 码点计上限，旧密码不重新套用强度规则。 */
+export function validExistingPassword(pw: unknown): pw is string {
+  return typeof pw === 'string' && pw.length > 0 && pw.length <= 2 * MAX_PASSWORD_CHARS && [...pw].length <= MAX_PASSWORD_CHARS;
+}
+
 /** 去掉大小写、空白与符号后完全等于其中之一，视为常见密码。 */
 const COMMON = [
   'password', 'passw0rd', 'qwerty', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm', 'iloveyou', 'admin', 'welcome',
