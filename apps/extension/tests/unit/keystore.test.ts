@@ -137,3 +137,48 @@ describe('导入', () => {
     expect(await kvGet(KV.accounts)).toEqual([{ index: 0, address: A, label: 'Mine' }]);
   });
 });
+
+it('替换写入末尾事务中止时，原密钥库、账户和其他表一起回滚', async () => {
+  const other = await exportedOther();
+  await put(STORES.recipients, { address: B, label: 'friend' });
+  await kvSet(KV.backupConfirmed, true);
+  const original = IDBObjectStore.prototype.put;
+  const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+    const request = original.call(this, value, key);
+    if (key === KV.backupConfirmed) request.onsuccess = () => this.transaction.abort();
+    return request;
+  });
+  try {
+    await expect(importKeystore(other, 'pw-b-correct', 'pw-a-correct')).rejects.toThrow('KEYSTORE_WRITE_FAILED');
+  } finally {
+    spy.mockRestore();
+  }
+  expect(await kvGet(KV.vault)).toBe('VaultA');
+  expect(await kvGet(KV.accounts)).toEqual([{ index: 0, address: A, label: 'Mine' }]);
+  expect(await kvGet(KV.backupConfirmed)).toBe(true);
+  expect(await getAll(STORES.recipients)).toEqual([{ address: B, label: 'friend' }]);
+  expect(session).toBeNull();
+});
+
+it('Keystore 导入和当前钱包验证均接受 256 个 Unicode 码点', async () => {
+  const pw = '😀🎨🎸🎮🚲🌊🍇🍋'.repeat(32);
+  WALLETS['VaultD'] = { password: pw, address: A, seed: 'seed-a' };
+  await kvSet(KV.vault, 'VaultD');
+  const text = await exported();
+  await expect(importKeystore(text, pw, pw)).resolves.toMatchObject({ sameWallet: true, weakPassword: false });
+  expect(session).toBe('VaultD');
+  await expect(importKeystore(text, pw + 'x', pw)).rejects.toThrow('WRONG_PASSWORD');
+});
+
+it('核验期间本机密钥库发生变化，导入不能覆盖新版本', async () => {
+  const other = await exportedOther();
+  const signer = mocks.signer.getMockImplementation()!;
+  mocks.signer.mockImplementation(async (m) => {
+    const result = await signer(m);
+    if (m.op === 'inspectVault') await kvSet(KV.vault, 'newer');
+    return result;
+  });
+  await expect(importKeystore(other, 'pw-b-correct', 'pw-a-correct')).rejects.toThrow('KEYSTORE_WRITE_FAILED');
+  expect(await kvGet(KV.vault)).toBe('newer');
+  expect(await kvGet(KV.accounts)).toEqual([{ index: 0, address: A, label: 'Mine' }]);
+});

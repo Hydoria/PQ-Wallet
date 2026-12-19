@@ -5,7 +5,7 @@
 import { TOOLS } from '../lib/ai-tools';
 import { getLang, lazyTr, tr, trKey } from '../lib/i18n';
 import { SCOPE_ABILITIES, SCOPE_SUGGESTIONS, SCOPE_TOOLS, parseScope, scopeKey, type AiScope } from '../lib/ai-scope';
-import { KV, STORES, audit, del, clear, get, getAll, kvGet, kvSet, put } from '../lib/db';
+import { KV, STORES, audit, del, clear, openDb, get, getAll, kvGet, kvSet, put } from '../lib/db';
 import { b64, fromB64 } from '../lib/hex';
 import { rpcUrlAllowed } from '../lib/networks';
 import { sanitizeText, untrustedBlock } from '../lib/text-safety';
@@ -273,7 +273,19 @@ async function unseal(row: { id: string; sealed: string; updatedAt?: number }): 
   // 旧格式没有绑定记录：内容里的 ID 必须与记录一致，然后按 v2 重新封装写回
   if (r.legacy) {
     if (c.id !== row.id) throw new Error('CONVERSATION_MISMATCH');
-    await put(STORES.conversations, { id: c.id, sealed: await seal(c), updatedAt: row.updatedAt ?? c.updatedAt });
+    // 加密期间允许编辑或删除。只在同一读写事务内核对原密文后写回。
+    const sealed = await seal(c);
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORES.conversations, 'readwrite');
+      const store = tx.objectStore(STORES.conversations);
+      const read = store.get(row.id);
+      read.onsuccess = () => {
+        if (read.result?.sealed === row.sealed) store.put({ ...read.result, sealed });
+      };
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error('CONVERSATION_MIGRATION_FAILED'));
+    });
   }
   return c;
 }

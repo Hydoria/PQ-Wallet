@@ -5,7 +5,7 @@ import type { Account } from '../lib/types';
 import { accounts, getSettings } from './settings';
 import { signer, signerStatus } from './signer-host';
 import { tr } from '@/lib/i18n';
-import { newPasswordProblem } from '@/lib/password';
+import { newPasswordProblem, validExistingPassword } from '@/lib/password';
 
 export async function hasWallet(): Promise<boolean> {
   return !!(await kvGet<string>(KV.vault));
@@ -25,8 +25,7 @@ export async function walletState() {
 
 /** 核对已有密码（导出、登记认证器）：只做基本格式检查，旧钱包的密码不受新强度规则影响。 */
 function checkPassword(pw: unknown): string {
-  // 已有密码不会短于 8 位：报“密码错误”，不提示新密码规则
-  if (typeof pw !== 'string' || pw.length < 8 || pw.length > 256) throw new Error('WRONG_PASSWORD');
+  if (!validExistingPassword(pw)) throw new Error('WRONG_PASSWORD');
   return pw;
 }
 
@@ -81,7 +80,7 @@ async function importNewWallet(phrase: unknown, password: unknown): Promise<void
 export async function unlock(password: unknown): Promise<void> {
   const vault = await kvGet<string>(KV.vault);
   if (!vault) throw new Error('NO_WALLET');
-  if (typeof password !== 'string' || password.length > 256) throw new Error('WRONG_PASSWORD');
+  if (!validExistingPassword(password)) throw new Error('WRONG_PASSWORD');
   const s = await getSettings();
   const authRecord = await kvGet<string>(KV.authenticator);
   await signer({ op: 'unlock', vault, password, authRecord, idleMs: s.idleMinutes * 60_000 });

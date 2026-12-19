@@ -950,11 +950,12 @@ test('X10 备份与恢复：导出助记词与加密备份文件、重置、从�
 
 test('审计 1 改密立即锁定：旧密码失效，新密码可恢复同一账户', async () => {
   const send = (type, args = {}) => wallet.evaluate((m) => chrome.runtime.sendMessage(m), { type, ...args });
-  const changed = await send('changePassword', { oldPassword: PASSWORD, newPassword: 'audit-new-password-123' });
+  const newPassword = '😀🎨🎸🎮🚲🌊🍇🍋'.repeat(32); // 256 个码点，512 个 UTF-16 单元
+  const changed = await send('changePassword', { oldPassword: PASSWORD, newPassword });
   assert.ok(changed.result, JSON.stringify(changed));
   assert.equal((await send('state')).result.unlocked, false);
   assert.match((await send('exportMnemonic', { password: PASSWORD })).error.message, /LOCKED/);
   assert.match((await send('unlock', { password: PASSWORD })).error.message, /WRONG_PASSWORD/);
-  assert.ok((await send('unlock', { password: 'audit-new-password-123' })).result);
-  assert.equal((await send('exportMnemonic', { password: 'audit-new-password-123' })).result.mnemonic, MNEMONIC);
+  assert.ok((await send('unlock', { password: newPassword })).result);
+  assert.equal((await send('exportMnemonic', { password: newPassword })).result.mnemonic, MNEMONIC);
 });
