@@ -5,6 +5,7 @@ import type { Account } from '../lib/types';
 import { accounts, getSettings } from './settings';
 import { signer, signerStatus } from './signer-host';
 import { tr } from '@/lib/i18n';
+import { newPasswordProblem } from '@/lib/password';
 
 export async function hasWallet(): Promise<boolean> {
   return !!(await kvGet<string>(KV.vault));
@@ -22,9 +23,18 @@ export async function walletState() {
   };
 }
 
+/** 核对已有密码（导出、登记认证器）：只做基本格式检查，旧钱包的密码不受新强度规则影响。 */
 function checkPassword(pw: unknown): string {
-  if (typeof pw !== 'string' || pw.length < 8 || pw.length > 256) throw new Error('PASSWORD_TOO_SHORT');
+  // 已有密码不会短于 8 位：报“密码错误”，不提示新密码规则
+  if (typeof pw !== 'string' || pw.length < 8 || pw.length > 256) throw new Error('WRONG_PASSWORD');
   return pw;
+}
+
+/** 设新密码（创建、导入、修改）：按强度规则检查（审计 M-1）。 */
+function checkNewPassword(pw: unknown): string {
+  const problem = newPasswordProblem(pw);
+  if (problem) throw new Error(problem);
+  return pw as string;
 }
 
 async function deriveAccounts(count: number): Promise<Account[]> {
@@ -42,7 +52,7 @@ export async function createWallet(password: unknown): Promise<{ mnemonic: strin
 
 async function createNewWallet(password: unknown): Promise<{ mnemonic: string }> {
   if (await hasWallet()) throw new Error('WALLET_EXISTS');
-  const pw = checkPassword(password);
+  const pw = checkNewPassword(password);
   const r = await signer<{ vault: string; mnemonic: string }>({ op: 'create', password: pw });
   await kvSet(KV.vault, r.vault);
   await kvSet(KV.backupConfirmed, false);
@@ -59,7 +69,7 @@ export async function importWallet(phrase: unknown, password: unknown): Promise<
 async function importNewWallet(phrase: unknown, password: unknown): Promise<void> {
   if (await hasWallet()) throw new Error('WALLET_EXISTS');
   if (typeof phrase !== 'string' || phrase.length > 400) throw new Error('INVALID_MNEMONIC');
-  const pw = checkPassword(password);
+  const pw = checkNewPassword(password);
   const r = await signer<{ vault: string }>({ op: 'import', phrase: phrase.trim().toLowerCase().split(/\s+/).join(' '), password: pw });
   await kvSet(KV.vault, r.vault);
   await kvSet(KV.backupConfirmed, true); // 导入者已持有助记词
@@ -131,7 +141,7 @@ export async function exportMnemonic(password: unknown): Promise<string> {
 export async function changePassword(oldPw: unknown, newPw: unknown): Promise<void> {
   const vault = await kvGet<string>(KV.vault);
   if (!vault) throw new Error('NO_WALLET');
-  const r = await signer<{ vault: string }>({ op: 'changePassword', vault, oldPassword: String(oldPw ?? ''), newPassword: checkPassword(newPw) });
+  const r = await signer<{ vault: string }>({ op: 'changePassword', vault, oldPassword: String(oldPw ?? ''), newPassword: checkNewPassword(newPw) });
   await kvSet(KV.vault, r.vault);
   await audit('wallet-ui', 'changePassword', '');
 }

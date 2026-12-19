@@ -6,6 +6,7 @@ import * as hydoria from './hydoria';
 import * as pages from './pages';
 import * as plans from './plans';
 import * as pq from './pq-backup';
+import * as keystore from './keystore';
 import * as safe from './safe';
 
 export async function routeExtra(type: string, msg: any, caller: Caller): Promise<unknown> {
@@ -24,6 +25,10 @@ export async function routeExtra(type: string, msg: any, caller: Caller): Promis
       return pq.exportBackup();
     case 'importBackup':
       return pq.importBackup(msg.text, msg.password);
+    case 'exportKeystore':
+      return keystore.exportKeystore();
+    case 'importKeystore':
+      return keystore.importKeystore(msg.text, msg.password, msg.currentPassword);
     case 'hydoriaNetworks': {
       const s = await hydoria.selected();
       return { networks: await hydoria.networks(), selected: s?.id ?? null };

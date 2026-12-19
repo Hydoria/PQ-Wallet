@@ -90,12 +90,15 @@ export async function createPqCredential(suite: unknown): Promise<PqCredential> 
 }
 
 // ---------------------------------------------------------------------------
-// 备份文件 v1：只含加密后的密钥库与非秘密的配置；完整性清单为其余字段的 SHA-256
+// 备份文件：只含加密后的密钥库与非秘密的配置。
+// - v2（当前）：完整性为带密钥的认证码，密钥由助记词派生（HKDF-SHA-256），只有持有同一助记词的人才能算出；
+//   网络、收款人等非秘密字段被改动后无法重新生成有效的认证码（审计 M-2）。
+// - v1（旧版，只读）：完整性只是不带密钥的 SHA-256，只能发现损坏，挡不住有意篡改；恢复时给出提示。
 // ---------------------------------------------------------------------------
 
 export interface BackupV1 {
   format: 'pqw-backup';
-  formatVersion: 1;
+  formatVersion: 1 | 2;
   createdAt: string;
   vault: string; // base64，Argon2id + AES-256-GCM（密钥库 v1）
   accounts: Array<{ index: number; label: string; address: string }>;
@@ -106,10 +109,14 @@ export interface BackupV1 {
   settings: Partial<Settings>;
   /** 保险箱备份文本（只含公开信息）；旧备份没有这一项 */
   safeVaults?: string[];
-  integrity: { alg: 'sha-256'; digest: string };
+  integrity: { alg: 'sha-256' | 'hmac-sha-256'; digest: string };
 }
 
-function canonical(v: unknown): string {
+const BACKUP_FORMAT_VERSION = 2;
+/** v2 认证码的算法标识：HKDF-SHA-256（种子派生，见 key-vault `backup_mac`） */
+const BACKUP_MAC_ALG = 'hmac-sha-256';
+
+export function canonical(v: unknown): string {
   if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
   if (v && typeof v === 'object') {
     const o = v as Record<string, unknown>;
@@ -118,9 +125,25 @@ function canonical(v: unknown): string {
   return JSON.stringify(v);
 }
 
+/** v1 校验和（旧版备份只读）。 */
 async function integrity(b: Omit<BackupV1, 'integrity'>): Promise<string> {
   const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pqw-backup-v1|' + canonical(b)));
   return bytesToHex(h);
+}
+
+/** v2 认证码：在签名 Worker 里用当前解锁会话的种子计算；钱包锁定时失败（LOCKED）。 */
+async function backupMac(b: Omit<BackupV1, 'integrity'>): Promise<string> {
+  const r = await signer<{ mac: string }>({ op: 'backupMac', data: 'pqw-backup-v2|' + canonical(b) });
+  if (typeof r.mac !== 'string' || !/^[0-9a-f]{64}$/.test(r.mac)) throw new Error('BACKUP_INTEGRITY');
+  return r.mac;
+}
+
+/** 常量时间比较两个十六进制串。 */
+export function sameHex(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
 }
 
 export async function exportBackup(): Promise<BackupV1> {
@@ -129,7 +152,7 @@ export async function exportBackup(): Promise<BackupV1> {
   const s = await getSettings();
   const body: Omit<BackupV1, 'integrity'> = {
     format: 'pqw-backup',
-    formatVersion: 1,
+    formatVersion: BACKUP_FORMAT_VERSION,
     createdAt: new Date().toISOString(),
     vault,
     accounts: (await accounts()).map((a) => ({ index: a.index, label: a.label, address: a.address })),
@@ -140,8 +163,9 @@ export async function exportBackup(): Promise<BackupV1> {
     settings: { networkId: s.networkId, idleMinutes: s.idleMinutes, showTestnets: s.showTestnets },
     safeVaults: await (await import('./safe')).allVaultBackups(),
   };
+  const digest = await backupMac(body);
   await audit('wallet-ui', 'exportBackup', '');
-  return { ...body, integrity: { alg: 'sha-256', digest: await integrity(body) } };
+  return { ...body, integrity: { alg: BACKUP_MAC_ALG, digest } };
 }
 
 const MAX_BACKUP_CHARS = 512 * 1024;
@@ -162,20 +186,28 @@ async function restoreBackup(text: unknown, password: unknown): Promise<{ accoun
     throw new Error('BACKUP_FORMAT');
   }
   if (b?.format !== 'pqw-backup') throw new Error('BACKUP_FORMAT');
-  if (b.formatVersion !== 1) throw new Error('BACKUP_VERSION_UNSUPPORTED');
+  if (b.formatVersion !== 1 && b.formatVersion !== BACKUP_FORMAT_VERSION) throw new Error('BACKUP_VERSION_UNSUPPORTED');
   const { integrity: integ, ...body } = b;
-  if (integ?.alg !== 'sha-256' || integ.digest !== (await integrity(body))) throw new Error('BACKUP_INTEGRITY');
+  const legacy = b.formatVersion === 1;
+  if (legacy) {
+    if (integ?.alg !== 'sha-256' || integ.digest !== (await integrity(body))) throw new Error('BACKUP_INTEGRITY');
+  } else if (integ?.alg !== BACKUP_MAC_ALG || typeof integ.digest !== 'string') {
+    throw new Error('BACKUP_INTEGRITY');
+  }
   if (typeof b.vault !== 'string' || !Array.isArray(b.accounts) ||
       b.accounts.some((a) => !a || !Number.isInteger(a.index) || a.index < 0 || a.index >= 20 || !isEvmAddress(a.address)) ||
       ['recipients', 'networks', 'tokens', 'pqCredentials', 'safeVaults'].some((k) => b[k as keyof BackupV1] !== undefined && !Array.isArray(b[k as keyof BackupV1])) ||
       (b.settings != null && (typeof b.settings !== 'object' || Array.isArray(b.settings)))) throw new Error('BACKUP_FORMAT');
 
   const warnings: string[] = [];
+  if (legacy) warnings.push(tr('这是旧版备份，只能发现损坏、不能防篡改。请核对恢复后的网络、代币和常用收款人，并重新导出一份新备份'));
   const creds: PqCredential[] = [];
   let restored: Account[];
   try {
     // 所有可能失败的解析、派生都在落盘前完成；失败即销毁临时解锁会话。
     await signer({ op: 'unlock', vault: b.vault, password: String(password ?? ''), idleMs: (await getSettings()).idleMinutes * 60_000 });
+    // v2：解锁后用助记词派生的密钥核对认证码，任何字段被改过都拒绝恢复
+    if (!legacy && !sameHex(await backupMac(body), integ.digest.toLowerCase())) throw new Error('BACKUP_INTEGRITY');
     const n = Math.min(Math.max(b.accounts.length, 1), 20);
     const r = await signer<{ addresses: string[] }>({ op: 'addresses', indices: [...Array(n).keys()] });
     restored = r.addresses.map((address, index) => {

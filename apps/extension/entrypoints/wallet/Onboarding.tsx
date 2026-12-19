@@ -7,15 +7,17 @@ import { Callout, LogoMark } from '@/ui/kit';
 import { PrefToggles } from '@/ui/PrefToggles';
 import { platformAuthenticatorAvailable, registerPlatformAuthenticator } from '@/ui/webauthn';
 import { RestoreFromFile } from './BackupSettings';
+import { KeystoreImport } from './KeystoreSettings';
 import { tr } from '@/lib/i18n';
+import { newPasswordProblem, passwordScore } from '@/lib/password';
 
-type Step = 'choose' | 'create' | 'show' | 'verify' | 'import' | 'auth' | 'restore' | 'network';
+type Step = 'choose' | 'create' | 'show' | 'verify' | 'import' | 'auth' | 'restore' | 'keystore' | 'network';
 
-const FLOW: Record<Step, number> = { choose: 0, create: 1, import: 1, restore: 1, show: 2, verify: 3, auth: 4, network: 5 };
+const FLOW: Record<Step, number> = { choose: 0, create: 1, import: 1, restore: 1, keystore: 1, show: 2, verify: 3, auth: 4, network: 5 };
 
 /** 引导页外框：居中卡片、品牌、进度点。 */
 function Shell({ step, title, lead, children, onBack }: { step: Step; title: string; lead?: string; children: ReactNode; onBack?: () => void }) {
-  const total = step === 'import' || step === 'restore' || FLOW[step] === 0 ? 0 : 5;
+  const total = step === 'import' || step === 'restore' || step === 'keystore' || FLOW[step] === 0 ? 0 : 5;
   return (
     <div className="center-shell">
       <PrefToggles className="corner" />
@@ -53,7 +55,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     return [...idx].sort((a, b) => a - b);
   }, [mnemonic]);
 
-  const pwOk = pw.length >= 8 && pw === pw2;
+  const pwOk = !newPasswordProblem(pw) && pw === pw2;
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -83,6 +85,10 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             <span className="ic"><Icon name="upload" size={20} /></span>
             <span><strong>{tr('从备份文件恢复')}</strong><span className="muted">{tr('使用本钱包导出的加密备份')}</span></span>
           </button>
+          <button className="option" onClick={() => setStep('keystore')} data-testid="go-keystore">
+            <span className="ic"><Icon name="lock" size={20} /></span>
+            <span><strong>{tr('导入 Keystore 文件')}</strong><span className="muted">{tr('使用本钱包导出的 keystore 文件和它的密码')}</span></span>
+          </button>
         </div>
         <div className="feature-row">
           <span><Icon name="shieldCheck" size={15} />{tr('逐项核对的确认窗口')}</span>
@@ -95,7 +101,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const passwordFields = (
     <>
       <label>{tr('设置密码')}</label>
-      <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} data-testid="pw" autoComplete="new-password" placeholder={tr('至少 8 位')} />
+      <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} data-testid="pw" autoComplete="new-password" placeholder={tr('至少 12 个字符')} />
       <PwMeter pw={pw} />
       <label>{tr('再次输入密码')}</label>
       <input type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} data-testid="pw2" autoComplete="new-password" />
@@ -108,6 +114,13 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     return (
       <Shell step={step} title={tr('从备份文件恢复')} onBack={() => setStep('choose')}>
         <RestoreFromFile onDone={onDone} onBack={() => setStep('choose')} />
+      </Shell>
+    );
+
+  if (step === 'keystore')
+    return (
+      <Shell step={step} title={tr('导入 Keystore 文件')} onBack={() => setStep('choose')}>
+        <KeystoreImport onDone={onDone} onBack={() => setStep('choose')} />
       </Shell>
     );
 
@@ -212,11 +225,12 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
 
 function PwMeter({ pw }: { pw: string }) {
   if (!pw) return null;
-  const score = (pw.length >= 8 ? 1 : 0) + (pw.length >= 12 ? 1 : 0) + (/[A-Z]/.test(pw) && /[a-z]/.test(pw) ? 1 : 0) + (/\d/.test(pw) && /[^\w]/.test(pw) ? 1 : 0);
-  const label = pw.length < 8 ? tr('太短') : [tr('弱'), tr('一般'), tr('良好'), tr('强'), tr('很强')][score];
+  const problem = newPasswordProblem(pw);
+  const score = passwordScore(pw);
+  const label = problem === 'PASSWORD_TOO_SHORT' ? tr('太短（至少 12 个字符）') : problem ? tr('太容易被猜中') : [tr('弱'), tr('一般'), tr('良好'), tr('强'), tr('很强')][score];
   return (
-    <div className="pw-meter" data-score={pw.length < 8 ? 0 : score}>
-      {[0, 1, 2, 3].map((i) => <i key={i} className={pw.length >= 8 && i < score ? 'on' : ''} />)}
+    <div className="pw-meter" data-score={score}>
+      {[0, 1, 2, 3].map((i) => <i key={i} className={i < score ? 'on' : ''} />)}
       <span>{label}</span>
     </div>
   );

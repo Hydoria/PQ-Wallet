@@ -439,6 +439,32 @@ impl UnlockedVault {
         out
     }
 
+    /// 本地小秘密的封装密钥（v2）：
+    /// `HKDF-SHA-256(salt = "pqw/seal/v2", ikm = BIP-39 种子).expand(info = 规范编码(["pqw-seal-key", label]))`。
+    /// 与 [`Self::metadata_mac`] 使用不同的 salt，密钥与 MAC 不共用同一个 HKDF 实例（审计 L-4）。
+    pub fn seal_key(&self, label: &str) -> Zeroizing<[u8; 32]> {
+        let seed = self.mnemonic.seed();
+        let hk = hkdf::Hkdf::<sha2::Sha256>::new(Some(b"pqw/seal/v2"), seed.as_ref());
+        let info = encode(&Value::Array(vec![
+            Value::Text("pqw-seal-key".into()),
+            Value::Text(label.into()),
+        ]));
+        let mut out = Zeroizing::new([0u8; 32]);
+        // 32 字节远小于 HKDF-SHA-256 的输出上限，不会失败
+        let _ = hk.expand(&info, out.as_mut());
+        out
+    }
+
+    /// 备份文件认证码：`HKDF-SHA-256(salt = "pqw/backup-mac/v1", ikm = BIP-39 种子).expand(info = "pqw-backup-mac" ‖ data)`。
+    /// 只有持有同一助记词的人才能算出，替代不带密钥的 SHA-256 校验和（审计 M-2）。
+    pub fn backup_mac(&self, data: &[u8]) -> [u8; 32] {
+        let seed = self.mnemonic.seed();
+        let hk = hkdf::Hkdf::<sha2::Sha256>::new(Some(b"pqw/backup-mac/v1"), seed.as_ref());
+        let mut out = [0u8; 32];
+        let _ = hk.expand_multi_info(&[b"pqw-backup-mac", data], &mut out);
+        out
+    }
+
     /// 重新导出助记词供用户再次备份（需在可信界面、再次验证用户后调用）。
     pub fn mnemonic_for_backup(&self) -> Zeroizing<String> {
         self.mnemonic.phrase()

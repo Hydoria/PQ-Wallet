@@ -39,3 +39,12 @@ it('审计 1：错误旧密码不会改密，也不会误销毁原会话', async
   expect((await send('status')).unlocked).toBe(true);
   expect((await send('exportMnemonic', { password: PW })).mnemonic).toBeTruthy();
 });
+it('Keystore：临时会话核对密码与地址，不影响当前会话', async () => {
+  await send('unlock', { vault, password: PW });
+  expect((await send('verifyVault', { vault, password: PW })).ok).toBe(true);
+  expect((await send('verifyVault', { vault, password: 'wrong-password' })).error).toBe('WRONG_PASSWORD');
+  const r = await send('inspectVault', { vault, password: PW, macData: 'x' });
+  expect(r.address).toBe('0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266');
+  expect(r.mac).toBe((await send('backupMac', { data: 'x' })).mac);
+  expect((await send('status')).unlocked).toBe(true);
+});

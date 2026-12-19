@@ -286,8 +286,8 @@ impl Session {
 /// 创建保险箱时为成员 C 生成恢复助记词（24 词，32 字节熵）并派生其成员公钥（序号 0）。
 /// 助记词只返回这一次，由钱包页显示给用户抄写后丢弃；本机不保存。
 /// 返回 JSON `{mnemonic, ecdsa, mldsaPk, fingerprint}`。
-#[wasm_bindgen]
-pub fn safe_recovery_member(entropy: &[u8]) -> R<String> {
+#[wasm_bindgen(unchecked_return_type = "string")]
+pub fn safe_recovery_member(entropy: &[u8]) -> R<JsValue> {
     if entropy.len() != 32 {
         return Err(err("ENTROPY_LENGTH"));
     }
@@ -296,11 +296,15 @@ pub fn safe_recovery_member(entropy: &[u8]) -> R<String> {
     let v = key_vault::UnlockedVault::from_mnemonic(m);
     let o = safe::owner_public(&signer::VaultKeys::new(&v), 0).map_err(|e| err_dbg("VAULT", e))?;
     let j = owner_json(&o);
-    Ok(serde_json::json!({
-        "mnemonic": phrase.as_str(),
-        "ecdsa": j.ecdsa,
-        "mldsaPk": j.mldsa_pk,
-        "fingerprint": j.fingerprint,
-    })
-    .to_string())
+    // JSON 含助记词：放进受清零保护的缓冲区，直接生成 JS 字符串（审计 L-2）
+    let out = zeroize::Zeroizing::new(
+        serde_json::json!({
+            "mnemonic": phrase.as_str(),
+            "ecdsa": j.ecdsa,
+            "mldsaPk": j.mldsa_pk,
+            "fingerprint": j.fingerprint,
+        })
+        .to_string(),
+    );
+    Ok(JsValue::from_str(&out))
 }

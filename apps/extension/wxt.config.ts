@@ -16,7 +16,7 @@ export default defineConfig({
     description: '__MSG_extDescription__',
     version: '0.1.0',
     minimum_chrome_version: '120',
-    permissions: ['offscreen', 'alarms'],
+    permissions: ['offscreen', 'alarms', 'idle'],
     // Hydoria 网关不发 CORS 头：添加 Hydoria 网络时，由用户在钱包页按网关地址逐个授权访问（不申请全部网站权限）
     optional_host_permissions: ['https://*/*', 'http://127.0.0.1/*', 'http://localhost/*'],
     action: { default_popup: 'popup.html', default_title: 'PQ Wallet' },

@@ -1,6 +1,7 @@
 import { bumpWalletEpoch } from '../../lib/wallet-epoch';
 import 'fake-indexeddb/auto';
 import * as workerThreads from 'node:worker_threads';
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KV, STORES, clear, get, getAll, kvGet, kvSet, openDb, put } from '../../lib/db';
 import type { Execution, HydoriaAction, SafeProposal, TxPlan, Vault } from '../../lib/types';
@@ -34,6 +35,8 @@ vi.mock('../../lib/core', () => ({ loadCore: async () => ({
   pq_suites: () => JSON.stringify([{ suite: 'test-suite', kind: 'signature', canRead: true }]),
 }) }));
 
+// 代替签名 Worker 的备份认证码：同一“种子”算出同一结果（真实实现见 key-vault backup_mac）
+const fakeMac = (data: string, seed = 'test-seed') => createHash('sha256').update(seed + '|' + data).digest('hex');
 const A = '0x' + '11'.repeat(20);
 const B = '0x' + '22'.repeat(20);
 const net = { id: 'eip155:1', chainId: 1, name: 'test', rpcUrls: ['https://rpc.test'], nativeSymbol: 'ETH', testnet: true };
@@ -74,6 +77,7 @@ beforeEach(async () => {
   mocks.rpc.getLatestNonce.mockResolvedValue(0n);
   mocks.signer.mockImplementation(async (m) => {
     if (m.op === 'addresses') return { addresses: [A] };
+    if (m.op === 'backupMac') return { mac: fakeMac(m.data) };
     if (m.op === 'seal') return { sealed: m.plaintext };
     if (m.op === 'open') return { plaintext: m.sealed };
     if (m.op === 'signTx') return { raw: JSON.stringify({ from: A, nonce: 0, txHash: '0xcd' }) };
@@ -175,15 +179,76 @@ it('审计 8：恰够不找零费用即可付款，差一聪仍拒绝', () => {
   expect(() => selectCoins([{ value: 50109n, kind: 'p2wpkh' }], 50000n, 1, vsize)).toThrow('INSUFFICIENT_FUNDS');
 });
 
+const canonical = (v: any): string => Array.isArray(v) ? '[' + v.map(canonical).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => JSON.stringify(k) + ':' + canonical(v[k])).join(',') + '}' : JSON.stringify(v);
+/** v2 备份：改过字段后用同一“种子”重新算认证码（模拟持有助记词的本人） */
 async function backup(over: Record<string, unknown> = {}) {
   await kvSet(KV.vault, 'encrypted-test-vault');
   const b = { ...await exportBackup(), ...over };
-  const canonical = (v: any): string => Array.isArray(v) ? '[' + v.map(canonical).join(',') + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => JSON.stringify(k) + ':' + canonical(v[k])).join(',') + '}' : JSON.stringify(v);
+  const { integrity: _, ...body } = b;
+  b.integrity = { alg: 'hmac-sha-256', digest: fakeMac('pqw-backup-v2|' + canonical(body)) };
+  for (const s of Object.values(STORES)) await clear(s);
+  return JSON.stringify(b);
+}
+/** v1 旧版备份：只有不带密钥的 SHA-256 */
+async function backupV1(over: Record<string, unknown> = {}) {
+  await kvSet(KV.vault, 'encrypted-test-vault');
+  const b = { ...await exportBackup(), formatVersion: 1, ...over } as any;
   const { integrity: _, ...body } = b;
   b.integrity = { alg: 'sha-256', digest: '0x' + Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pqw-backup-v1|' + canonical(body)))).toString('hex') };
   for (const s of Object.values(STORES)) await clear(s);
   return JSON.stringify(b);
 }
+
+it('审计 L-4/L-5：读到旧格式的 AI 对话时校验 ID 并按新格式重新封装', async () => {
+  const c = { id: 'old', title: 'old', messages: [], updatedAt: 1 };
+  await put(STORES.conversations, { id: 'old', sealed: Buffer.from(JSON.stringify(c)).toString('base64'), updatedAt: 1 });
+  await put(STORES.conversations, { id: 'moved', sealed: Buffer.from(JSON.stringify(c)).toString('base64'), updatedAt: 1 });
+  mocks.signer.mockImplementation(async (m) => {
+    if (m.op === 'open') return { plaintext: m.sealed, legacy: true };
+    if (m.op === 'seal') return { sealed: 'v2:' + m.context };
+    return {};
+  });
+  const { chatList } = await import('../../background/ai');
+  const list = await chatList();
+  expect(list.map((x) => x.id)).toEqual(['old']); // 旧密文被搬到别的记录下：拒绝
+  expect((await get<{ sealed: string }>(STORES.conversations, 'old'))!.sealed).toBe('v2:old');
+  expect(mocks.signer).toHaveBeenCalledWith(expect.objectContaining({ op: 'seal', label: 'conversation', context: 'old' }));
+});
+
+describe('审计 M-2：备份文件用助记词派生的认证码防篡改', () => {
+  it('导出 v2，认证码由签名 Worker 计算', async () => {
+    await kvSet(KV.vault, 'encrypted-test-vault');
+    const b = await exportBackup();
+    expect(b.formatVersion).toBe(2);
+    expect(b.integrity.alg).toBe('hmac-sha-256');
+    const { integrity: _, ...body } = b;
+    expect(b.integrity.digest).toBe(fakeMac('pqw-backup-v2|' + canonical(body)));
+  });
+  it('钱包锁定时不能导出（算不出认证码）', async () => {
+    await kvSet(KV.vault, 'encrypted-test-vault');
+    mocks.signer.mockImplementation(async (m) => { if (m.op === 'backupMac') throw new Error('LOCKED'); return {}; });
+    await expect(exportBackup()).rejects.toThrow('LOCKED');
+  });
+  it('改了网络等非秘密字段、重算不带密钥的摘要也无法通过，且不落盘', async () => {
+    const text = JSON.parse(await backup());
+    text.networks = [{ ...net, id: 'evil', rpcUrls: ['https://evil.test'] }];
+    const { integrity: _, ...body } = text;
+    text.integrity = { alg: 'hmac-sha-256', digest: fakeMac('pqw-backup-v2|' + canonical(body), 'attacker-seed') };
+    await expect(importBackup(JSON.stringify(text), 'pw')).rejects.toThrow('BACKUP_INTEGRITY');
+    expect(await kvGet(KV.vault)).toBeUndefined();
+    expect(mocks.signer).toHaveBeenLastCalledWith({ op: 'lock' });
+  });
+  it('v2 不接受降级成 sha-256 摘要', async () => {
+    const text = JSON.parse(await backup());
+    text.integrity = { alg: 'sha-256', digest: text.integrity.digest };
+    await expect(importBackup(JSON.stringify(text), 'pw')).rejects.toThrow('BACKUP_INTEGRITY');
+  });
+  it('旧版 v1 备份仍可恢复，并提示无法防篡改', async () => {
+    const r = await importBackup(await backupV1({ accounts: [{ index: 0, address: A, label: 'A' }] }), 'pw');
+    expect(await kvGet(KV.vault)).toBe('encrypted-test-vault');
+    expect(r.warnings.join(' ')).toContain('旧版备份');
+  });
+});
 
 it('审计 9：校验和有效的坏账户备份不落盘，可直接重试正确备份', async () => {
   const text = await backup({ accounts: [{ index: 0, address: null }] });
@@ -200,6 +265,7 @@ it('审计 9：派生失败关闭临时会话，已有配置不被修改', async
   mocks.signer.mockImplementation(async (m) => {
     if (m.op === 'addresses') return { addresses: [A] };
     if (m.op === 'pqPublicKey') throw new Error('DERIVATION_FAILED');
+    if (m.op === 'backupMac') return { mac: fakeMac(m.data) };
     return {};
   });
   await expect(importBackup(text, 'pw')).rejects.toThrow('DERIVATION_FAILED');
