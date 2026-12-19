@@ -505,7 +505,7 @@ export async function saveAction(a: HydoriaAction) {
 
 export async function hydoriaHistory(networkId?: string): Promise<HydoriaAction[]> {
   const n = await networkFor(networkId);
-  return (await actions()).filter(a => n && a.networkId === n.id && (!a.chainDomain || a.chainDomain === n.chainDomain))
+  return (await actions()).filter(a => !n || (a.networkId === n.id && (!a.chainDomain || a.chainDomain === n.chainDomain)))
     .map(({ frame: _f, ...rest }) => ({
       ...rest, frame: '',
       summary: rest.operation ? operationText(rest.operation) : rest.summary,

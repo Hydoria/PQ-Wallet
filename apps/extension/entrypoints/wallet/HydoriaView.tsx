@@ -7,7 +7,7 @@ import type { HydoriaAction } from '@/lib/types';
 import { formatUnits } from '@/lib/units';
 import { Address, ErrorText, describeError, useAsync, useLive } from '@/ui/components';
 import { Icon } from '@/ui/icons';
-import { CopyButton, QrCode, Callout, Skeleton, short, toast } from '@/ui/kit';
+import { CopyButton, Callout, Skeleton, short, toast } from '@/ui/kit';
 import { locale, tr, lazyTr, trKey } from '@/lib/i18n';
 
 export interface HydoriaNetworksData {
@@ -88,9 +88,8 @@ function GrantAccess({ urls, onGranted }: { urls: (string | undefined)[]; onGran
   );
 }
 
-export function HydoriaAssets({ address, account, net, onNav }: { address: string; account: number; net: HydoriaNetwork; onNav: (t: string, preset?: Partial<SendPreset>) => void }) {
-  const ov = useAsync<Overview>(() => call('hydoriaOverview', { accountIndex: account, networkId: net.id }), [account, net.id]);
-  const [receive, setReceive] = useState(false);
+export function HydoriaAssets({ address, account, net, onNav }: { address: string; account: number; net?: HydoriaNetwork; onNav: (t: string, preset?: Partial<SendPreset>) => void }) {
+  const ov = useAsync<Overview | undefined>(() => net ? call('hydoriaOverview', { accountIndex: account, networkId: net.id }) : Promise.resolve(undefined), [account, net?.id]);
   useLive(ov.reload, 15000);
   const unreachable = String((ov.error as Error)?.message ?? '').startsWith('HYDORIA_UNREACHABLE');
   return (
@@ -98,45 +97,34 @@ export function HydoriaAssets({ address, account, net, onNav }: { address: strin
       <section className="hero hyd">
         <div className="hero-top">
           <span className="token-ic" style={{ width: 30, height: 30, background: 'rgba(255,255,255,.18)', fontSize: 11 }}>H</span>
-          <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 620 }}>Hydoria · {net.name}</div><div className="label">{net.kind === 'mainnet' ? tr('主网') : net.kind === 'local' ? tr('本地链') : tr('测试网，无真实价值')}{ov.data ? tr(' · 区块 {height}', { height: ov.data.height }) : ''}</div></div>
-          <button className="icon-btn on-dark" onClick={ov.reload} title={tr('刷新')}><Icon name="refresh" size={17} className={ov.loading ? 'spin' : ''} /></button>
+          <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 620 }}>{net ? 'Hydoria · ' + net.name : 'Hydoria'}</div><div className="label">{!net ? tr('未连接网络') : net.kind === 'mainnet' ? tr('主网') : net.kind === 'local' ? tr('本地链') : tr('测试网，无真实价值')}{ov.data ? tr(' · 区块 {height}', { height: ov.data.height }) : ''}</div></div>
+          <button className="icon-btn on-dark" hidden={!net} onClick={ov.reload} title={tr('刷新')}><Icon name="refresh" size={17} className={ov.loading ? 'spin' : ''} /></button>
         </div>
         <div className="hero-body">
           <div className="label">{tr('Native 余额')}</div>
           <div className="amount">{ov.data ? <>{fmt(ov.data.balances.native)}{' '}<span className="sym">HYDO</span></> : ov.loading ? <Skeleton w={160} h={34} style={{ opacity: .35 }} /> : '—'}</div>
-          {ov.data && <button className="addr-chip" data-testid="hydoria-address" title={ov.data.address} onClick={async () => { try { await navigator.clipboard.writeText(ov.data!.address); toast(tr('地址已复制')); } catch { toast(tr('复制失败，请手动复制')); } }}><span style={{ display: 'none' }}>{ov.data.address}</span>{short(ov.data.address, 6)} <Icon name="copy" size={13} /></button>}
+          <button className="addr-chip" data-testid="hydoria-address" title={address} onClick={async () => { try { await navigator.clipboard.writeText(address); toast(tr('地址已复制')); } catch { toast(tr('复制失败，请手动复制')); } }}><span style={{ display: 'none' }}>{address}</span>{short(address, 6)} <Icon name="copy" size={13} /></button>
         </div>
         {ov.data && <div data-testid="hydoria-mode">{modes[ov.data.mode]}</div>}
-        {ov.data?.mode === 'single' && (
-          <div className="quick-actions">
-            <button className="qa" onClick={() => onNav('hsend', { op: 'transfer' })} data-testid="hydoria-go-transfer"><Icon name="send" />{tr('转账')}</button>
-            <button className="qa" onClick={() => onNav('hsend', { op: 'move', domain: 'spot' })}><Icon name="swap" />{tr('移到 Spot')}</button>
-            <button className="qa" onClick={() => onNav('hsend', { op: 'move', domain: 'perp' })}><Icon name="swap" />{tr('移到 Perp')}</button>
-            <button className="qa" disabled={!net.evmRpc} onClick={() => onNav('hsend', { op: 'move', domain: 'evm' })}><Icon name="layers" />{tr('移到 EVM')}</button>
-          </div>
-        )}
+        <div className="quick-actions" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+          <button className="qa" disabled={!!net && ov.data?.mode !== 'single'} onClick={() => onNav('hsend', { op: 'transfer' })} data-testid="hydoria-go-transfer"><Icon name="send" />{tr('发送')}</button>
+          <button className="qa" onClick={() => onNav('hreceive')} data-testid="hydoria-receive"><Icon name="receive" />{tr('收款')}</button>
+          <button className="qa" disabled={!!net && ov.data?.mode !== 'single'} onClick={() => onNav('hsend', { op: 'move' })} data-testid="hydoria-move"><Icon name="swap" />{tr('划转')}</button>
+        </div>
       </section>
-      <div className="card receive">
-        <button aria-expanded={receive} data-testid="hydoria-receive" onClick={() => setReceive(!receive)}>{tr('收款')} · {net.name}</button>
-        {receive && <>
-          <div style={{ margin: 12 }}><QrCode text={address} size={160} /></div>
-          <div className="addr-box" data-testid="hydoria-receive-address"><Address value={address} /></div>
-          <CopyButton text={address} label={tr('复制地址')} className="primary" />
-        </>}
-      </div>
       {ov.error ? <Callout kind="bad" title={tr('读取失败')} action={<button className="small" onClick={ov.reload}>{tr('重试')}</button>}><span role="alert">{describeError(ov.error)}</span></Callout> : null}
-      {unreachable && <GrantAccess urls={[net.gateway, net.evmRpc]} onGranted={ov.reload} />}
-      {ov.data && (
+      {net && unreachable && <GrantAccess urls={[net.gateway, net.evmRpc]} onGranted={ov.reload} />}
+      {(!net || ov.data) && (
         <>
           <div className="section-title"><h3>{tr('资金域')}</h3><span className="muted small">{tr('同一地址，四个余额')}</span></div>
           <div className="list" data-testid="hydoria-balances">
-            {(['native', 'spot', 'perp', 'evm'] as const).map((d) => { const data = ov.data!; return (
+            {(['native', 'spot', 'perp', 'evm'] as const).map((d) => { const data = ov.data; return (
               <div className="list-row" key={d} data-domain={d}>
                 <span className={`ic-circle ${d === 'native' ? 'accent' : ''}`}><Icon name={d === 'evm' ? 'layers' : d === 'native' ? 'wallet' : 'activity'} size={17} /></span>
                 <div className="meta"><div className="title">{DOMAIN_LABEL[d]}</div><div className="sub">{DOMAIN_NOTE[d]}</div></div>
                 <div className="end">
-                  <div className="title mono" data-testid={`hydoria-bal-${d}`}>{d === 'evm' && !net.evmRpc ? <span className="muted small">{tr('未配置 EVM RPC')}</span> : <>{fmt(data.balances[d])} HYDO</>}</div>
-                  {data.errors[d] && <div className="err small">{data.errors[d]}</div>}
+                  <div className="title mono" data-testid={`hydoria-bal-${d}`}>{d === 'evm' && net && !net.evmRpc ? <span className="muted small">{tr('未配置 EVM RPC')}</span> : <>{fmt(data?.balances[d])} HYDO</>}</div>
+                  {data?.errors[d] && <div className="err small">{data.errors[d]}</div>}
                 </div>
               </div>
             ); })}
@@ -153,7 +141,7 @@ export interface SendPreset {
   domain: 'spot' | 'perp' | 'evm';
 }
 
-export function HydoriaSend({ account, net, preset }: { account: number; net: HydoriaNetwork; preset?: Partial<SendPreset> }) {
+export function HydoriaSend({ account, net, preset }: { account: number; net?: HydoriaNetwork; preset?: Partial<SendPreset> }) {
   const [from, setFrom] = useState<'native' | 'spot' | 'perp' | 'evm'>('native');
   const [op, setOp] = useState<SendPreset['op']>(preset?.op ?? 'transfer');
   const source = op === 'transfer' ? 'native' : from;
@@ -169,7 +157,7 @@ export function HydoriaSend({ account, net, preset }: { account: number; net: Hy
     setErr(undefined);
     setMsg('');
   }
-  const ov = useAsync<Overview>(() => call('hydoriaOverview', { accountIndex: account, networkId: net.id }), [account, net.id]);
+  const ov = useAsync<Overview | undefined>(() => net ? call('hydoriaOverview', { accountIndex: account, networkId: net.id }) : Promise.resolve(undefined), [account, net?.id]);
   useLive(ov.reload);
   return (
     <div className="card">
@@ -190,7 +178,7 @@ export function HydoriaSend({ account, net, preset }: { account: number; net: Hy
           <label>{tr('资金来源')}</label>
           <select data-testid="hydoria-from" value={from} onChange={e => { setFrom(e.target.value as typeof from); resetFields(); }}>
             {(['native', 'spot', 'perp'] as const).map(d => <option value={d} key={d}>{DOMAIN_LABEL[d]}</option>)}
-            {net.evmRpc && <option value="evm">EVM</option>}
+            {(!net || net.evmRpc) && <option value="evm">EVM</option>}
           </select>
           {from !== 'native' ? <p>{DOMAIN_LABEL[from]} → {DOMAIN_LABEL.native}</p> : <>
           <label>{tr('从 Native 移到##label')}</label>
@@ -216,10 +204,11 @@ export function HydoriaSend({ account, net, preset }: { account: number; net: Hy
           setAmount(formatUnits(available > 0n ? available : 0n, HYDO_DECIMALS));
         }}>{tr('全部')}</button>}
       </div>
-      <p className="muted small">{source === 'evm' ? tr('需支付 EVM gas，请在 EVM 网络查看交易记录。') : tr('提交到 {gateway}。', { gateway: net.gateway })}</p>
+      <p className="muted small">{!net ? tr('可先填写金额和地址，连接网络后才能确认交易。') : source === 'evm' ? tr('需支付 EVM gas，请在 EVM 网络查看交易记录。') : tr('提交到 {gateway}。', { gateway: net.gateway })}</p>
       {source === 'native' && ov.data && <p className="small" data-testid="native-gas">{ov.data.maxGas ? tr('最高手续费') + ' · ' + formatUnits(BigInt(ov.data.maxGas), 18) + ' HYDO' : tr('Native Gas 策略不可用、已变化或超出钱包上限，请刷新后重试')}</p>}
       <div className="row">
-        <button className="primary" disabled={busy || !!ov.error || ov.data?.mode !== 'single' || (source === 'native' && !ov.data.maxGas) || !amount || (op === 'transfer' && !to)} data-testid="hydoria-submit" onClick={async () => {
+        <button className="primary" disabled={!net || busy || !!ov.error || ov.data?.mode !== 'single' || (source === 'native' && !ov.data.maxGas) || !amount || (op === 'transfer' && !to)} data-testid="hydoria-submit" onClick={async () => {
+          if (!net) return;
           setBusy(true);
           setErr(undefined);
           setMsg('');
@@ -239,8 +228,8 @@ export function HydoriaSend({ account, net, preset }: { account: number; net: Hy
   );
 }
 
-export function HydoriaHistory({ net, address }: { address: string; net: HydoriaNetwork }) {
-  const h = useAsync<HydoriaAction[]>(async () => (await call<HydoriaAction[]>('hydoriaHistory', { networkId: net.id })).filter(a => a.networkId === net.id && a.account.toLowerCase() === address.toLowerCase()), [net.id, address]);
+export function HydoriaHistory({ net, address }: { address: string; net?: HydoriaNetwork }) {
+  const h = useAsync<HydoriaAction[]>(async () => (await call<HydoriaAction[]>('hydoriaHistory', { networkId: net?.id })).filter(a => (!net || a.networkId === net.id) && a.account.toLowerCase() === address.toLowerCase()), [net?.id, address]);
   useLive(h.reload);
   return (
     <div className="card">
@@ -252,7 +241,7 @@ export function HydoriaHistory({ net, address }: { address: string; net: Hydoria
           {h.data.map((a) => (
             <tr key={a.actionId} data-state={a.state}>
               <td className="small">{new Date(a.createdAt).toLocaleString(locale())}</td>
-              <td className="small">{a.summary}</td>
+              <td className="small">{!net && <div>{a.networkId}</div>}{a.summary}</td>
               <td className="small">
                 <span className={a.state === 'executed' && !a.rejected ? 'okc' : a.state === 'refused' || a.state === 'expired' || a.rejected ? 'err' : 'warnc'} data-testid="hydoria-state">
                   {a.state === 'executed' && a.rejected ? tr('执行时被拒绝：{0}，可能已扣除 Gas', { 0: NATIVE_REJECT_TEXT[a.rejected] ?? tr('代码 {rejected}', { rejected: a.rejected }) }) : STATE_TEXT[a.state]}
