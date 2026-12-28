@@ -1,3 +1,4 @@
+import { finishPlan } from './plan-state';
 import { walletEpoch, checkWallet, walletContext, type WalletContext } from '../lib/wallet-epoch';
 // 抗量子保险箱（ADR-006 修订 2）：Safe v1.4.1 + 三个 PQ 所有者适配器（2-of-3）。
 // - 创建：本机成员 A、第二台设备导出的成员 B、新生成恢复助记词的成员 C；部署由普通账户付 gas；
@@ -17,7 +18,7 @@ import { FALLBACK_SLOT, GUARD_SLOT, SAFE_SEL, SENTINEL, addrAt, addressArray, en
 import { SAFE_DEPLOYMENTS } from '../lib/safe-deployments.gen';
 import type { Execution, Network, RequestSource, SafeDeployment, SafeOwnerPlan, SafeProposal, SafeTxJson, Vault, VaultMember } from '../lib/types';
 import { parseUnits } from '../lib/units';
-import { PLAN_TTL_SEC, POLICY_VERSION, nowSec, openConfirm, proposeTx, sourceKey, withPendingSlot } from './plans';
+import { PLAN_TTL_SEC, POLICY_VERSION, nowSec, stagePlan, checkSource, openConfirm, proposeTx, sourceKey, withPendingSlot } from './plans';
 import { hasService, isIndexed, pullPending, pushProposal, safeQueueUrl, safeMembersUrl, safeWebUrl } from './safe-service';
 import { accounts, allNetworks, getNetwork, getSettings, tokens } from './settings';
 import { signer } from './signer-host';
@@ -585,6 +586,7 @@ export async function propose(m: ProposeInput, source: RequestSource, extra?: Pa
   const id = core.safe_tx_hash(BigInt(v.chainId), v.address, JSON.stringify(tx)) as Hex;
   if ((await proposals()).some((x) => x.id === id)) throw new Error('DUPLICATE_PROPOSAL');
   const p: SafeProposal = { id, vault: v.address, networkId: v.networkId, chainId: v.chainId, tx, signatures: [], status: 'collecting', note: typeof m.note === 'string' ? m.note.slice(0, 500) : undefined, createdAt: Date.now(), requestedBy: source, ...extra };
+  await checkSource(source, v.address, v.networkId);
   await saveProposal(p, born, true);
   await audit(sourceKey(source), 'safePropose', `${v.address} ${id} to=${tx.to} value=${tx.value}`);
   checkWallet(born);
@@ -649,7 +651,7 @@ export async function signProposal(id: unknown, source: RequestSource = { kind: 
       safeTxHash: p.id,
       proposalId: p.id,
     };
-    await put(STORES.plans, plan, undefined, born);
+    await stagePlan(plan, born);
     const { done } = await openConfirm(plan, born);
     return { planId, done };
   });
@@ -664,11 +666,11 @@ export async function approveSafe(p: SafeOwnerPlan, proof: object): Promise<{ si
   const v = await findVault(p.safe, p.chainId);
   const me = v.members.find((m) => m.ownerIndex === p.ownerIndex);
   if (!me) throw new Error('NOT_A_MEMBER');
-  await addSignature(p.proposalId, me.adapter, r.signature);
+  await addSignature(p.proposalId, me.adapter, r.signature, p);
   return { signature: r.signature };
 }
 
-async function addSignature(id: Hex, owner: string, signature: Hex) {
+async function addSignature(id: Hex, owner: string, signature: Hex, plan?: SafeOwnerPlan) {
   const born = walletEpoch();
   const p = (await proposals()).find((x) => x.id === id);
   if (!p) throw new Error('UNKNOWN_PROPOSAL');
@@ -678,11 +680,19 @@ async function addSignature(id: Hex, owner: string, signature: Hex) {
   if (!adapter && (await chainOwners(v)).some((o) => sameAddress(o, owner))) adapter = (await loadCore()).evm_checksum_address(owner);
   if (!adapter) throw new Error('NOT_A_MEMBER');
   if (!(await verifyOnChain(v, adapter, id, signature))) throw new Error('SIGNATURE_INVALID');
-  if (!p.signatures.some((s) => sameAddress(s.owner, owner))) {
-    p.signatures.push({ owner: adapter, signature });
-    if (p.service) p.service.synced = false;
-  }
-  await saveProposal(p, born);
+  checkWallet(born);
+  const merge = (all: SafeProposal[] = []) => {
+    const current = all.find(x => x.id === id);
+    if (!current) throw new Error('UNKNOWN_PROPOSAL');
+    if (current.status !== 'collecting') throw new Error('PROPOSAL_NOT_OPEN');
+    if (!current.signatures.some(s => sameAddress(s.owner, owner))) {
+      current.signatures.push({ owner: adapter, signature });
+      if (current.service) current.service.synced = false;
+    }
+    return all;
+  };
+  if (plan) await finishPlan(plan, 'approved', { key: PROPOSALS, apply: rows => merge(rows as SafeProposal[]) });
+  else await update(STORES.kv, PROPOSALS, merge, born);
   checkWallet(born);
   void pushToService(v, p.id).catch(() => {});
 }

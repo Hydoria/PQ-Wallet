@@ -9,7 +9,7 @@ import { signer } from './signer-host';
 import { canonical, sameHex } from './pq-backup';
 import { replaceWallet } from '../lib/wallet-epoch';
 import { tr } from '../lib/i18n';
-import { commitVault, lock, unlock } from './wallet';
+import { commitVault, lock, lockBeforeReplacement, lockRequests, unlock } from './wallet';
 import { newPasswordProblem, validExistingPassword } from '../lib/password';
 
 export const KEYSTORE_FORMAT = 'pqw-keystore';
@@ -102,10 +102,11 @@ export interface KeystoreImportResult {
  * 本机已有钱包时，还要先核对当前钱包密码；如果是另一个钱包，本机原有数据会被清除（界面需要用户二次确认）。
  */
 export async function importKeystore(text: unknown, password: unknown, currentPassword: unknown): Promise<KeystoreImportResult> {
-  return navigator.locks.request('wallet-initialization', () => doImport(text, password, currentPassword));
+  const locks = lockRequests();
+  return navigator.locks.request('wallet-initialization', () => doImport(text, password, currentPassword, locks));
 }
 
-async function doImport(text: unknown, password: unknown, currentPassword: unknown): Promise<KeystoreImportResult> {
+async function doImport(text: unknown, password: unknown, currentPassword: unknown, locks: number): Promise<KeystoreImportResult> {
   const k = parse(text);
   if (!validExistingPassword(password)) throw new Error('WRONG_PASSWORD');
   const current = await kvGet<string>(KV.vault);
@@ -129,11 +130,12 @@ async function doImport(text: unknown, password: unknown, currentPassword: unkno
       [KV.backupConfirmed]: false,
     }),
   }, replace);
-  if (replace) await replaceWallet(async () => { await lock(); await persist(); });
+  if (replace) await replaceWallet(async () => { await lockBeforeReplacement(); await persist(); });
   else await persist();
   // 落盘已完成，自动解锁失败只能要求重新解锁，不能把导入报为失败。
   let needsUnlock = false;
   try {
+    if (locks !== lockRequests()) throw new Error('LOCKED');
     await unlock(password);
   } catch {
     needsUnlock = true;

@@ -79,9 +79,10 @@ export async function getAllByIndex<T>(store: StoreName, index: string, value: I
   return wrap(db.transaction(store).objectStore(store).index(index).getAll(value));
 }
 
-export async function put(store: StoreName, value: unknown, key?: IDBValidKey, born = walletEpoch()): Promise<void> {
+export async function put(store: StoreName, value: unknown, key?: IDBValidKey, born = walletEpoch(), signal?: AbortSignal): Promise<void> {
   const db = await openDb();
   checkWallet(born);
+  if (signal?.aborted) throw new Error('LOCKED');
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(store, 'readwrite');
     tx.objectStore(store).put(value, key);
@@ -163,8 +164,8 @@ export const KV = {
 export async function kvGet<T>(k: string): Promise<T | undefined> {
   return get<T>(STORES.kv, k);
 }
-export async function kvSet(k: string, v: unknown, born = walletEpoch()): Promise<void> {
-  return put(STORES.kv, v, k, born);
+export async function kvSet(k: string, v: unknown, born = walletEpoch(), signal?: AbortSignal): Promise<void> {
+  return put(STORES.kv, v, k, born, signal);
 }
 
 export async function audit(actor: string, action: string, detail: string): Promise<void> {

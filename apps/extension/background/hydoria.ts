@@ -1,3 +1,4 @@
+import { finishPlan } from './plan-state';
 import { walletEpoch, checkWallet } from '../lib/wallet-epoch';
 // Hydoria 公链（原生接入）。
 // - 钱包账户 = 以太坊地址：Native/Spot/Perp/EVM 四个资金域里是同一个 20 字节账户；
@@ -31,7 +32,7 @@ import { rpcCall, RpcError, ethCall, getChainId } from '../lib/rpc';
 import type { HydoriaAction, HydoriaPlan, RequestSource } from '../lib/types';
 import { formatUnits, parseUnits } from '../lib/units';
 import { addNetwork, networkById } from './assets';
-import { proposeTx, PLAN_TTL_SEC, POLICY_VERSION, nowSec, openConfirm, sourceKey, withPendingSlot } from './plans';
+import { proposeTx, PLAN_TTL_SEC, POLICY_VERSION, nowSec, stagePlan, openConfirm, sourceKey, withPendingSlot } from './plans';
 import { accounts } from './settings';
 import { signer } from './signer-host';
 import { tr } from '@/lib/i18n';
@@ -372,7 +373,7 @@ async function createPlan(born: number, x: { returnMove?: ReturnMove; n: Hydoria
       mode: x.mode,
     },
   };
-  await put(STORES.plans, plan, undefined, born);
+  await stagePlan(plan, born);
   await audit(sourceKey(x.source), 'hydoriaPropose', `${planId} ${x.mode} ${summarize(plan)}`);
   return { planId, done: (await openConfirm(plan, born)).done };
 }
@@ -381,9 +382,9 @@ async function createPlan(born: number, x: { returnMove?: ReturnMove; n: Hydoria
  * DApp 交来的原生意图（NUI6 十六进制）：钱包解码并在确认窗口显示完整内容。
  * mode=sign 只签名并返回已签帧，由网站自己提交；mode=submit 由钱包提交并跟踪。
  */
-export function proposeDappIntent(x: { canonicalIntent: unknown; allowed: string[]; origin: string; connectedAt: number; mode: 'sign' | 'submit' }): Promise<{ planId: string; done: Promise<string> }> {
+export function proposeDappIntent(x: { canonicalIntent: unknown; allowed: string[]; origin: string; grantId?: string; connectedAt: number; mode: 'sign' | 'submit' }): Promise<{ planId: string; done: Promise<string> }> {
   const born = walletEpoch();
-  const source: RequestSource = { kind: 'dapp', origin: x.origin, connectedAt: x.connectedAt };
+  const source: RequestSource = { kind: 'dapp', origin: x.origin, grantId: x.grantId, connectedAt: x.connectedAt };
   return withPendingSlot(source, async () => {
     const hex = String(x.canonicalIntent ?? '').toLowerCase().replace(/^0x/, '');
     if (!/^([0-9a-f]{2})+$/.test(hex) || hex.length > MAX_INTENT_HEX) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
@@ -488,11 +489,12 @@ export async function approveHydoria(p: HydoriaPlan, proofJson: unknown): Promis
     updatedAt: Date.now(),
   };
   if (p.hydoria.mode === 'sign') {
-    await audit(sourceKey(p.requestedBy), 'hydoriaSign', `${p.planId} ${action.actionId}`);
+    await finishPlan(p, 'approved');
+    await audit(sourceKey(p.requestedBy), 'hydoriaSign', `${p.planId} ${action.actionId}`).catch(() => {});
     return { actionId: action.actionId, result: JSON.stringify({ requestId: signed.requestId, actionId: action.actionId, signature: r.signature, canonicalFrame }) };
   }
   // 提交前先持久化已签帧：回复丢失后可以原样重发
-  await saveAction(action);
+  await saveAction(action, false, p);
   void submitAction(action.actionId);
   return { actionId: action.actionId };
 }
@@ -501,16 +503,18 @@ async function actions(): Promise<HydoriaAction[]> {
   return (await kvGet<HydoriaAction[]>(KV.hydoriaActions)) ?? [];
 }
 
-export async function saveAction(a: HydoriaAction, existingOnly = false) {
-  const saved = await update<HydoriaAction[] | undefined>(STORES.kv, KV.hydoriaActions, (cur) => {
+export async function saveAction(a: HydoriaAction, existingOnly = false, plan?: HydoriaPlan) {
+  const merge = (cur?: HydoriaAction[]) => {
     if (existingOnly && !cur?.some(x => x.actionId === a.actionId && !TERMINAL.has(x.state))) return undefined;
     const list = [a, ...(cur ?? []).filter((x) => x.actionId !== a.actionId)];
     // 历史上限只淘汰终态记录，待恢复的已签帧不能被截掉。
     let completed = 0;
     return list.filter((x) => !TERMINAL.has(x.state) || completed++ < 200)
       .map(x => TERMINAL.has(x.state) ? { ...x, frame: '' } : x);
-  });
-  if (saved) chrome.runtime.sendMessage({ type: 'event', event: 'hydoria', actionId: a.actionId }).catch(() => {});
+  };
+  if (plan) await finishPlan(plan, 'approved', { key: KV.hydoriaActions, apply: rows => merge(rows as HydoriaAction[] | undefined) });
+  else if (!await update<HydoriaAction[] | undefined>(STORES.kv, KV.hydoriaActions, merge)) return;
+  chrome.runtime.sendMessage({ type: 'event', event: 'hydoria', actionId: a.actionId }).catch(() => {});
 }
 
 export async function hydoriaHistory(networkId?: string): Promise<HydoriaAction[]> {

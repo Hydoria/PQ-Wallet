@@ -84,3 +84,38 @@ test('设置与恢复后无需再次解锁，当前 Worker 均按一分钟锁定
     } finally { await ctx.close(); }
   }));
 });
+
+test('锁定打断无密钥 AI 请求，重新解锁不能恢复旧轮次', { timeout: 30000 }, async () => {
+  const { ctx, extId, send } = await walletFixture();
+  let notify;
+  const received = new Promise(resolve => { notify = resolve; });
+  const server = http.createServer((req, res) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Headers', '*');
+    if (req.method === 'OPTIONS') return res.end();
+    req.resume();
+    req.on('end', () => notify(res));
+  });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const baseUrl = 'http://127.0.0.1:' + server.address().port + '/v1';
+    await send('setAiConfig', { config: { baseUrl, model: 'test', disclosureAccepted: true } });
+    const chat = await ctx.newPage();
+    await chat.goto(`chrome-extension://${extId}/chat.html`);
+    const ask = () => send('chatSend', { text: 'session fixture', scope: { chain: 'evm', networkId: 'eip155:1', accountIndex: 0 } }, chat);
+    const pending = assert.rejects(ask(), /LOCKED/);
+    const res = await received;
+    await send('lock');
+    await pending;
+    assert.equal((await send('state')).unlocked, false);
+    await assert.rejects(ask(), /LOCKED/);
+    await send('unlock', { password: PASSWORD });
+    res.end(JSON.stringify({ choices: [{ message: { content: 'late' } }] }));
+    assert.equal((await send('state')).unlocked, true);
+    assert.deepEqual(await send('chatList', {}, chat), []);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await ctx.close();
+  }
+});

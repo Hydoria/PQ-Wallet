@@ -4,12 +4,12 @@ import { walletEpoch, checkWallet, walletSignal } from '../lib/wallet-epoch';
 // - 连接（读取地址）与签名分别授权；DApp 只能提议，批准只在可信确认窗口；
 // - 只读 RPC 方法按白名单代理。
 import { isEvmAddress, sameAddress } from '../lib/address-safety';
-import { STORES, audit, del, get, getAll, put } from '../lib/db';
+import { STORES, audit, get, getAll, openDb } from '../lib/db';
 import { isHex, quantity, toQuantity, type Hex } from '../lib/hex';
 import type { Caller } from '../lib/messages';
 import * as rpc from '../lib/rpc';
-import type { DappConnection } from '../lib/types';
-import { proposeMessage, proposeTx } from './plans';
+import type { DappConnection, Plan } from '../lib/types';
+import { cancelWaiter, proposeMessage, proposeTx } from './plans';
 import * as safe from './safe';
 import { dappNetworkInfo, proposeDappIntent } from './hydoria';
 import { accounts, allNetworks, getNetwork, getSettings } from './settings';
@@ -56,9 +56,57 @@ async function emit(origin: string, event: 'accountsChanged' | 'chainChanged', d
   }
 }
 
+// 授权变更与批准共用锁；读取旧连接后做异步准备的调用必须再次比对授权版本。
+async function changeGrant(origin: string, born: number, previous?: DappConnection, next?: DappConnection, request?: ConnectRequest) {
+  await navigator.locks.request('wallet-initialization', async () => {
+    const db = await openDb();
+    checkWallet(born);
+    if (request && connectRequests.get(request.id) !== request) throw new Error('UNKNOWN_REQUEST');
+    if (request) connectRequests.delete(request.id);
+    const cancelled: string[] = [];
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([STORES.connections, STORES.plans], 'readwrite', { durability: 'strict' });
+      const connections = tx.objectStore(STORES.connections);
+      const read = connections.get(origin);
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new ProviderError(4100, 'Connection changed.'));
+      read.onsuccess = () => {
+        const current: DappConnection | undefined = read.result;
+        if (previous && (!current || previous.grantId !== current.grantId || previous.connectedAt !== current.connectedAt)) {
+          return tx.abort();
+        }
+        if (next) {
+          next.grantId = crypto.randomUUID();
+          connections.put(next);
+        } else {
+          connections.delete(origin);
+        }
+        const rows = tx.objectStore(STORES.plans).openCursor();
+        rows.onsuccess = () => {
+          const cursor = rows.result;
+          if (!cursor) return;
+          const p: Plan = cursor.value;
+          if (p.status === 'awaiting' && p.requestedBy.kind === 'dapp' && p.requestedBy.origin === origin) {
+            cursor.update({ ...p, status: 'rejected' });
+            cancelled.push(p.planId);
+          }
+          cursor.continue();
+        };
+      };
+    });
+    for (const id of cancelled) cancelWaiter(id);
+    if (request && next) request.resolve(next.accounts);
+  });
+}
+
 export async function revokeConnection(origin: unknown): Promise<void> {
   if (typeof origin !== 'string') return;
-  await del(STORES.connections, origin);
+  for (const request of connectRequests.values()) {
+    if (request.origin !== origin) continue;
+    connectRequests.delete(request.id);
+    request.reject(new ProviderError(4100, 'Connection revoked.'));
+  }
+  await changeGrant(origin, walletEpoch(), undefined);
   await audit('wallet-ui', 'revokeConnection', origin);
   await emit(origin, 'accountsChanged', []);
 }
@@ -79,7 +127,7 @@ export async function switchConnection(origin: unknown, accountIndex: unknown, v
     address = acc.address;
   }
   const next: DappConnection = { ...c, accounts: [address] };
-  await put(STORES.connections, next, undefined, born);
+  await changeGrant(origin, born, c, next);
   await audit('wallet-ui', 'switchConnection', `${origin} ${address}`);
   await emit(origin, 'accountsChanged', next.accounts);
   return next;
@@ -96,8 +144,8 @@ export async function answerConnect(id: unknown, approve: boolean, accountIndex:
   const r = typeof id === 'string' ? connectRequests.get(id) : undefined;
   if (!r) throw new Error('UNKNOWN_REQUEST');
   checkWallet(r.born);
-  connectRequests.delete(r.id);
   if (!approve) {
+    connectRequests.delete(r.id);
     r.reject(new ProviderError(4001, 'User rejected the request.'));
     await audit(`dapp:${r.origin}`, 'connectRejected', '');
     return;
@@ -115,11 +163,10 @@ export async function answerConnect(id: unknown, approve: boolean, accountIndex:
       address = acc.address;
     }
     const c: DappConnection = { origin: r.origin, accounts: [address], networkId: s.networkId, connectedAt: Date.now() };
-    await put(STORES.connections, c, undefined, r.born);
+    await changeGrant(r.origin, r.born, undefined, c, r);
     await audit(`dapp:${r.origin}`, 'connect', address);
-    checkWallet(r.born);
-    r.resolve(c.accounts);
   } catch (error) {
+    connectRequests.delete(r.id);
     r.reject(new ProviderError(4900, 'Disconnected'));
     throw error;
   }
@@ -216,8 +263,8 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
       const target = (await allNetworks()).find((n) => BigInt(n.chainId) === want);
       if (!target) throw new ProviderError(4902, 'Unrecognized chain ID. Add it in the wallet settings first.');
       if (conn) {
-        conn.networkId = target.id;
-        await put(STORES.connections, conn, undefined, born);
+        if (target.id === conn.networkId) return null;
+        await changeGrant(origin, born, conn, { ...conn, networkId: target.id });
         await emit(origin, 'chainChanged', toQuantity(target.chainId));
       }
       return null;
@@ -242,7 +289,7 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
         if (to === null) throw new ProviderError(4200, 'Contract creation from the PQ vault is not supported.');
         try {
           checkWallet(born);
-          const { done } = await safe.propose({ vault: vault.address, to, value: asBigint(tx.value, 'value').toString(), data, note: tr('来自网站 {origin}', { origin }) }, { kind: 'dapp', origin, connectedAt: conn.connectedAt });
+          const { done } = await safe.propose({ vault: vault.address, to, value: asBigint(tx.value, 'value').toString(), data, note: tr('来自网站 {origin}', { origin }) }, { kind: 'dapp', origin, grantId: conn.grantId, connectedAt: conn.connectedAt });
           await done;
         } catch (e) {
           throw toProviderError(e);
@@ -259,7 +306,7 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
           value: asBigint(tx.value, 'value'),
           data: data as Hex,
           gasHint: tx.gas !== undefined ? asBigint(tx.gas, 'gas') : undefined,
-          source: { kind: 'dapp', origin, connectedAt: conn.connectedAt },
+          source: { kind: 'dapp', origin, grantId: conn.grantId, connectedAt: conn.connectedAt },
         });
         return await done;
       } catch (e) {
@@ -275,7 +322,7 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
       try {
         const accountIndex = accountIndexOf(addr, await accounts());
         checkWallet(born);
-        const { done } = await proposeMessage({ networkId: net.id, accountIndex, messageKind: 'personal', payload: data, source: { kind: 'dapp', origin, connectedAt: conn.connectedAt } });
+        const { done } = await proposeMessage({ networkId: net.id, accountIndex, messageKind: 'personal', payload: data, source: { kind: 'dapp', origin, grantId: conn.grantId, connectedAt: conn.connectedAt } });
         return await done;
       } catch (e) {
         throw toProviderError(e);
@@ -291,7 +338,7 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
       try {
         const accountIndex = accountIndexOf(addr, await accounts());
         checkWallet(born);
-        const { done } = await proposeMessage({ networkId: net.id, accountIndex, messageKind: 'typedDataV4', payload: json, source: { kind: 'dapp', origin, connectedAt: conn.connectedAt } });
+        const { done } = await proposeMessage({ networkId: net.id, accountIndex, messageKind: 'typedDataV4', payload: json, source: { kind: 'dapp', origin, grantId: conn.grantId, connectedAt: conn.connectedAt } });
         return await done;
       } catch (e) {
         throw toProviderError(e);
@@ -308,7 +355,7 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
       const canonicalIntent = typeof a0 === 'string' ? a0 : (a0 as { canonicalIntent?: unknown } | undefined)?.canonicalIntent;
       try {
         checkWallet(born);
-        const { done } = await proposeDappIntent({ canonicalIntent, allowed: conn.accounts, origin, connectedAt: conn.connectedAt, mode: method === 'hydoria_signNativeIntent' ? 'sign' : 'submit' });
+        const { done } = await proposeDappIntent({ canonicalIntent, allowed: conn.accounts, origin, grantId: conn.grantId, connectedAt: conn.connectedAt, mode: method === 'hydoria_signNativeIntent' ? 'sign' : 'submit' });
         const r = await done;
         return method === 'hydoria_signNativeIntent' ? JSON.parse(r) : { actionId: r };
       } catch (e) {

@@ -34,10 +34,42 @@ export function bumpWalletEpoch(): void {
 }
 
 let session = new AbortController();
+let sessionId = crypto.randomUUID();
+export function currentSessionId() {
+  if (!sessionAvailable()) throw new Error('LOCKED');
+  return sessionId;
+}
+
+let state: 'unknown' | 'locked' | 'unlocked' = 'unknown';
+let lockVersion = 0;
+export const lockTicket = () => lockVersion;
+export function checkTicket(ticket: number) {
+  if (ticket !== lockVersion) throw new Error('LOCKED');
+}
+
+export function confirmSession(ticket: number) {
+  checkTicket(ticket);
+  state = 'unlocked';
+}
+
+export function sessionAvailable() {
+  return state === 'unlocked';
+}
+
+// A restarted service worker must consult the existing offscreen worker first.
+export function observeSession(unlocked: boolean, ticket: number) {
+  if (ticket !== lockVersion) return false;
+  if (!unlocked && state !== 'locked') invalidateSession();
+  if (unlocked && state === 'unknown') confirmSession(ticket);
+  return unlocked && sessionAvailable();
+}
 
 export function invalidateSession(): void {
+  state = 'locked';
+  lockVersion++;
   const old = session;
   session = new AbortController();
+  sessionId = crypto.randomUUID();
   old.abort();
 }
 
@@ -58,7 +90,7 @@ export function walletContext(born = walletEpoch()): WalletContext {
     forSession() {
       const assertActive = () => {
         check();
-        if (active.aborted) throw new Error('LOCKED');
+        if (active.aborted || !sessionAvailable()) throw new Error('LOCKED');
       };
       assertActive();
       return { born, signal: AbortSignal.any([signal, active]), check: assertActive, forSession() { return this; } };

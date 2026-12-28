@@ -1,5 +1,5 @@
 // 钱包生命周期：创建、导入、解锁、锁定、认证器登记、账户派生。
-import { replaceWallet, walletEpoch, walletContext, invalidateSession } from '../lib/wallet-epoch';
+import { replaceWallet, walletEpoch, walletContext, invalidateSession, lockTicket, checkTicket, confirmSession, observeSession } from '../lib/wallet-epoch';
 import { KV, STORES, audit, openDb, kvGet, kvSet } from '../lib/db';
 import type { Account } from '../lib/types';
 import { accounts, getSettings } from './settings';
@@ -12,11 +12,12 @@ export async function hasWallet(): Promise<boolean> {
 }
 
 export async function walletState() {
+  const ticket = lockTicket();
   const exists = await hasWallet();
   const st = exists ? await signerStatus() : { unlocked: false, hasAuthenticator: false };
   return {
     exists,
-    unlocked: st.unlocked,
+    unlocked: exists && observeSession(st.unlocked, ticket),
     hasAuthenticator: !!(await kvGet<string>(KV.authenticator)),
     backupConfirmed: !!(await kvGet<boolean>(KV.backupConfirmed)),
     accounts: await accounts(),
@@ -61,11 +62,11 @@ export async function commitVault(expected: string | undefined, entries: Record<
   });
 }
 
-async function initialize(vault: string, password: string, imported: boolean) {
+async function initialize(vault: string, password: string, imported: boolean, ticket: number) {
   try {
-    invalidateSession();
-  await signer({ op: 'unlock', vault, password, idleMs: (await getSettings()).idleMinutes * 60_000 });
+    const active = await unlockHost({ vault, password, idleMs: (await getSettings()).idleMinutes * 60_000 }, ticket);
     const { addresses } = await signer<{ addresses: string[] }>({ op: 'addresses', indices: [0] });
+    checkTicket(active);
     if (!addresses[0]) throw new Error('NO_WALLET');
     await commitVault(undefined, {
       [KV.vault]: vault, [KV.backupConfirmed]: imported,
@@ -80,43 +81,75 @@ async function initialize(vault: string, password: string, imported: boolean) {
 
 /** 创建：返回助记词（只此一次），由钱包页展示给用户抄写并校验。 */
 export async function createWallet(password: unknown): Promise<{ mnemonic: string }> {
-  return navigator.locks.request('wallet-initialization', () => createNewWallet(password));
+  const ticket = lockTicket();
+  return navigator.locks.request('wallet-initialization', () => createNewWallet(password, ticket));
 }
 
-async function createNewWallet(password: unknown): Promise<{ mnemonic: string }> {
+async function createNewWallet(password: unknown, ticket: number): Promise<{ mnemonic: string }> {
   if (await hasWallet()) throw new Error('WALLET_EXISTS');
   const pw = checkNewPassword(password);
   const r = await signer<{ vault: string; mnemonic: string }>({ op: 'create', password: pw });
-  await initialize(r.vault, pw, false);
+  await initialize(r.vault, pw, false, ticket);
   return { mnemonic: r.mnemonic };
 }
 
 export async function importWallet(phrase: unknown, password: unknown): Promise<void> {
-  return navigator.locks.request('wallet-initialization', () => importNewWallet(phrase, password));
+  const ticket = lockTicket();
+  return navigator.locks.request('wallet-initialization', () => importNewWallet(phrase, password, ticket));
 }
 
-async function importNewWallet(phrase: unknown, password: unknown): Promise<void> {
+async function importNewWallet(phrase: unknown, password: unknown, ticket: number): Promise<void> {
   if (await hasWallet()) throw new Error('WALLET_EXISTS');
   if (typeof phrase !== 'string' || phrase.length > 400) throw new Error('INVALID_MNEMONIC');
   const pw = checkNewPassword(password);
   const r = await signer<{ vault: string }>({ op: 'import', phrase: phrase.trim().toLowerCase().split(/\s+/).join(' '), password: pw });
-  await initialize(r.vault, pw, true);
+  await initialize(r.vault, pw, true, ticket);
 }
 
-export async function unlock(password: unknown): Promise<void> {
+let locking: Promise<void> | undefined;
+
+// Called while holding wallet-initialization. A lock preempts even a pending unlock.
+export async function unlockHost(payload: Record<string, unknown>, ticket: number) {
+  if (locking) await locking;
+  checkTicket(ticket);
+  invalidateSession();
+  const attempt = lockTicket();
+  const reply = await signer({ ...payload, op: 'unlock' });
+  if (attempt !== lockTicket() || reply?.unlocked !== true) {
+    await lock();
+    throw new Error('LOCKED');
+  }
+  confirmSession(attempt);
+  return attempt;
+}
+
+export async function unlock(password: unknown, ticket = lockTicket()): Promise<void> {
   const vault = await kvGet<string>(KV.vault);
   if (!vault) throw new Error('NO_WALLET');
   if (!validExistingPassword(password)) throw new Error('WRONG_PASSWORD');
   const s = await getSettings();
   const authRecord = await kvGet<string>(KV.authenticator);
-  invalidateSession();
-  await signer({ op: 'unlock', vault, password, authRecord, idleMs: s.idleMinutes * 60_000 });
+  const active = await unlockHost({ vault, password, authRecord, idleMs: s.idleMinutes * 60_000 }, ticket);
   const acc = await accounts();
   if (acc.length === 0) await deriveAccounts(1);
+  checkTicket(active);
 }
 
+let explicitLocks = 0;
+export const lockRequests = () => explicitLocks;
+
 export async function lock(): Promise<void> {
+  explicitLocks++;
+  return lockBeforeReplacement();
+}
+
+export async function lockBeforeReplacement(): Promise<void> {
   invalidateSession();
+  locking ??= lockHost().finally(() => { locking = undefined; });
+  return locking;
+}
+
+async function lockHost() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const ack = await Promise.race([
@@ -204,6 +237,7 @@ export async function changePassword(oldPw: unknown, newPw: unknown): Promise<vo
     const vault = await kvGet<string>(KV.vault);
     if (!vault) throw new Error('NO_WALLET');
     const r = await signer<{ vault: string }>({ op: 'changePassword', vault, oldPassword: checkPassword(oldPw), newPassword: checkNewPassword(newPw) });
+    invalidateSession();
     await commitVault(vault, { [KV.vault]: r.vault });
     await audit('wallet-ui', 'changePassword', '').catch(() => {});
   });
