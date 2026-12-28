@@ -109,6 +109,7 @@ export interface BackupV1 {
   /** 保险箱备份文本（只含公开信息）；旧备份没有这一项 */
   safeVaults?: string[];
   offlineRecovery?: boolean;
+  recoveryScope?: 'keys' | 'wallet';
   gaps?: unknown[];
   paths?: unknown[];
   integrity: { alg: 'sha-256' | 'hmac-sha-256'; digest: string };
@@ -153,6 +154,12 @@ interface BackupV3 { format: 'pqw-backup'; formatVersion: 3; vault: string; seal
 export const MAX_BACKUP_BYTES = 6 * 1024 * 1024;
 const backupLabel = 'wallet-backup-v3';
 
+async function readArchive(sealed?: string): Promise<Partial<BackupV1>> {
+  if (!sealed) return {};
+  const r = await signer<{ plaintext: string }>({ op: 'open', label: backupLabel, context: 'quarantine/1', sealed });
+  return JSON.parse(new TextDecoder().decode(fromB64(r.plaintext)));
+}
+
 // Take every user-controlled collection from the same readonly transaction.
 async function binarySnapshot() {
   const { vaultBackupText } = await import('./safe');
@@ -173,11 +180,7 @@ async function binarySnapshot() {
   if (!vault.result) throw new Error('NO_WALLET');
   const prefs = { ...DEFAULT_SETTINGS, ...settings.result };
   const saved = safes.result ?? [];
-  let prior: Partial<BackupV1> = {};
-  if (archive.result) {
-    const r = await signer<{ plaintext: string }>({ op: 'open', label: backupLabel, context: 'quarantine/1', sealed: archive.result });
-    prior = JSON.parse(new TextDecoder().decode(fromB64(r.plaintext)));
-  }
+  const prior = await readArchive(archive.result);
   return {
     vault: vault.result,
     accounts: (labels.result ?? []).map(({index,label,address}) => ({index,label,address})),
@@ -195,6 +198,7 @@ async function binarySnapshot() {
       ...saved.flatMap(v => v.members.filter(m => m.ownerIndex !== undefined).map(m =>
         ({family:'safe',chainId:v.chainId,address:v.address,index:m.ownerIndex}))),
     ],
+    recoveryScope: prior.recoveryScope,
     gaps: prior.gaps ?? [],
   };
 }
@@ -219,6 +223,11 @@ export async function exportBackup(binary = false): Promise<BackupV3> {
     settings: { networkId: s.networkId, idleMinutes: s.idleMinutes, showTestnets: s.showTestnets },
     safeVaults: await (await import('./safe')).allVaultBackups(),
   };
+  if (!binary) {
+    const prior = await readArchive(await kvGet<string>(KV.recoveryArchive));
+    body.recoveryScope = prior.recoveryScope;
+    body.gaps = prior.gaps;
+  }
   if (vault !== body.vault) throw new Error('WALLET_CHANGED');
   const bytes = new TextEncoder().encode(JSON.stringify(body));
   if (bytes.length > 4 * 1024 * 1024) throw new Error('BACKUP_TOO_LARGE');
@@ -267,12 +276,17 @@ async function restoreBackup(text: unknown, password: unknown): Promise<{ accoun
       } catch { throw new Error('BACKUP_INTEGRITY'); }
     }
     let archive: string | undefined;
-    if (encrypted && b.offlineRecovery === true) {
-      const { networks, recipients, tokens, safeVaults, paths, gaps } = b;
-      const plaintext = b64(new TextEncoder().encode(JSON.stringify({ networks, recipients, tokens, safeVaults, paths, gaps })));
+    if (encrypted && (b.offlineRecovery === true || b.recoveryScope !== undefined || b.gaps !== undefined)) {
+      const { networks, recipients, tokens, safeVaults, paths, gaps, recoveryScope } = b;
+      if (recoveryScope !== undefined && recoveryScope !== 'keys' && recoveryScope !== 'wallet') throw new Error('BACKUP_FORMAT');
+      if (gaps !== undefined && !Array.isArray(gaps)) throw new Error('BACKUP_FORMAT');
+      const saved = b.offlineRecovery === true ? { networks, recipients, tokens, safeVaults, paths, gaps, recoveryScope } : { gaps, recoveryScope };
+      const plaintext = b64(new TextEncoder().encode(JSON.stringify(saved)));
       const result = await signer<{ sealed: string }>({ op: 'seal', label: backupLabel, context: 'quarantine/1', plaintext });
       if (!result.sealed) throw new Error('BACKUP_INTEGRITY');
       archive = result.sealed;
+    }
+    if (encrypted && b.offlineRecovery === true) {
       // Never activate externally supplied endpoints, recipients, or multisig relationships.
       b = { ...b, networks: [], recipients: [], tokens: [], safeVaults: [], settings: { showTestnets: b.settings?.showTestnets } };
     }
@@ -315,7 +329,7 @@ async function restoreBackup(text: unknown, password: unknown): Promise<{ accoun
       if (fp !== c.fingerprint) warnings.push(tr('后量子凭证 {suite}#{account} 指纹不一致', { suite: c.suite, account: c.account }));
       creds.push({ id: crypto.randomUUID(), suite: c.suite, account: c.account, publicKey: pk.publicKey, fingerprint: fp, createdAt: Date.now() });
     }
-    if (archive && warnings.length) throw new Error('BACKUP_INTEGRITY');
+    if (encrypted && b.offlineRecovery === true && warnings.length) throw new Error('BACKUP_INTEGRITY');
     const recipients: Recipient[] = (b.recipients ?? []).filter((x) => x && isEvmAddress(x.address))
       .map((x) => ({ address: x.address, label: sanitizeText(x.label, 40), addedAt: Date.now(), uses: 0 }));
     const networks = (b.networks ?? []).filter((x) => x && typeof x.id === 'string' && Number.isSafeInteger(x.chainId) && x.chainId > 0 &&

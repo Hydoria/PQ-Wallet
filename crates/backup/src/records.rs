@@ -41,11 +41,25 @@ fn frames(out: &mut Vec<Vec<u8>>, id: usize, t: usize, b: &[u8]) -> R<()> {
     Ok(())
 }
 pub fn build(data: &J) -> R<(Vec<Vec<u8>>, usize, J)> {
+    // Small address books get one contact per record. Bound the cost of
+    // fixed-size frames as lists grow. Keep old near-limit files migratable.
+    match build_records(data, false) {
+        Err(BIG) => build_records(data, true),
+        result => result,
+    }
+}
+fn build_records(data: &J, compact: bool) -> R<(Vec<Vec<u8>>, usize, J)> {
     let mut body = vec![];
     let mut index = vec![];
     let mut total = 0;
     for (t, k) in TYPES.iter().enumerate().skip(1) {
-        for batch in data[k].as_array().ok_or(BAD)?.chunks(64) {
+        let items = data[k].as_array().ok_or(BAD)?;
+        let batch_size = match *k {
+            "accounts" | "safeVaults" if !compact => 1,
+            "recipients" if !compact => items.len().div_ceil(128).clamp(1, 32),
+            _ => 64,
+        };
+        for batch in items.chunks(batch_size) {
             let b = pack(&J::Array(batch.to_vec()))?;
             total += b.len();
             size(total <= LIMIT / 2)?;

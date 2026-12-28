@@ -69,6 +69,22 @@ or password/hint failure, 4 for unsupported input, 5 for I/O, 6 for cancellation
 on binary backups. File writes use a private temporary file, fsync, closed-file
 readback, exact byte comparison, reauthentication and no-clobber persistence.
 
+## Recovery granularity and provenance
+
+New backups normally store accounts and safes individually. Address books
+with at most 128 contacts also get one record per contact.
+For larger address books, batch size is ceil(contact count / 128), capped at
+32. If finer grouping exceeds the size limits, the writer retries with
+legacy batches of 64. A lost record affects its entire batch. Existing files
+keep their original layout until re-encrypted. Smaller records cost space.
+The two-account, 65-contact regression fixture grows from 432 to 1,872 KiB.
+
+The encrypted wallet handoff and quarantine retain the original scope in
+`recoveryScope`. The extension carries it into binary and encrypted JSON
+exports. Adding settings to a keys-only restore does not recover missing
+history. If an older extension already discarded the original scope,
+restore from the original file to preserve it.
+
 ## Interoperability
 
 The registered suite is 1. Revision 1 stores the library version in `app`.
@@ -86,7 +102,7 @@ sealed plaintext, 1 MiB legacy MAC input). No silent trimming to capacity.
 
 ```sh
 cargo test --locked -p pqw-backup
-node --test recovery/offline.test.mjs
+node --test recovery/offline.test.mjs recovery/roundtrip.test.mjs
 node recovery/vector.mjs
 python3 -B recovery/reference.py
 ```
