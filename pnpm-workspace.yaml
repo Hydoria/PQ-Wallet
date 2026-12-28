@@ -8,3 +8,6 @@ packages:
 onlyBuiltDependencies:
   - esbuild
 minimumReleaseAge: 4320
+
+overrides:
+  "domutils@<4.1.0": "4.1.1"

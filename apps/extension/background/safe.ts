@@ -9,7 +9,7 @@ import { BUILTIN_NETWORKS } from '@/lib/networks';
 import { encodeBalanceOf, encodeTransfer } from '../lib/abi';
 import { isEvmAddress, sameAddress } from '../lib/address-safety';
 import { loadCore } from '../lib/core';
-import { KV, STORES, audit, getAll, kvGet, kvSet, put } from '../lib/db';
+import { KV, STORES, audit, getAll, kvGet, kvSet, put, update } from '../lib/db';
 import { isHex, type Hex } from '../lib/hex';
 import * as rpc from '../lib/rpc';
 import { FALLBACK_SLOT, GUARD_SLOT, SAFE_SEL, SENTINEL, addrAt, addressArray, encode, isMagic, wordAt } from '../lib/safe-abi';
@@ -936,10 +936,10 @@ export function isRejection(p: { vault: string; tx: SafeTxJson }): boolean {
  * 导出保险箱信息（整体审计 LK-07）：地址、门限、各成员公钥与适配器，全是公开信息。和恢复助记词放在一起保存，
  * 设备全丢、其他成员也联系不上时，用它在新钱包里重建保险箱记录（成员集合仍以链上 getOwners 核对）。
  */
-export async function exportVault(address: unknown): Promise<{ text: string }> {
+export async function exportVault(address: unknown): Promise<{ text: string; revision: string }> {
   const v = await findVault(address);
   await audit('wallet-ui', 'safeExportVault', v.address);
-  return { text: vaultBackupText(v) };
+  return { text: vaultBackupText(v), revision: backupRevision(v) };
 }
 
 /** 本机全部保险箱的备份文本（放进加密的完整备份文件，恢复时逐个按链上成员核对后登记）。 */
@@ -964,11 +964,21 @@ function vaultBackupText(v: Vault): string {
 }
 
 /** 用户确认已把备份文件保存好（界面在保存文件之后才允许调用）。成员变更后标记自动失效。 */
-export async function markBackedUp(address: unknown): Promise<{ ok: true }> {
+function backupRevision(v: Vault) {
+  return JSON.stringify([v.chainId, v.address, v.threshold, vaultBackupKey(v)]);
+}
+
+export async function markBackedUp(address: unknown, revision: unknown): Promise<{ ok: true }> {
   const v = await findVault(address);
-  v.backup = { at: Date.now(), key: vaultBackupKey(v) };
-  await saveVault(v);
-  await audit('wallet-ui', 'safeBackupDone', v.address);
+  if (revision !== backupRevision(v)) throw new Error('BACKUP_CHANGED');
+  let marked = false;
+  await update<Vault[]>(STORES.kv, VAULTS, (all = []) => all.map(current => {
+    if (revision !== backupRevision(current)) return current;
+    marked = true;
+    return { ...current, backup: { at: Date.now(), key: vaultBackupKey(current) } };
+  }));
+  if (!marked) throw new Error('BACKUP_CHANGED');
+  await audit('wallet-ui', 'safeBackupDone', v.address).catch(() => {});
   return { ok: true };
 }
 

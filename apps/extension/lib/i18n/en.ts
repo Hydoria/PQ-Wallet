@@ -5,6 +5,17 @@
 import { EN_SAFETY } from './en-safety';
 
 const GENERAL: Record<string, string> = {
+  '更换服务地址会清除旧密钥，请重新输入。': 'Changing the service URL clears the saved key. Enter it again.',
+  '旧版文件可能包含明文配置。v1 仅恢复密钥和派生账户。': 'Older files may contain unencrypted settings. Version 1 restores only keys and derived accounts.',
+  '文件过大，请检查文件类型。': 'File too large. Check the file type.',
+  '读取文件失败，请重新选择。': 'Unable to read the file. Select it again.',
+  '已发起下载。请选择刚保存的文件核对内容。': 'Download started. Select the saved file to verify its contents.',
+  '文件内容一致': 'File contents match',
+  '文件不匹配，请重新选择。': 'File contents differ. Select the correct file.',
+  '旧版备份仅恢复密钥和派生账户，请手动核对并添加网络、代币、收款人和保险箱。': 'This older backup restores only keys and derived accounts. Verify and add networks, tokens, contacts, and vaults manually.',
+  '备份过大，无法安全导出。': 'This backup is too large to export safely.',
+  '保险箱已变化，请重新备份。': 'The vault has changed. Back it up again.',
+  '钱包保存失败，原数据未更改。': 'Could not save the wallet. The original data is unchanged.',
   '关于 PQ Wallet': 'About PQ Wallet',
   '版本': 'Version',
   '构建编号': 'Build',
@@ -251,7 +262,6 @@ const GENERAL: Record<string, string> = {
   // ---- backup settings ----
   '完整备份文件（加密）': 'Full backup file (encrypted)',
   '含加密的助记词、账户、保险箱和设置。恢复时需要钱包密码。': 'Contains the encrypted recovery phrase, accounts, vaults and settings. Restoring needs the wallet password.',
-  '备份文件已导出': 'Backup file exported',
   '导出': 'Export',
   '备份文件': 'Backup file',
   '备份时的钱包密码': 'Wallet password at backup time',
@@ -669,7 +679,6 @@ const GENERAL: Record<string, string> = {
   '密码至少 12 个字符': 'Password must be at least 12 characters',
   'Keystore 文件（加密）': 'Keystore file (encrypted)',
   '只含加密的助记词，用钱包密码打开（Argon2id + AES-256-GCM，抗量子）。适合换设备或重装时导入。': 'Contains only the encrypted recovery phrase, opened with your wallet password (Argon2id + AES-256-GCM, quantum-resistant). Use it to move to another device or after reinstalling.',
-  'Keystore 文件已导出：{name}': 'Keystore file exported: {name}',
   '导入 Keystore 文件': 'Import keystore file',
   '同一个钱包：已换成 keystore 的密码，其它数据保留': 'Same wallet. It now uses the keystore password, and your other data is kept.',
   '已导入 keystore 钱包': 'Keystore wallet imported',
@@ -694,7 +703,6 @@ const GENERAL: Record<string, string> = {
   '备份文件版本过新，请先升级钱包': 'This backup file is from a newer version. Update the wallet first.',
   '备份文件被改动过或已损坏，没有恢复': 'The backup file was modified or is damaged. Nothing was restored.',
   '密码太容易被猜中：避免常见词、重复或连续的字符，可以用几个不相关的词加数字和符号': 'This password is too easy to guess. Avoid common words and repeated or sequential characters. Try several unrelated words with numbers and symbols.',
-  '这是旧版备份，只能发现损坏、不能防篡改。请核对恢复后的网络、代币和常用收款人，并重新导出一份新备份': 'This is an older backup. It can detect corruption but not tampering. Check the restored networks, tokens and saved recipients, then export a new backup.',
   '助记词无效（请检查单词与顺序，只支持 12 或 24 词）': 'Invalid recovery phrase (check the words and their order; only 12 or 24 words are supported)',
   '钱包已锁定，请先解锁': 'Wallet is locked. Unlock it first',
   '地址格式不正确': 'Invalid address format',

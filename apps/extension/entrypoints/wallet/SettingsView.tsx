@@ -71,8 +71,14 @@ export function SettingsView({ state, reload, account }: { state: WalletState; r
   const [pw, setPw] = useState('');
   const [mpw, setMpw] = useState('');
   const [mnemonic, setMnemonic] = useState('');
+  useEffect(() => {
+    const hide = () => { if (document.hidden) setMnemonic(''); };
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, []);
   const [oldPw, setOldPw] = useState('');
   const [newPw, setNewPw] = useState('');
+  const closePassword = () => { setOldPw(''); setNewPw(''); setPwOpen(false); };
   const [pwOpen, setPwOpen] = useState(false);
   const [rename, setRename] = useState<Account | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
@@ -156,7 +162,7 @@ export function SettingsView({ state, reload, account }: { state: WalletState; r
             </div>
           </Row>
           <Row title={tr('钱包密码')} desc={tr('用于解锁与加密本机密钥库。')}>
-            <button onClick={() => setPwOpen(true)}><Icon name="key" size={15} />{tr('修改密码')}</button>
+            <button data-testid="change-password" onClick={() => setPwOpen(true)}><Icon name="key" size={15} />{tr('修改密码')}</button>
           </Row>
         </Section>
 
@@ -242,14 +248,14 @@ export function SettingsView({ state, reload, account }: { state: WalletState; r
       </div>
 
       {pwOpen && (
-        <Modal title={tr('修改钱包密码')} onClose={() => setPwOpen(false)}>
+        <Modal title={tr('修改钱包密码')} onClose={closePassword}>
           <label style={{ marginTop: 0 }}>{tr('当前密码')}</label>
-          <input type="password" value={oldPw} onChange={(e) => setOldPw(e.target.value)} autoFocus />
+          <input data-testid="change-old" type="password" value={oldPw} onChange={(e) => setOldPw(e.target.value)} autoFocus />
           <label>{tr('新密码（至少 12 个字符）')}</label>
-          <input type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
+          <input data-testid="change-new" type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
           <ErrorText error={err} />
           <div className="row" style={{ marginTop: 16, justifyContent: 'flex-end' }}>
-            <button className="ghost" onClick={() => setPwOpen(false)}>{tr('取消')}</button>
+            <button className="ghost" data-testid="cancel-password" onClick={closePassword}>{tr('取消')}</button>
             <button className="primary" disabled={!oldPw || !!newPasswordProblem(newPw)} onClick={guard(async () => {
               await call('changePassword', { oldPassword: oldPw, newPassword: newPw });
               setOldPw('');

@@ -1,3 +1,4 @@
+import { SessionBoundary } from '@/ui/session';
 import { watchBackground } from '@/ui/stale';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -8,7 +9,7 @@ import { App } from './App';
 watchBackground();
 const root = createRoot(document.getElementById('root')!);
 function render(initialDraft?: HydoriaDraft) {
-  root.render(<StrictMode><App initialDraft={initialDraft} /></StrictMode>);
+  root.render(<StrictMode><SessionBoundary><App initialDraft={initialDraft} /></SessionBoundary></StrictMode>);
 }
 
 const handoff = /^#hdev\/([a-f0-9-]{36})$/.exec(location.hash);

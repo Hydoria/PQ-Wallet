@@ -1,7 +1,7 @@
 // 后台 Service Worker：消息路由、调用方判定、权限检查、任务恢复（架构 §3）。
 // 不持有解锁会话；秘密只在签名 Worker 中。
 import { BUILD_ID } from '@/lib/build';
-import { audit, getAll, STORES } from '@/lib/db';
+import { audit, getAll, pruneHistory, STORES } from '@/lib/db';
 import { ALLOWED, classifySender, type Caller } from '@/lib/messages';
 import type { Execution } from '@/lib/types';
 import * as assets from '@/background/assets';
@@ -49,7 +49,15 @@ export default defineBackground(() => {
         return { ok: true };
       }
       case 'unlock':
-        await wallet.unlock(msg.password);
+        await navigator.locks.request('wallet-initialization', async () => {
+          await wallet.unlock(msg.password);
+          try {
+            await import('@/background/btc').then(btc => btc.migrateHeldTransactions());
+          } catch (error) {
+            await wallet.lock();
+            throw error;
+          }
+        });
         return { ok: true };
       case 'lock':
         await wallet.lock();
@@ -198,6 +206,7 @@ export default defineBackground(() => {
   void chrome.alarms.clear('poll-vault-payments');
   void chrome.action?.setBadgeText({ text: '' });
   void pollPending();
+  void pruneHistory().catch(() => undefined);
   void resumeHydoria().catch(() => undefined);
 
   chrome.runtime.onInstalled.addListener((d) => {

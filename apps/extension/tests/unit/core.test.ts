@@ -110,6 +110,21 @@ describe('WASM 核心', () => {
     expect(() => s.open('conversation', 'conv-a', tampered)).toThrow();
     s.free();
   });
+  it('新用途单独限长，待广播交易和 AI 密钥不能跨计划或服务解密', () => {
+    const s = core.Session.unlock(vault, PW, new Uint8Array());
+    try {
+      const large = 'x'.repeat(512 * 1024 + 1);
+      for (const label of ['btc-held', 'wallet-backup-v3']) {
+        const sealed = s.seal(label, 'a', large, rnd(12));
+        expect(s.open(label, 'a', sealed)).toBe(large);
+        expect(() => s.open(label, 'b', sealed)).toThrow();
+      }
+      const key = s.seal('ai-api-key', 'service-a', 'fixture', rnd(12));
+      expect(() => s.open('ai-api-key', 'service-b', key)).toThrow();
+      expect(() => s.seal('ai-api-key', 'service-a', 'x'.repeat(8193), rnd(12))).toThrow();
+      expect(() => s.seal('wallet-backup-v3', '', 'x'.repeat(4 * 1024 * 1024 + 1), rnd(12))).toThrow();
+    } finally { s.free(); }
+  });
   it('旧格式封装（v1：nonce ‖ 密文，元数据 MAC 派生的密钥）仍能读出，并标记需要重新封装', () => {
     // 固定向量：按旧格式用 Node crypto 独立算出（BIP-39 种子 → HKDF-SHA-256 salt "pqw/meta-mac/v1"、
     // info "pqw-meta-mac" ‖ "seal-key:ai-api-key" → AES-256-GCM，nonce 00..0b，AAD "ai-api-key"，明文 "sk-legacy"）

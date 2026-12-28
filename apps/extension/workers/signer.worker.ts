@@ -17,11 +17,13 @@ let idleMs = 15 * 60_000;
 // Argon2id 参数（KdfParams::DEFAULT；最终值由 S06 决定）
 const KDF = { m: 64 * 1024, t: 3, p: 1 };
 
-function lock() {
+function lock(notify = true) {
+  const hadSession = !!session;
   session?.free();
   session = null;
   if (idleTimer) clearTimeout(idleTimer);
   idleTimer = null;
+  if (notify && hadSession) (self as unknown as Worker).postMessage({ event: 'locked' });
 }
 
 function touch() {
@@ -58,9 +60,15 @@ async function handle(m: any): Promise<object> {
       return { vault };
     }
     case 'unlock': {
-      lock();
+      const wasUnlocked = !!session;
+      lock(false);
       if (typeof m.idleMs === 'number' && m.idleMs >= 60_000 && m.idleMs <= 4 * 3600_000) idleMs = m.idleMs;
-      session = core.Session.unlock(fromB64(m.vault), m.password, m.authRecord ? fromB64(m.authRecord) : new Uint8Array());
+      try {
+        session = core.Session.unlock(fromB64(m.vault), m.password, m.authRecord ? fromB64(m.authRecord) : new Uint8Array());
+      } catch (error) {
+        if (wasUnlocked) (self as unknown as Worker).postMessage({ event: 'locked' });
+        throw error;
+      }
       touch();
       return { unlocked: true, hasAuthenticator: session.has_authenticator() };
     }

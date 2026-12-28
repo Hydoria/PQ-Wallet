@@ -1,6 +1,6 @@
 // 钱包生命周期：创建、导入、解锁、锁定、认证器登记、账户派生。
 import { bumpWalletEpoch } from '../lib/wallet-epoch';
-import { KV, STORES, audit, clear, kvGet, kvSet } from '../lib/db';
+import { KV, STORES, audit, openDb, kvGet, kvSet } from '../lib/db';
 import type { Account } from '../lib/types';
 import { accounts, getSettings } from './settings';
 import { signer, signerStatus } from './signer-host';
@@ -44,6 +44,39 @@ async function deriveAccounts(count: number): Promise<Account[]> {
   return list;
 }
 
+// 事务内不等待 Worker 或网络；先检查读到的密钥库版本，再提交全部数据。
+export async function commitVault(expected: string | undefined, entries: Record<string, unknown>, clearAll = false) {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(clearAll ? Object.values(STORES) : [STORES.kv], 'readwrite', { durability: 'strict' });
+    const kv = tx.objectStore(STORES.kv);
+    const check = kv.get(KV.vault);
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('KEYSTORE_WRITE_FAILED'));
+    check.onsuccess = () => {
+      if (check.result !== expected) return tx.abort();
+      if (clearAll) for (const name of Object.values(STORES)) tx.objectStore(name).clear();
+      for (const [key, value] of Object.entries(entries)) kv.put(value, key);
+    };
+  });
+}
+
+async function initialize(vault: string, password: string, imported: boolean) {
+  try {
+    await signer({ op: 'unlock', vault, password, idleMs: (await getSettings()).idleMinutes * 60_000 });
+    const { addresses } = await signer<{ addresses: string[] }>({ op: 'addresses', indices: [0] });
+    if (!addresses[0]) throw new Error('NO_WALLET');
+    await commitVault(undefined, {
+      [KV.vault]: vault, [KV.backupConfirmed]: imported,
+      [KV.accounts]: [{ index: 0, address: addresses[0], label: tr('账户 {0}', { 0: 1 }) }],
+    });
+  } catch (error) {
+    await lock();
+    throw error;
+  }
+  await audit('wallet-ui', imported ? 'importWallet' : 'createWallet', '').catch(() => {});
+}
+
 /** 创建：返回助记词（只此一次），由钱包页展示给用户抄写并校验。 */
 export async function createWallet(password: unknown): Promise<{ mnemonic: string }> {
   return navigator.locks.request('wallet-initialization', () => createNewWallet(password));
@@ -53,11 +86,7 @@ async function createNewWallet(password: unknown): Promise<{ mnemonic: string }>
   if (await hasWallet()) throw new Error('WALLET_EXISTS');
   const pw = checkNewPassword(password);
   const r = await signer<{ vault: string; mnemonic: string }>({ op: 'create', password: pw });
-  await kvSet(KV.vault, r.vault);
-  await kvSet(KV.backupConfirmed, false);
-  await unlock(pw);
-  await deriveAccounts(1);
-  await audit('wallet-ui', 'createWallet', '');
+  await initialize(r.vault, pw, false);
   return { mnemonic: r.mnemonic };
 }
 
@@ -70,11 +99,7 @@ async function importNewWallet(phrase: unknown, password: unknown): Promise<void
   if (typeof phrase !== 'string' || phrase.length > 400) throw new Error('INVALID_MNEMONIC');
   const pw = checkNewPassword(password);
   const r = await signer<{ vault: string }>({ op: 'import', phrase: phrase.trim().toLowerCase().split(/\s+/).join(' '), password: pw });
-  await kvSet(KV.vault, r.vault);
-  await kvSet(KV.backupConfirmed, true); // 导入者已持有助记词
-  await unlock(pw);
-  await deriveAccounts(1);
-  await audit('wallet-ui', 'importWallet', '');
+  await initialize(r.vault, pw, true);
 }
 
 export async function unlock(password: unknown): Promise<void> {
@@ -138,16 +163,22 @@ export async function exportMnemonic(password: unknown): Promise<string> {
 }
 
 export async function changePassword(oldPw: unknown, newPw: unknown): Promise<void> {
-  const vault = await kvGet<string>(KV.vault);
-  if (!vault) throw new Error('NO_WALLET');
-  const r = await signer<{ vault: string }>({ op: 'changePassword', vault, oldPassword: String(oldPw ?? ''), newPassword: checkNewPassword(newPw) });
-  await kvSet(KV.vault, r.vault);
-  await audit('wallet-ui', 'changePassword', '');
+  await navigator.locks.request('wallet-initialization', async () => {
+    const vault = await kvGet<string>(KV.vault);
+    if (!vault) throw new Error('NO_WALLET');
+    const r = await signer<{ vault: string }>({ op: 'changePassword', vault, oldPassword: checkPassword(oldPw), newPassword: checkNewPassword(newPw) });
+    await commitVault(vault, { [KV.vault]: r.vault });
+    await audit('wallet-ui', 'changePassword', '').catch(() => {});
+  });
 }
 
 /** 清除本机全部钱包数据（需要用户在钱包页二次确认，资产仍可用助记词恢复）。 */
 export async function resetWallet(): Promise<void> {
-  await lock();
-  bumpWalletEpoch();
-  for (const s of Object.values(STORES)) await clear(s);
+  await navigator.locks.request('wallet-initialization', async () => {
+    const current = await kvGet<string>(KV.vault);
+    await lock();
+    bumpWalletEpoch();
+    await commitVault(current, {}, true);
+    await chrome.runtime.sendMessage({ type: 'event', event: 'walletReplaced' }).catch(() => {});
+  });
 }

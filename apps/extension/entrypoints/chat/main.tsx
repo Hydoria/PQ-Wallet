@@ -1,3 +1,4 @@
+import { SessionBoundary } from '@/ui/session';
 // 对话界面（架构 §10.1）：AI 回复只作为数据渲染（安全 Markdown 子集，无 HTML）；
 // 工具调用以卡片显示；页面草稿在沙箱中预览，保存时由用户选择授权账户。
 // 每个对话绑定一个对象（一条链上的一个网络 + 一个账户或保险箱），模型只拿到该对象可用的工具。
@@ -199,4 +200,4 @@ function App() {
 }
 
 watchBackground();
-createRoot(document.getElementById('root')!).render(<StrictMode><App /><PrefToggles className="corner" /></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><SessionBoundary><App /><PrefToggles className="corner" /></SessionBoundary></StrictMode>);

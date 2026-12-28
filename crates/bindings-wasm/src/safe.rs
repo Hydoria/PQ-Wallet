@@ -297,14 +297,23 @@ pub fn safe_recovery_member(entropy: &[u8]) -> R<JsValue> {
     let o = safe::owner_public(&signer::VaultKeys::new(&v), 0).map_err(|e| err_dbg("VAULT", e))?;
     let j = owner_json(&o);
     // JSON 含助记词：放进受清零保护的缓冲区，直接生成 JS 字符串（审计 L-2）
-    let out = zeroize::Zeroizing::new(
-        serde_json::json!({
-            "mnemonic": phrase.as_str(),
-            "ecdsa": j.ecdsa,
-            "mldsaPk": j.mldsa_pk,
-            "fingerprint": j.fingerprint,
-        })
-        .to_string(),
-    );
-    Ok(JsValue::from_str(&out))
+    #[derive(Serialize)]
+    struct Recovery<'a> {
+        mnemonic: &'a str,
+        #[serde(flatten)]
+        owner: OwnerPublicJson,
+    }
+    let mut bytes =
+        zeroize::Zeroizing::new(Vec::with_capacity(phrase.len() + j.mldsa_pk.len() + 512));
+    serde_json::to_writer(
+        &mut *bytes,
+        &Recovery {
+            mnemonic: &phrase,
+            owner: j,
+        },
+    )
+    .map_err(|_| err("JSON"))?;
+    Ok(JsValue::from_str(
+        core::str::from_utf8(&bytes).map_err(|_| err("JSON"))?,
+    ))
 }

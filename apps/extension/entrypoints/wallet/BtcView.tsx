@@ -234,6 +234,12 @@ function PsbtImport() {
     const tick = async () => {
       const h = await call<Exec[]>('history').catch(() => []);
       const e = h.find((x) => x.planId === planId);
+      if (!stop && e?.hold && !e.signedPsbt) {
+        try { e.signedPsbt = await call<string>('btcReadSigned', { planId }); }
+        catch (err) { if (!stop) setErr(err); }
+        if (!stop) setEx(e);
+        return;
+      }
       if (!stop) setEx(e ?? null);
       if (!stop && (!e || !['finalized', 'failed', 'dropped'].includes(e.status))) setTimeout(tick, 1500);
     };
@@ -251,9 +257,9 @@ function PsbtImport() {
       <div className="row" style={{ marginTop: 8 }}>
         <button className="primary" disabled={!text.trim()} data-testid="btc-psbt-import" onClick={async () => {
           setErr(undefined);
-          setEx(null);
           try {
             const r = await call<{ planId: string }>('btcImportPsbt', { psbt: text.trim(), broadcast });
+            setEx(null);
             setPlanId(r.planId);
           } catch (x) { setErr(x); }
         }}>{tr('解析并确认')}</button>
@@ -268,6 +274,7 @@ function PsbtImport() {
             <button data-testid="btc-psbt-broadcast-now" onClick={async () => {
               try {
                 await call('btcBroadcast', { planId: ex.planId });
+                setEx({ ...ex, hold: false });
               } catch (x) { setErr(x); }
             }}>{tr('广播这笔交易')}</button>
           ) : (

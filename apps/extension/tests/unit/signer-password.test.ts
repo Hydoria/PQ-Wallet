@@ -48,3 +48,16 @@ it('Keystore：临时会话核对密码与地址，不影响当前会话', async
   expect(r.mac).toBe((await send('backupMac', { data: 'x' })).mac);
   expect((await send('status')).unlocked).toBe(true);
 });
+it('主动锁定和空闲超时均通知所有页面清除明文', async () => {
+  vi.useFakeTimers();
+  try {
+    for (const manual of [true, false]) {
+      await send('unlock', { vault, password: PW, idleMs: 60000 });
+      worker.postMessage.mockClear();
+      if (manual) await send('lock');
+      else vi.advanceTimersByTime(60001);
+      expect(worker.postMessage).toHaveBeenCalledWith({ event: 'locked' });
+      expect((await send('status')).unlocked).toBe(false);
+    }
+  } finally { vi.useRealTimers(); }
+});

@@ -1,3 +1,4 @@
+import { walletEpoch } from '../lib/wallet-epoch';
 // AI 网关（架构 §10.1、§10.2、§10.7）。
 // - 模型是不可信外部方：只接收最小必要数据；返回的工具调用逐个经 Schema 校验；文本只作为数据渲染。
 // - API 密钥由签名 Worker 用种子派生的密钥加密保存，只在后台调用模型时解密，不暴露给任何页面。
@@ -6,7 +7,7 @@ import { TOOLS } from '../lib/ai-tools';
 import { getLang, lazyTr, tr, trKey } from '../lib/i18n';
 import { SCOPE_ABILITIES, SCOPE_SUGGESTIONS, SCOPE_TOOLS, parseScope, scopeKey, type AiScope } from '../lib/ai-scope';
 import { KV, STORES, audit, del, clear, openDb, get, getAll, kvGet, kvSet, put } from '../lib/db';
-import { b64, fromB64 } from '../lib/hex';
+import { b64, fromB64, bytesToHex } from '../lib/hex';
 import { rpcUrlAllowed } from '../lib/networks';
 import { sanitizeText, untrustedBlock } from '../lib/text-safety';
 import { validatePage } from '../lib/page-dsl';
@@ -182,41 +183,81 @@ export async function getAiConfig(): Promise<AiConfig | null> {
   return (await kvGet<AiConfig>(KV.aiConfig)) ?? null;
 }
 
+type Endpoint = Pick<AiConfig, 'provider' | 'baseUrl'>;
+type StoredKey = { context: string; sealed: string };
+
+async function endpointId(cfg: Endpoint) {
+  const bytes = new TextEncoder().encode(JSON.stringify([cfg.provider, cfg.baseUrl]));
+  return bytesToHex(await crypto.subtle.digest('SHA-256', bytes));
+}
+
 export async function setAiConfig(c: Record<string, unknown>): Promise<AiConfig> {
   const provider = c.provider === 'anthropic' ? 'anthropic' : 'openai';
-  const baseUrl = String(c.baseUrl ?? '').replace(/\/+$/, '');
-  if (!rpcUrlAllowed(baseUrl)) throw new Error('AI_URL_NOT_ALLOWED'); // 只允许 https 或本机（本地模型）
+  const input = String(c.baseUrl ?? '');
+  if (!rpcUrlAllowed(input)) throw new Error('AI_URL_NOT_ALLOWED');
+  const url = new URL(input);
+  if (url.search || url.hash) throw new Error('AI_URL_NOT_ALLOWED');
+  const baseUrl = url.href.replace(/\/+$/, '');
   const model = sanitizeText(c.model, 80);
   if (!model) throw new Error('AI_MODEL_REQUIRED');
   if (c.disclosureAccepted !== true) throw new Error('AI_DISCLOSURE_REQUIRED');
-  const prev = await getAiConfig();
-  let hasKey = prev?.hasKey ?? false;
-  if (typeof c.apiKey === 'string' && c.apiKey.length > 0) {
+  const cfg: AiConfig = { provider, baseUrl, model, disclosureAccepted: true, hasKey: false };
+  const context = await endpointId(cfg);
+  const born = walletEpoch();
+  let next: StoredKey | undefined;
+  if (!c.clearKey && typeof c.apiKey === 'string' && c.apiKey) {
     if (c.apiKey.length > 512) throw new Error('AI_KEY_TOO_LONG');
-    const r = await signer<{ sealed: string }>({ op: 'seal', label: 'ai-api-key', plaintext: b64(new TextEncoder().encode(c.apiKey)) });
-    await kvSet(KV.aiKey, r.sealed);
-    hasKey = true;
+    const { sealed } = await signer<{ sealed: string }>({ op: 'seal', label: 'ai-api-key', context, plaintext: b64(new TextEncoder().encode(c.apiKey)) });
+    next = { context, sealed };
   }
-  if (c.clearKey === true) {
-    await del(STORES.kv, KV.aiKey);
-    hasKey = false;
-  }
-  const cfg: AiConfig = { provider, baseUrl, model, disclosureAccepted: true, hasKey };
-  await kvSet(KV.aiConfig, cfg);
-  await audit('wallet-ui', 'setAiConfig', `${provider} ${baseUrl}`);
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORES.kv, 'readwrite');
+    const kv = tx.objectStore(STORES.kv);
+    const previous = kv.get(KV.aiConfig);
+    const key = kv.get(KV.aiKey);
+    key.onsuccess = () => {
+      if (born !== walletEpoch()) return tx.abort();
+      const same = previous.result?.provider === provider && previous.result?.baseUrl === baseUrl;
+      if (next) kv.put(next, KV.aiKey);
+      else if (!same || c.clearKey) kv.delete(KV.aiKey);
+      cfg.hasKey = !!next || (same && !c.clearKey && !!key.result);
+      kv.put(cfg, KV.aiConfig);
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('WALLET_CHANGED'));
+  });
+  await audit('wallet-ui', 'setAiConfig', provider);
   return cfg;
 }
 
-async function apiKey(): Promise<string | null> {
-  const sealed = await kvGet<string>(KV.aiKey);
-  if (!sealed) return null;
-  const r = await signer<{ plaintext: string; legacy?: boolean }>({ op: 'open', label: 'ai-api-key', sealed });
-  if (r.legacy) {
-    // 旧格式（密钥与元数据 MAC 同源）：用 v2 重新封装后写回（审计 L-4）
-    const again = await signer<{ sealed: string }>({ op: 'seal', label: 'ai-api-key', plaintext: r.plaintext });
-    if ((await kvGet<string>(KV.aiKey)) === sealed) await kvSet(KV.aiKey, again.sealed);
+async function apiKey(cfg: AiConfig): Promise<string | null> {
+  if (!cfg.hasKey) return null;
+  const context = await endpointId(cfg);
+  const saved = await kvGet<StoredKey | string>(KV.aiKey);
+  if (!saved || (typeof saved !== 'string' && saved.context !== context)) throw new Error('AI_KEY_CHANGED');
+  if (typeof saved !== 'string') {
+    const r = await signer<{ plaintext: string; legacy?: boolean }>({ op: 'open', label: 'ai-api-key', context, sealed: saved.sealed });
+    if (r.legacy) throw new Error('AI_KEY_CHANGED');
+    return new TextDecoder().decode(fromB64(r.plaintext));
   }
-  return new TextDecoder().decode(fromB64(r.plaintext));
+  // 旧密文未绑定端点。只有配置和旧密文都未改变时才迁移并使用。
+  const { plaintext } = await signer<{ plaintext: string }>({ op: 'open', label: 'ai-api-key', sealed: saved });
+  const { sealed } = await signer<{ sealed: string }>({ op: 'seal', label: 'ai-api-key', context, plaintext });
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORES.kv, 'readwrite');
+    const kv = tx.objectStore(STORES.kv);
+    const current = kv.get(KV.aiConfig);
+    const key = kv.get(KV.aiKey);
+    key.onsuccess = () => {
+      if (key.result !== saved || current.result?.provider !== cfg.provider || current.result?.baseUrl !== cfg.baseUrl) return tx.abort();
+      kv.put({ context, sealed }, KV.aiKey);
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(new Error('AI_KEY_CHANGED'));
+  });
+  return new TextDecoder().decode(fromB64(plaintext));
 }
 
 // ---------------------------------------------------------------------------
@@ -452,7 +493,7 @@ interface ModelTurn {
 }
 
 async function callModel(cfg: AiConfig, msgs: ChatMsg[], system = systemPrompt(), tools: ReadonlySet<string> | null = CHAT_TOOLS): Promise<ModelTurn> {
-  const key = await apiKey();
+  const key = await apiKey(cfg);
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
@@ -468,6 +509,7 @@ async function callModel(cfg: AiConfig, msgs: ChatMsg[], system = systemPrompt()
         },
         body: JSON.stringify({ model: cfg.model, max_tokens: 2048, system, messages: toProviderMessages('anthropic', msgs), tools: tools ? toolSpecs('anthropic', tools) : undefined }),
         signal: ctl.signal,
+        redirect: 'error',
         credentials: 'omit',
         referrerPolicy: 'no-referrer',
       });
@@ -479,6 +521,7 @@ async function callModel(cfg: AiConfig, msgs: ChatMsg[], system = systemPrompt()
         headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
         body: JSON.stringify({ model: cfg.model, messages: m, tools: tools ? toolSpecs('openai', tools) : undefined }),
         signal: ctl.signal,
+        redirect: 'error',
         credentials: 'omit',
         referrerPolicy: 'no-referrer',
       });

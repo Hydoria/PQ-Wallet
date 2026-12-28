@@ -10,7 +10,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os, { tmpdir } from 'node:os';
 import path, { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ACC0, ACC1, MNEMONIC, PASSWORD, launch, networkOptions, pickAccount, rpc, startAnvil, startServer, mockAiHandler } from './harness.mjs';
+import { ACC0, ACC1, MNEMONIC, PASSWORD, launch, loadCore, networkOptions, pickAccount, rpc, startAnvil, startServer, mockAiHandler } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CONTRACTS = path.resolve(here, '../../../../contracts');
@@ -646,6 +646,12 @@ test('强制备份：未备份时首页不显示收款地址；保存备份文�
   assert.ok(Array.isArray(file['恢复步骤']) && file['恢复步骤'].length >= 5, '备份文件里有恢复步骤');
   assert.match(file['恢复步骤'].join(''), /助记词.*导入/s);
   assert.doesNotMatch(JSON.stringify(file.vault), /mnemonic|seed|private|ownerIndex/i, '只含公开信息');
+  assert.ok(await w.isDisabled(tid('vault-backup-done')));
+  const verify = w.locator(tid('vault-backup-required')).locator(tid('verify-download'));
+  await verify.setInputFiles({ name: 'wrong.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+  await w.getByText('文件不匹配，请重新选择。').waitFor();
+  assert.ok(await w.isDisabled(tid('vault-backup-done')));
+  await verify.setInputFiles(await dl.path());
   await w.click(tid('vault-backup-done'));
   await w.waitForSelector(tid('vault-address'));
   assert.equal(await w.$(tid('vault-backup-required')), null);
@@ -661,10 +667,21 @@ test('强制备份：未备份时首页不显示收款地址；保存备份文�
 
 test('完整备份文件（加密）带上保险箱：每个保险箱一份备份文本，只含公开信息，可直接导入', async () => {
   const b = (await send(A, { type: 'exportBackup' })).result;
-  const n = (await send(A, { type: 'safeList' })).result.vaults.length;
-  assert.equal(b.safeVaults.length, n);
-  assert.doesNotMatch(b.safeVaults.join(''), /ownerIndex|mnemonic|private/i);
-  const mine = b.safeVaults.find((t) => JSON.parse(t).vault.address.toLowerCase() === vaultAddr.toLowerCase());
+  assert.equal(b.formatVersion, 3);
+  assert.ok(b.sealed && !JSON.stringify(b).includes(vaultAddr));
+  const core = await loadCore();
+  const session = core.Session.unlock(Buffer.from(b.vault, 'base64'), PASSWORD, new Uint8Array());
+  let records;
+  try {
+    records = JSON.parse(session.open('wallet-backup-v3', '', Buffer.from(b.sealed, 'base64'))).safeVaults;
+  } finally {
+    session.free();
+  }
+  assert.equal(records.length, (await send(A, { type: 'safeList' })).result.vaults.length);
+  assert.doesNotMatch(records.join(''), /ownerIndex|mnemonic|private/i);
+  const mine = records.find(t => JSON.parse(t).vault.address.toLowerCase() === vaultAddr.toLowerCase());
+  assert.ok(mine);
+  assert.doesNotMatch(mine, /ownerIndex|mnemonic|private/i);
   await send(B, { type: 'safeForget', vault: vaultAddr });
   const imp = await send(B, { type: 'safeImport', text: mine });
   assert.ok(!imp.error, JSON.stringify(imp.error));

@@ -1,3 +1,4 @@
+import { SessionBoundary } from '@/ui/session';
 // 可信确认窗口（架构 §10.3，ADR-004）。
 // 显示内容只来自：待签字节的解码（WASM）、本窗口重新计算的计划摘要、风险引擎与本地记录。
 // AI 或 DApp 的说明折叠显示，并标明不作为确认依据。
@@ -941,4 +942,4 @@ function App() {
 }
 
 watchBackground();
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><SessionBoundary><App /></SessionBoundary></StrictMode>);

@@ -863,7 +863,13 @@ pub struct Session {
 /// [`Session::seal`] 的格式版本字节。
 const SEAL_V2: u8 = 0x02;
 /// 封装明文上限（字节）。
-const SEAL_MAX_PLAINTEXT: usize = 8192;
+fn seal_limit(label: &str) -> usize {
+    match label {
+        "wallet-backup-v3" => 4 * 1024 * 1024,
+        "btc-held" => 8 * 1024 * 1024,
+        _ => 8192,
+    }
+}
 
 fn seal_aad(label: &str, context: &str) -> Vec<u8> {
     encode(&Value::Array(vec![
@@ -1328,7 +1334,7 @@ impl Session {
         use aes_gcm::aead::{Aead, KeyInit, Payload};
         let plaintext = Zeroizing::new(plaintext);
         if nonce.len() != 12
-            || plaintext.len() > SEAL_MAX_PLAINTEXT
+            || plaintext.len() > seal_limit(label)
             || label.is_empty()
             || label.len() > 64
             || context.len() > 128
@@ -1361,8 +1367,7 @@ impl Session {
     #[wasm_bindgen(unchecked_return_type = "string")]
     pub fn open(&mut self, label: &str, context: &str, sealed: &[u8]) -> R<JsValue> {
         use aes_gcm::aead::{Aead, KeyInit, Payload};
-        if sealed.len() < 12 + 16 || sealed.len() > SEAL_MAX_PLAINTEXT + 1 + 28 || label.is_empty()
-        {
+        if sealed.len() < 12 + 16 || sealed.len() > seal_limit(label) + 1 + 28 || label.is_empty() {
             return Err(err("OPEN_INPUT"));
         }
         // v2 优先；首字节恰好是 0x02 的旧密文（1/256 概率）会在 v2 认证失败后按旧格式重试
@@ -1383,6 +1388,9 @@ impl Session {
                 .map(Zeroizing::new);
         }
         let legacy = pt.is_none();
+        if legacy && !matches!(label, "conversation" | "ai-api-key") {
+            return Err(err("OPEN"));
+        }
         if legacy {
             let key = Zeroizing::new(
                 self.vault

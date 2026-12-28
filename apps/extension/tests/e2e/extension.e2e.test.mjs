@@ -2,7 +2,7 @@
 // 运行：pnpm build:all && pnpm test:e2e（需要 Chrome for Testing 与 anvil，路径见 harness.mjs）。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ACC0, ACC1, MNEMONIC, PASSWORD, launch, loadCore, mockAiHandler, mockEsplora, nextConfirm, pickNetwork, rpc, startAnvil, startServer } from './harness.mjs';
@@ -411,6 +411,8 @@ test('X7 PSBT：导出未签 PSBT；导入后经确认窗口只签名不广播�
   await approveWithPassword(c, { tail: needTail ? ext.address.slice(-4) : undefined });
   const signed = await wallet.waitForSelector(tid('btc-psbt-signed'), { timeout: 15_000 }).then((e) => e.inputValue());
   assert.notEqual(signed, unsigned);
+  const held = (await wallet.evaluate(() => chrome.runtime.sendMessage({ type: 'history' }))).result.find(e => e.hold);
+  assert.ok(held.sealedHold && held.raw === '0x' && !held.signedPsbt);
   assert.equal(esplora.broadcast.length, 1, '只签名时不广播');
 
   // 已签 PSBT 不能再导入
@@ -929,12 +931,34 @@ test('X10 备份与恢复：导出助记词与加密备份文件、重置、从�
   assert.equal(mn.result.mnemonic, MNEMONIC);
   const wrong = await wallet.evaluate(() => chrome.runtime.sendMessage({ type: 'exportMnemonic', password: 'wrong-password' }));
   assert.ok(wrong.error, '错误密码不能导出助记词');
-  const backup = (await wallet.evaluate(() => chrome.runtime.sendMessage({ type: 'exportBackup' }))).result;
+  await tab('settings');
+  await wallet.click(tid('change-password'));
+  for (const id of ['change-old', 'change-new']) await wallet.fill(tid(id), PASSWORD);
+  await wallet.click(tid('cancel-password'));
+  await wallet.click(tid('change-password'));
+  for (const id of ['change-old', 'change-new']) assert.equal(await wallet.inputValue(tid(id)), '');
+  await wallet.click(tid('cancel-password'));
+  await wallet.fill(tid('export-pw'), PASSWORD);
+  await wallet.click(tid('export-mnemonic'));
+  await wallet.waitForSelector('ol.words');
+  await wallet.evaluate(() => chrome.runtime.sendMessage({ type: 'lock' }));
+  await wallet.waitForSelector(tid('unlock-pw'), { timeout: 3000 });
+  assert.equal(await wallet.$('ol.words'), null);
+  await wallet.fill(tid('unlock-pw'), PASSWORD);
+  await wallet.click(tid('unlock'));
+  await wallet.waitForSelector(tid('tab-assets'));
+  await tab('settings');
+  const [dl] = await Promise.all([wallet.waitForEvent('download'), wallet.click(tid('export-backup'))]);
+  const backup = JSON.parse(readFileSync(await dl.path(), 'utf8'));
+  assert.equal(backup.formatVersion, 3);
+  assert.deepEqual(Object.keys(backup).sort(), ['format', 'formatVersion', 'sealed', 'vault']);
   const text = JSON.stringify(backup);
   assert.equal(text.includes(MNEMONIC.split(' ')[0] + ' ' + MNEMONIC.split(' ')[1]), false, '备份文件不含明文助记词');
   // 篡改的备份被拒绝
   const reset = await wallet.evaluate(() => chrome.runtime.sendMessage({ type: 'resetWallet', confirm: 'RESET' }));
   assert.ok(reset.result, JSON.stringify(reset));
+  const corrupt = JSON.stringify({ ...backup, sealed: (backup.sealed.startsWith('A') ? 'B' : 'A') + backup.sealed.slice(1) });
+  assert.match((await wallet.evaluate(([t, pw]) => chrome.runtime.sendMessage({ type: 'importBackup', text: t, password: pw }), [corrupt, PASSWORD])).error.message, /BACKUP_INTEGRITY/);
   const tampered = JSON.stringify({ ...backup, recipients: [{ address: '0x' + '9'.repeat(40), label: '攻击者' }] });
   assert.match((await wallet.evaluate(([t, pw]) => chrome.runtime.sendMessage({ type: 'importBackup', text: t, password: pw }), [tampered, PASSWORD])).error.message, /BACKUP_INTEGRITY/);
   assert.ok((await wallet.evaluate(([t]) => chrome.runtime.sendMessage({ type: 'importBackup', text: t, password: 'wrong-password' }), [text])).error);
