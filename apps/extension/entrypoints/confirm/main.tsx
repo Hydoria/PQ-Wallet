@@ -1,3 +1,5 @@
+import type { BusinessOutcome } from '@/lib/types';
+import { businessLabel } from '@/lib/business-label';
 import { SessionBoundary } from '@/ui/session';
 // 可信确认窗口（架构 §10.3，ADR-004）。
 // 显示内容只来自：待签字节的解码（WASM）、本窗口重新计算的计划摘要、风险引擎与本地记录。
@@ -685,7 +687,7 @@ function MessageDetails({ v }: { v: View }) {
 
 type OnUnavailable = (error: unknown) => void;
 
-type PlanReply = { plan: Plan; outcome?: { execStatus?: string; txHash?: string } };
+type PlanReply = { plan: Plan; outcome?: { business?: BusinessOutcome; execStatus?: string; txHash?: string } };
 
 function PlanConfirm({ planId, unavailable, onClosed, submitting }: {
   planId: string; unavailable: OnUnavailable; onClosed: (reply: PlanReply) => void; submitting: { current: boolean };
@@ -977,7 +979,7 @@ function ApprovedResult({ outcome }: { outcome: PlanReply['outcome'] }) {
   return <div className="page" role="status" data-testid="approved-result" data-status={outcome?.execStatus ?? 'approved'}>
     <h2>{tr('请求已批准，请勿重复发起。')}</h2>
     <p data-testid="result" style={{ overflowWrap: 'anywhere' }}>
-      {labels[outcome?.execStatus ?? ''] ?? tr('请查看请求记录核对结果。')} {outcome?.txHash}
+      {businessLabel(outcome?.business) ?? labels[outcome?.execStatus ?? ''] ?? tr('请查看请求记录核对结果。')} {outcome?.txHash}
     </p>
     <button onClick={() => window.close()}>{tr('关闭')}</button>
   </div>;

@@ -92,8 +92,8 @@ export async function getPendingNonce(net: Network, addr: string) {
   return crossCheckedQuantity(net, 'eth_getTransactionCount', [addr, 'pending'], 'max');
 }
 
-export async function getLatestNonce(net: Network, addr: string): Promise<bigint> {
-  return quantity(await rpcAny<string>(net, 'eth_getTransactionCount', [addr, 'latest']));
+export async function getLatestNonce(net: Network, addr: string, block = 'latest'): Promise<bigint> {
+  return quantity(await rpcAny<string>(net, 'eth_getTransactionCount', [addr, block]));
 }
 
 export interface FeeSuggestion {
@@ -169,4 +169,8 @@ export async function getCode(net: Network, addr: string): Promise<Hex> {
 
 export async function blockNumber(net: Network): Promise<bigint> {
   return quantity(await rpcAny<string>(net, 'eth_blockNumber'));
+}
+
+export async function blockHeader(net: Network, tag: string) {
+  return rpcAny<{ number: string; hash: string } | null>(net, 'eth_getBlockByNumber', [tag, false]);
 }

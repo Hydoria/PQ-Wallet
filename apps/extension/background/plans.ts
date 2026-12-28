@@ -1,3 +1,5 @@
+import { reconcileOutcome } from './business-outcome';
+import type { BusinessOutcome, SafeProposal } from '../lib/types';
 import { finishPlan } from './plan-state';
 import { walletEpoch, checkWallet, walletSignal, currentSessionId, lockTicket, checkTicket } from '../lib/wallet-epoch';
 // 计划构建、确认窗口与批准（架构 §9、§10.3）。
@@ -437,6 +439,7 @@ async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown)
       createdAt: Date.now(),
       updatedAt: Date.now(),
       requestedBy: p.requestedBy,
+      safeProposalId: p.safeProposalId,
       counterparty: p.safeProposalId ? decoded.to : counterparty ?? undefined,
     };
     // 广播前持久化已签交易（架构 §9）
@@ -462,7 +465,7 @@ export async function authenticatorOptions() {
 }
 
 /** 计划的结果（供 AI 对话显示）：只返回状态与交易哈希，不含计划内容。 */
-export async function planOutcome(planId: unknown): Promise<{ status: string; txHash?: string; execStatus?: string; endReason?: string; endedAt?: number }> {
+export async function planOutcome(planId: unknown): Promise<{ status: string; txHash?: string; execStatus?: string; business?: BusinessOutcome; endReason?: string; endedAt?: number }> {
   if (typeof planId !== 'string') throw new Error('UNKNOWN_PLAN');
   let p = await get<Plan>(STORES.plans, planId);
   if (!p) return { status: 'unknown' };
@@ -475,6 +478,10 @@ export async function planOutcome(planId: unknown): Promise<{ status: string; tx
     const map: Record<string, string> = { pending: 'submitted', accepted: 'submitted', certified: 'submitted', ordered: 'included', executed: a?.rejected ? 'failed' : 'finalized', expired: 'dropped', refused: 'failed' };
     return { status: p.status, txHash: a?.actionId, execStatus: a ? map[a.state] : undefined };
   }
-  const e = await get<{ txHash?: string; status?: string }>(STORES.executions, planId);
+  const e = await get<Execution>(STORES.executions, planId);
+  if (e && p.kind === 'evm-tx' && p.safeProposalId) {
+    const view = reconcileOutcome(e, await kvGet<SafeProposal[]>('safeProposals') ?? [], p.safeProposalId);
+    return { status: p.status, txHash: view.txHash, execStatus: view.status, business: view.business };
+  }
   return { status: p.status, txHash: e?.txHash, execStatus: e?.status };
 }

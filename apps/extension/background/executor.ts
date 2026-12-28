@@ -1,11 +1,12 @@
-import { receiptState } from './finality';
+import { chainSnapshot, receiptState, verifySnapshot } from './finality';
+import { reconcileOutcome } from './business-outcome';
 import { saveExecution as save } from './execution-store';
 // 执行状态机（架构 §9）：广播前已持久化；超时进入 unknown，先查链再决定重播同一笔交易；
 // 不因重试创建新付款（只会重播同一份已签字节）。
-import { STORES, audit, get, getAll } from '../lib/db';
-import { quantity, type Hex } from '../lib/hex';
+import { STORES, audit, get, getAll, kvGet } from '../lib/db';
+import { quantity, toQuantity, type Hex } from '../lib/hex';
 import * as rpc from '../lib/rpc';
-import type { Execution } from '../lib/types';
+import type { Execution, SafeProposal } from '../lib/types';
 import { buildReport } from './report';
 import { pollBtcExecutions } from './btc';
 import { walletContext, type WalletContext } from '../lib/wallet-epoch';
@@ -54,17 +55,32 @@ export async function submitExecution(planId: string): Promise<void> {
   }
 }
 
+function clearInclusion(e: Execution) {
+  return save(e, { status: 'unknown', blockNumber: undefined, blockHash: undefined, receiptStatus: undefined,
+    gasUsed: undefined, effectiveGasPrice: undefined, report: undefined });
+}
+
 async function pollOne(e: Execution, ctx: WalletContext): Promise<void> {
   ctx.check();
-  const net = await getNetwork(e.networkId);
-  if (!net) return;
+  const network = await getNetwork(e.networkId);
+  if (!network || network.chainId !== e.chainId) return;
+  const snapshot = await chainSnapshot(network);
+  const { net } = snapshot;
   const r = await rpc.getReceipt(net, e.txHash);
   if (r) {
+    let status: Execution['status'];
+    try {
+      status = await receiptState(r, e.txHash, snapshot);
+    } catch (err) {
+      if (e.status === 'included' && ['CHAIN_REORG', 'INVALID_RECEIPT'].includes((err as Error).message)) {
+        await clearInclusion(e);
+      }
+      throw err;
+    }
     const bn = quantity(r.blockNumber);
-    const head = await rpc.blockNumber(net);
-    const status = receiptState(r, e.txHash, head);
+    ctx.check();
     const sameReceipt = e.blockNumber === Number(bn) && e.blockHash === r.blockHash && e.receiptStatus === r.status;
-    if (!await save(e, { status, blockNumber: Number(bn), blockHash: r.blockHash, receiptStatus: r.status,
+    if (!await save(e, { status, lastError: undefined, blockNumber: Number(bn), blockHash: r.blockHash, receiptStatus: r.status,
       report: sameReceipt ? e.report : undefined, gasUsed: quantity(r.gasUsed).toString(), effectiveGasPrice: quantity(r.effectiveGasPrice).toString() })) return;
     if (!e.report && (status !== 'included' || r.status === '0x1')) {
       try {
@@ -76,18 +92,24 @@ async function pollOne(e: Execution, ctx: WalletContext): Promise<void> {
     }
     return;
   }
-  if (e.status === 'included') {
-    await save(e, { status: 'unknown', blockNumber: undefined, blockHash: undefined, receiptStatus: undefined, gasUsed: undefined, effectiveGasPrice: undefined, report: undefined });
-  }
+  if (e.status === 'included' && !await clearInclusion(e)) return;
   const tx = await rpc.getTransaction(net, e.txHash);
   if (tx) return; // 仍在内存池
   // 不在链上也不在池中：若该 nonce 已被其他交易占用，则本交易已作废；否则重播同一份字节
   const latest = await rpc.getLatestNonce(net, e.from);
   if (latest > BigInt(e.nonce)) {
+    const confirmed = await rpc.getLatestNonce(net, e.from, toQuantity(snapshot.height));
+    if (confirmed <= BigInt(e.nonce)) return;
+    // 排除交易在查询期间刚上链或刚进入节点索引的情况。
+    if (await rpc.getReceipt(net, e.txHash) || await rpc.getTransaction(net, e.txHash)) return;
+    await verifySnapshot(snapshot);
+    ctx.check();
     await save(e, { status: 'dropped', lastError: 'NONCE_USED_BY_OTHER_TX' });
     await audit('executor', 'dropped', e.planId);
     return;
   }
+  await verifySnapshot(snapshot);
+  ctx.check();
   await submitExecution(e.planId);
 }
 
@@ -132,7 +154,8 @@ export async function pollExecutions(): Promise<void> {
 
 export async function history(): Promise<Execution[]> {
   const all = await getAll<Execution>(STORES.executions);
-  return all.sort((a, b) => b.createdAt - a.createdAt).slice(0, 200);
+  const proposals = await kvGet<SafeProposal[]>('safeProposals') ?? [];
+  return all.sort((a, b) => b.createdAt - a.createdAt).slice(0, 200).map(e => reconcileOutcome(e, proposals));
 }
 
 export type { Hex };
