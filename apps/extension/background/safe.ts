@@ -1,3 +1,5 @@
+import { safePayment } from '../lib/payment-evidence';
+import { attemptFor, blocksRetry, type ExecutionAttempt } from '../lib/execution-state';
 import { saveExecution } from './execution-store';
 import { matchesExecution } from './business-outcome';
 import { canonicalHash, chainSnapshot, receiptState, snapshotRead, coolDown, verifySnapshot, type ChainSnapshot } from './finality';
@@ -529,11 +531,25 @@ function safeOutcome(p: SafeProposal, receipt: rpc.Receipt | null) {
 async function evidenceViews(): Promise<SafeProposal[]> {
   const rows = await proposals();
   const linked = (p: SafeProposal) => p.status !== 'collecting' && p.execTxHash;
-  if (!rows.some(linked)) return rows;
+  if (!rows.length) return rows;
   const executions = new Map((await getAll<Execution>(STORES.executions)).map(e => [e.planId, e]));
+  const attempts = new Map<string, ExecutionAttempt[]>();
+  for (const e of executions.values()) {
+    if (!e.safeProposalId || !blocksRetry(e)) continue;
+    const list = attempts.get(e.safeProposalId) ?? [];
+    list.push(e as ExecutionAttempt);
+    attempts.set(e.safeProposalId, list);
+  }
   return rows.map(p => {
+    const e = p.execPlanId ? executions.get(p.execPlanId) : undefined;
+    const candidates = (attempts.get(p.id) ?? []).filter(a => attemptFor(a, p));
+    const confirmed = candidates.find(a => a.status === 'finalized' && a.finalityCheck !== 'conflict');
+    const restored = confirmed ?? (!linked(p) ? candidates[0] : undefined);
+    if (restored && restored.planId !== p.execPlanId && !(e?.status === 'finalized' && e.finalityCheck !== 'conflict')) {
+      return { ...p, status: 'executing', unverified: true, execPlanId: restored.planId, execTxHash: restored.txHash,
+        execBlockNumber: undefined, execBlockHash: undefined };
+    }
     if (!linked(p)) return p;
-    const e = p.execPlanId && executions.get(p.execPlanId);
     if (p.status === 'executing' && (!e || e.finalityCheck !== 'conflict')) return p;
     if (e && matchesExecution(p, e) && !p.unverified &&
         (e.status === 'finalized' || (e.status === 'failed' && p.status === 'failed'))) return p;
@@ -542,13 +558,36 @@ async function evidenceViews(): Promise<SafeProposal[]> {
 }
 
 // 旧终态缺证据时只重新打开对账，保留交易关联，不重新签名或广播。
-async function reopenEvidence(p: SafeProposal, born: number) {
-  await update<SafeProposal[]>(STORES.kv, PROPOSALS, (rows = []) => rows.map(row => {
-    if (row.id !== p.id) return row;
-    if (row.status === 'collecting' || row.execPlanId !== p.execPlanId || row.execTxHash !== p.execTxHash ||
-        row.execBlockHash !== p.execBlockHash || row.execBlockNumber !== p.execBlockNumber) throw new Error('STALE_PROPOSAL');
-    return row.status === 'executing' ? row : { ...row, status: 'executing', unverified: true };
-  }), born);
+async function reopenEvidence(p: SafeProposal, outer: Execution, born: number) {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction([STORES.kv, STORES.executions], 'readwrite', { durability: 'strict' });
+    const kv = tx.objectStore(STORES.kv);
+    const current = tx.objectStore(STORES.executions).get(outer.planId);
+    const read = kv.get(PROPOSALS);
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('STALE_PROPOSAL'));
+    read.onsuccess = () => {
+      const rows: SafeProposal[] = read.result ?? [];
+      const row = rows.find(x => x.id === p.id);
+      const e: Execution | undefined = current.result;
+      if (born !== walletEpoch() || !row || !e || e.status !== outer.status || e.finalityCheck === 'conflict' ||
+          e.txHash !== outer.txHash || e.blockHash !== outer.blockHash || e.blockNumber !== outer.blockNumber ||
+          row.chainId !== p.chainId || !sameAddress(row.vault, p.vault)) return tx.abort();
+      const restore = row.execPlanId !== p.execPlanId;
+      if (restore) {
+        if (!attemptFor(e, row) || e.status !== 'finalized' || row.status === 'executed' && !row.unverified) return tx.abort();
+        row.execPlanId = e.planId;
+        row.execTxHash = e.txHash;
+        delete row.execBlockHash;
+        delete row.execBlockNumber;
+      } else if (row.execTxHash !== p.execTxHash || row.execBlockHash !== p.execBlockHash ||
+          row.execBlockNumber !== p.execBlockNumber) return tx.abort();
+      row.status = 'executing';
+      row.unverified = true;
+      kv.put(rows, PROPOSALS);
+    };
+  });
 }
 
 export async function resumeSafeExecutions() {
@@ -603,7 +642,13 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
           }
           throw new Error('UNVERIFIED_EXECUTION');
         }
-        if (p.unverified) await reopenEvidence(p, born);
+        if (p.unverified) {
+          if (state === 'finalized' && (!safeOutcome(p, receipt) || BigInt(p.tx.nonce) >= confirmedNonce)) {
+            coolDown(snapshot);
+            continue;
+          }
+          await reopenEvidence(p, outer, born);
+        }
         Object.assign(p, evidence);
       } catch {
         coolDown(snapshot);
@@ -620,6 +665,7 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
         continue;
       }
       p.status = result ?? 'failed';
+      p.execPayment = result === 'executed' && receipt ? safePayment(p, receipt) : undefined;
       delete p.unverified;
       if (result === 'executed' && p.swap) {
         swaps.push(p);
@@ -631,6 +677,7 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
           outer.txHash === p.execTxHash && outer.safeProposalId === p.id)) {
         p.status = 'collecting';
         delete p.unverified;
+        delete p.execPayment;
         delete p.execPlanId;
         delete p.execBlockHash;
         delete p.execBlockNumber;
@@ -1126,6 +1173,7 @@ function memberSignatures(p: SafeProposal, owners: string[]) {
 }
 
 async function safeAuthorization(p: SafeProposal, v: Vault, born: number): Promise<SafeAuthorization> {
+  if ((await getAll<Execution>(STORES.executions)).some(e => attemptFor(e, p) && blocksRetry(e))) throw new Error('PROPOSAL_NOT_OPEN');
   const net = await netOf(v);
   if (net.chainId !== v.chainId) throw new Error('CHAIN_ID_MISMATCH');
   const { snapshot, owners, threshold } = await confirmedVaultIdentity(net, v.address);
@@ -1153,6 +1201,23 @@ async function safeAuthorization(p: SafeProposal, v: Vault, born: number): Promi
   await verifySnapshot(snapshot);
   checkWallet(born);
   if (signatures.length < threshold) throw new Error('SIGNATURE_INVALID');
+  // ERC-1271 验签可能耗时。对同一最新区块复读授权，并确认读取期间头部未被替换。
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const stable = await snapshotRead(snapshot, async () => {
+      const head = await rpc.blockNumber(snapshot.net);
+      if (head < snapshot.head) throw new Error('CHAIN_REORG');
+      const hash = await canonicalHash(snapshot.net, head);
+      const [members, limit, nonce] = await Promise.all([SAFE_SEL.getOwners, SAFE_SEL.getThreshold, SAFE_SEL.nonce]
+        .map(data => snapshotCall(snapshot, v.address, data as Hex, toQuantity(head))));
+      if (await canonicalHash(snapshot.net, head) !== hash) throw new Error('CHAIN_REORG');
+      if (!sameSet(owners, addressArray(members!)) || wordAt(limit!, 0) !== BigInt(threshold)) throw new Error('OWNERS_MISMATCH');
+      if (BigInt(p.tx.nonce) !== wordAt(nonce!, 0)) throw new Error('SAFE_NONCE_MISMATCH');
+      return await rpc.blockNumber(snapshot.net) === head;
+    });
+    if (stable) break;
+    if (attempt === 1) throw new Error('CHAIN_REORG');
+  }
+  checkWallet(born);
   return { threshold, signatures };
 }
 

@@ -1,4 +1,5 @@
-import { paymentEvidence, safeRecipient } from '../lib/payment-evidence';
+import { executionState } from '../lib/execution-state';
+import { paymentEvidence, safePayment } from '../lib/payment-evidence';
 import { isHex } from '../lib/hex';
 import { sameAddress } from '../lib/address-safety';
 import type { BusinessOutcome, Execution, SafeProposal } from '../lib/types';
@@ -19,7 +20,8 @@ export function paymentHistory(rows: Execution[], chainId: number, from: string)
 
 // 只投影展示结果，不把 Safe 内部失败写回外层执行状态机。
 export function reconcileOutcome(e: Execution, rows: SafeProposal[], proposalId = e.safeProposalId): Execution {
-  if (e.finalityCheck === 'conflict') e = { ...e, status: 'unknown', report: undefined };
+  const state = executionState(e);
+  if (state.status !== e.status) e = { ...e, status: state.status, report: undefined };
   const p = rows.find(row => row.execPlanId === e.planId && row.chainId === e.chainId &&
     row.execTxHash?.toLowerCase() === e.txHash.toLowerCase() && (!proposalId || row.id === proposalId) &&
     e.counterparty && sameAddress(row.vault, e.counterparty));
@@ -31,7 +33,7 @@ export function reconcileOutcome(e: Execution, rows: SafeProposal[], proposalId 
     p.status === 'executed' || p.status === 'failed' ? p.status : 'pending';
   const status = outerStatus !== 'finalized' ? outerStatus :
     businessStatus === 'executed' ? 'finalized' : businessStatus === 'failed' ? 'failed' : 'unknown';
-  const paymentRecipient = businessStatus === 'executed' && p ? safeRecipient(p) : undefined;
-  const proof = paymentRecipient && p ? { chainId: e.chainId, payer: p.vault, recipient: paymentRecipient, txHash: e.txHash } : undefined;
+  const proof = businessStatus === 'executed' && p ? safePayment(p) : undefined;
+  const paymentRecipient = proof?.recipient;
   return { ...e, status, business: { outerStatus, businessStatus }, paymentRecipient, paymentEvidence: proof };
 }

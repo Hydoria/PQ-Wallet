@@ -10,6 +10,9 @@ export async function saveExecution(e: Execution, patch: Partial<Execution>): Pr
         current.finalityCheck !== e.finalityCheck || current.reviewedAt !== e.reviewedAt) return undefined;
     const reviewOnly = patch.reviewedAt !== undefined || patch.finalityCheck === 'checked';
     const row = { ...current, ...patch, updatedAt: reviewOnly ? current.updatedAt : Date.now() };
+    if (row.chain !== 'btc' && ['finalized', 'failed', 'dropped'].includes(row.status)) {
+      row.terminalAt ??= ['finalized', 'failed', 'dropped'].includes(current.status) ? current.updatedAt : row.updatedAt;
+    }
     if (row.chain === 'btc' && !row.hold && ['finalized', 'failed', 'dropped'].includes(row.status)) {
       row.raw = '0x';
       delete row.signedPsbt;

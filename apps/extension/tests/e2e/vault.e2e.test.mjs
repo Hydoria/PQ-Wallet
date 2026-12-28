@@ -553,6 +553,12 @@ test('ERC-20 代币（6 位小数，模仿 USDT）：保险箱显示代币余额
   const before = await tokenBal(ACC1);
   await soloFinish(p.id, solo.address, ACC1);
   assert.equal((await tokenBal(ACC1)) - before, 25_500_000n);
+  const evidence = (await send(A, { type: 'history' })).result.find(e => e.safeProposalId === p.id)?.paymentEvidence;
+  assert.equal(evidence?.asset, 'erc20');
+  assert.equal(evidence.token.toLowerCase(), token.toLowerCase());
+  assert.equal(evidence.payer.toLowerCase(), solo.address.toLowerCase());
+  assert.equal(evidence.recipient.toLowerCase(), ACC1.toLowerCase());
+  assert.equal(evidence.amount, '25500000');
 });
 
 test('DApp 可选择保险箱地址：交易进入待签队列，消息签名被拒绝', async () => {

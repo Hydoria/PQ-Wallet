@@ -1,0 +1,31 @@
+import type { Execution, SafeProposal } from './types';
+
+export interface ExecutionState {
+  status: Execution['status'];
+  holdsNonce: boolean;
+  canBroadcast: boolean;
+}
+
+// 隔离只改变对外状态。即使视图为 unknown，也没有重播权限。
+export function executionState(e: Execution): ExecutionState {
+  const conflict = e.finalityCheck === 'conflict';
+  const status = conflict ? 'unknown' : e.status;
+  const holdsNonce = ['signed', 'submitted', 'unknown', 'included'].includes(status);
+  return { status, holdsNonce, canBroadcast: !conflict && holdsNonce && status !== 'included' && e.raw !== '0x' };
+}
+
+export function reservesNonce(e: Execution, chainId: number, from: string) {
+  return e.chain !== 'btc' && e.chainId === chainId && e.from.toLowerCase() === from.toLowerCase() && executionState(e).holdsNonce;
+}
+
+// 每笔执行记录就是一次独立尝试，提案上的当前指针可变，记录上的反向关联永久保留。
+export type ExecutionAttempt = Execution & { safeProposalId: NonNullable<Execution['safeProposalId']> };
+
+export function attemptFor(e: Execution, p: Pick<SafeProposal, 'id' | 'chainId' | 'vault'>): e is ExecutionAttempt {
+  return e.chain !== 'btc' && e.safeProposalId === p.id && e.chainId === p.chainId &&
+    e.counterparty?.toLowerCase() === p.vault.toLowerCase();
+}
+
+export function blocksRetry(e: Execution) {
+  return !['failed', 'dropped'].includes(executionState(e).status);
+}

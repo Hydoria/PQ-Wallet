@@ -213,6 +213,23 @@ describe('地址核对', () => {
     expect(t.savedRecipient).toBeNull();
     expect(t.warning).toMatch(/小王.*仿冒/);
   });
+  it('普通 ERC-20 转账必须匹配实际 Transfer，清理原文后仍绑定区块', async () => {
+    const { paymentEvidence } = await import('../../lib/payment-evidence');
+    const blockHash = word(8n);
+    const e = exec({ counterparty: SPENDER, raw: signed(TOKEN, '', encodeTransfer(SPENDER, 7n)), blockHash });
+    const event = { address: TOKEN, data: word(7n), topics: [
+      '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef', word(BigInt(ME)), word(BigInt(SPENDER)),
+    ] };
+    const receipt = { status: '0x1' as const, blockHash, blockNumber: '0x8', transactionHash: e.txHash,
+      gasUsed: '0x1', effectiveGasPrice: '0x1', logs: [event] };
+    expect(paymentEvidence(e, { ...receipt, logs: [] })).toBeUndefined();
+    expect(paymentEvidence(e, { ...receipt, logs: [{ ...event, data: word(6n) }] })).toBeUndefined();
+    const proof = paymentEvidence(e, receipt);
+    expect(proof).toMatchObject({ asset: 'erc20', payer: ME, recipient: SPENDER, token: TOKEN, amount: '7' });
+    const pruned = { ...e, paymentEvidence: proof, raw: '0x' as const };
+    m.history = [e, pruned, { ...pruned, blockHash: word(9n) }];
+    expect((await describeAddress(SPENDER, net, 0)).paidBefore).toBe(1);
+  });
   it('统计以前成功付过几次；合约地址标出', async () => {
     const paid = { counterparty: SPENDER, raw: signed(SPENDER, '01', '') };
     m.history = [exec(paid), exec({ ...paid, status: 'failed' }), exec({ ...paid, from: OTHER }),
