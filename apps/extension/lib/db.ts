@@ -142,6 +142,7 @@ export const KV = {
   aiConfig: 'aiConfig',
   aiKey: 'aiKey', // 加密后的 API 密钥
   backupConfirmed: 'backupConfirmed',
+  recoveryArchive: 'recoveryArchive', // encrypted, never activated
   experimental: 'experimental',
   btcConfig: 'btcConfig', // Bitcoin 网络与 Esplora 地址
   btcAddresses: 'btcAddresses', // 已派生的 Bitcoin 地址（公开信息）

@@ -1,0 +1,53 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { CHROME, MNEMONIC, PASSWORD } from '../apps/extension/tests/e2e/harness.mjs';
+const { chromium } = createRequire(new URL('../apps/extension/package.json',import.meta.url))('playwright-core');
+test('Offline file only · mnemonic → encrypt → verify → repair → rekey', async () => {
+  const browser = await chromium.launch({executablePath: CHROME});
+  try {
+    const w = await browser.newPage({locale:'en-US',offline:true});
+    const requests = [], errors = [];
+    w.on('request',r=>{ if(!r.url().startsWith('file:')) requests.push(r.url().split(':')[0]); });
+    w.on('pageerror',e=>errors.push(e.message));
+    w.setDefaultTimeout(8000);
+    await w.goto(new URL('../dist/recovery/PQ-Wallet-Offline.html',import.meta.url).href);
+    assert.deepEqual(errors,[]);
+    const id = x => w.getByTestId('v31-'+x);
+    const save = async (source, dest) => {
+      await id('source').fill(source);
+      await id('verify').click();
+      await w.locator('pre').filter({hasText:'keys-only'}).waitFor();
+      await id('new').fill(dest);
+      await id('repeat').fill(dest);
+      await id('agree').check();
+      const [dl] = await Promise.all([w.waitForEvent('download'),id('save').click()]);
+      return dl.path();
+    };
+    await id('phrase').check();
+    const path = await save(MNEMONIC,PASSWORD);
+    const bytes = readFileSync(path);
+    assert.equal(bytes.length,442368);
+    await id('readback').setInputFiles(path);
+    await id('confirm').fill(PASSWORD);
+    await id('check').click();
+    await w.getByText('Saved copy verified.').waitFor();
+    await id('phrase').uncheck();
+    bytes[65588]^=1;
+    await id('file').setInputFiles({name:'damaged',mimeType:'application/octet-stream',buffer:bytes});
+    await id('source').fill(PASSWORD);
+    await id('verify').click();
+    await id('agree').check();
+    await id('reauth').fill(PASSWORD);
+    w.once('dialog',d => d.accept());
+    await id('words').click();
+    await w.getByText(MNEMONIC,{exact:true}).waitFor();
+    await id('source').fill('');
+    assert.equal(await w.getByText(MNEMONIC,{exact:true}).count(),0);
+    const other = await save(PASSWORD,'second-secret-123');
+    assert.notDeepEqual(readFileSync(other),bytes);
+    assert.deepEqual(requests,[]);
+    assert.deepEqual(errors,[]);
+  } finally {await browser.close()}
+});

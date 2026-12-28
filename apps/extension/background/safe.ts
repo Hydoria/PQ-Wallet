@@ -947,7 +947,7 @@ export async function allVaultBackups(): Promise<string[]> {
   return (await vaults()).map(vaultBackupText);
 }
 
-function vaultBackupText(v: Vault): string {
+export function vaultBackupText(v: Vault): string {
   const body = {
     [tr('说明')]: tr('抗量子保险箱备份 · {label} · {address} · 门限 {threshold}/{length}', { label: v.label, address: v.address, threshold: v.threshold, length: v.members.length }),
     // 说明与恢复步骤跟随界面语言；导入时不读这两项

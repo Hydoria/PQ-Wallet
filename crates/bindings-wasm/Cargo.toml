@@ -11,6 +11,7 @@ rust-version.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+pqw-backup = { path = "../backup" }
 chain-api.workspace = true
 wallet-encoding.workspace = true
 crypto-api.workspace = true

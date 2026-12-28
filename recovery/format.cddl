@@ -1,0 +1,31 @@
+; PQWBK3R1. This CDDL applies to deterministic CBOR objects, not outer framing.
+; All map keys are literal text, all maps closed. No tags, floats or nulls.
+byte = 0..255
+header = {
+  "revision": 1, "suite": 1, "app": tstr,
+  "file_id": [16*16 byte], "salt": [32*32 byte],
+  "kdf": [19,65536,3,1], "g": 1..272, "s": 15,
+  "n": 1..2720, "m": 1..2720, "hint": tstr, "address": tstr
+}
+core = [entropy: bstr, metadata: (identity / isolated), info: { "digest": hex512, "count": uint }]
+identity = {
+  "derivation": 1, "language": "en", "scope": "keys" / "wallet",
+  "addresses": [1*20 tstr], "pq": [* credential], "paths": [* path]
+}
+isolated = {"scope":"data"}
+credential = {"account":uint,"suite":tstr,"fingerprint":tstr}
+path = btc / hydoria / safe
+btc = {"family":"btc","path":tstr,"count":uint}
+hydoria = {"family":"hydoria","id":tstr,"kind":tstr,"evmChainId":uint,"chainDomain":tstr,"protocolDomain":tstr,"nativeAsset":tstr}
+safe = {"family":"safe","chainId":uint,"address":tstr,"index":0..255}
+hex512 = tstr .size 128
+manifest = {
+  "records":[* row],
+  "excluded":["rpc","explorer","sessions","externalKeys","history","apiKeys"]
+}
+row = [id:uint, kind:1..9, revision:1, relativeStart:uint, parts:uint, bytes:uint, digest:hex512, items:1..64]
+batch = [1*64 item]
+item = tstr / { * tstr => (int / bool / tstr) }
+hkdf-info = ["PQWBK3R1",1,purpose]
+aad = ["PQWBK3R1", bstr .size 64, purpose, uint]
+purpose = "wrap" / "core" / "data" / "shard"
