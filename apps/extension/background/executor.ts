@@ -1,3 +1,4 @@
+import { receiptState } from './finality';
 import { saveExecution as save } from './execution-store';
 // 执行状态机（架构 §9）：广播前已持久化；超时进入 unknown，先查链再决定重播同一笔交易；
 // 不因重试创建新付款（只会重播同一份已签字节）。
@@ -11,7 +12,6 @@ import { walletContext, type WalletContext } from '../lib/wallet-epoch';
 import { maybeNarrate } from './ai';
 import { getNetwork } from './settings';
 
-const CONFIRMATIONS = 2n;
 const inflight = new Set<string>();
 
 /** 广播（或重播）已签交易。 */
@@ -62,10 +62,11 @@ async function pollOne(e: Execution, ctx: WalletContext): Promise<void> {
   if (r) {
     const bn = quantity(r.blockNumber);
     const head = await rpc.blockNumber(net);
-    const status = r.status === '0x1' ? (head - bn >= CONFIRMATIONS ? 'finalized' : 'included') : 'failed';
-    const changed = status !== e.status;
-    if (!await save(e, { status, blockNumber: Number(bn), gasUsed: quantity(r.gasUsed).toString(), effectiveGasPrice: quantity(r.effectiveGasPrice).toString() })) return;
-    if (changed && !e.report) {
+    const status = receiptState(r, e.txHash, head);
+    const sameReceipt = e.blockNumber === Number(bn) && e.blockHash === r.blockHash && e.receiptStatus === r.status;
+    if (!await save(e, { status, blockNumber: Number(bn), blockHash: r.blockHash, receiptStatus: r.status,
+      report: sameReceipt ? e.report : undefined, gasUsed: quantity(r.gasUsed).toString(), effectiveGasPrice: quantity(r.effectiveGasPrice).toString() })) return;
+    if (!e.report && (status !== 'included' || r.status === '0x1')) {
       try {
         await save(e, { report: await maybeNarrate(await buildReport(e, net, r), ctx) });
       } catch (err) {
@@ -76,7 +77,7 @@ async function pollOne(e: Execution, ctx: WalletContext): Promise<void> {
     return;
   }
   if (e.status === 'included') {
-    await save(e, { status: 'unknown', blockNumber: undefined, gasUsed: undefined, effectiveGasPrice: undefined, report: undefined });
+    await save(e, { status: 'unknown', blockNumber: undefined, blockHash: undefined, receiptStatus: undefined, gasUsed: undefined, effectiveGasPrice: undefined, report: undefined });
   }
   const tx = await rpc.getTransaction(net, e.txHash);
   if (tx) return; // 仍在内存池

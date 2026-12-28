@@ -112,8 +112,23 @@ test('X4/X5 转账给收款人：确认窗口 → 密码批准 → 上链 → �
   assert.equal(await c.textContent(tid('amount')).then((t) => t.includes('1.5')), true);
   assert.match(await c.textContent(tid('source')), /钱包/);
   assert.equal(await c.$(tid('tail-input')), null, '已保存的收款人不需要尾号核对');
+  // 丢弃已实际完成的批准回包，核对页面只恢复结果，不再提供签名入口。
+  await c.evaluate(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = async (...args) => {
+      const reply = await send(...args);
+      if (args[0]?.type === 'approve' && reply?.result?.txHash) throw new Error('NO_RESPONSE');
+      return reply;
+    };
+  });
   const r = await approveWithPassword(c);
   assert.match(r, /0x[0-9a-f]{64}/);
+  await c.waitForSelector(tid('approved-result'));
+  assert.equal(await c.locator(tid('approve')).count(), 0);
+  await c.reload();
+  await c.waitForSelector(tid('approved-result'));
+  assert.ok((await c.textContent(tid('result'))).includes(r.match(/0x[0-9a-f]{64}/)[0]));
+  await c.close();
   await tab('history');
   await wallet.waitForSelector('[data-testid="history-row"][data-status="finalized"]', { timeout: 60_000 });
   assert.equal((await balance(ACC1)) - before1, 1500000000000000000n);

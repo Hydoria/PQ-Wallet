@@ -1,3 +1,4 @@
+import { CONFIRMATIONS, receiptState } from './finality';
 import { finishPlan } from './plan-state';
 import { walletEpoch, checkWallet, walletContext, type WalletContext } from '../lib/wallet-epoch';
 // 抗量子保险箱（ADR-006 修订 2）：Safe v1.4.1 + 三个 PQ 所有者适配器（2-of-3）。
@@ -12,7 +13,7 @@ import { encodeBalanceOf, encodeTransfer } from '../lib/abi';
 import { isEvmAddress, sameAddress } from '../lib/address-safety';
 import { loadCore } from '../lib/core';
 import { KV, STORES, openDb, audit, getAll, kvGet, kvSet, put, update } from '../lib/db';
-import { isHex, type Hex } from '../lib/hex';
+import { isHex, toQuantity, type Hex } from '../lib/hex';
 import * as rpc from '../lib/rpc';
 import { FALLBACK_SLOT, GUARD_SLOT, SAFE_SEL, SENTINEL, addrAt, addressArray, encode, isMagic, wordAt } from '../lib/safe-abi';
 import { SAFE_DEPLOYMENTS } from '../lib/safe-deployments.gen';
@@ -446,9 +447,10 @@ export async function vaultStatus(address: unknown) {
   if (!safe) return { vault: v, deployed: { adapters, safe }, deploying: deploying.has(key), balance, needsBackup: vaultNeedsBackup(v), service: await serviceInfo(v) };
   const nonce = wordAt(await call(net, v.address, SAFE_SEL.nonce as Hex), 0).toString();
   await syncThreshold(v, net, born);
-  const check = await selfCheck(v, net);
   const tokenBalances = await vaultTokenBalances(v, net);
-  await refreshProposals(v, net, BigInt(nonce), born);
+  // 回执尚不完整时仍允许查看成员和导入外部成员信息。下次轮询重新核对。
+  await refreshProposals(v, net, BigInt(nonce), born).catch(() => checkWallet(born));
+  const check = await selfCheck(v, net);
   await syncService(v, BigInt(nonce), born);
   const owners = await chainOwners(v);
   const membersStale = owners.length !== v.members.length || owners.some((o) => !v.members.some((m) => sameAddress(m.adapter, o)));
@@ -476,6 +478,10 @@ async function vaultTokenBalances(v: Vault, net: Network) {
 async function syncThreshold(v: Vault, net: Network, born: number) {
   const t = Number(wordAt(await call(net, v.address, SAFE_SEL.getThreshold as Hex), 0));
   if (t === v.threshold || t < 1 || t > v.members.length) return;
+  const head = await rpc.blockNumber(net);
+  if (head < CONFIRMATIONS) return;
+  const confirmed = await rpc.ethCall(net, { to: v.address, data: SAFE_SEL.getThreshold as Hex }, toQuantity(head - CONFIRMATIONS));
+  if (wordAt(confirmed, 0) !== BigInt(t)) return;
   await audit('wallet-ui', 'safeThresholdSynced', `${v.address} ${v.threshold} → ${t}`);
   v.threshold = t;
   await update<Vault[]>(STORES.kv, VAULTS, (all = []) => all.map(row =>
@@ -521,11 +527,31 @@ export async function resumeSafeExecutions() {
 
 export async function refreshProposals(v: Vault, net: Network, nonce: bigint, born = walletEpoch()) {
   checkWallet(born);
+  const swaps: SafeProposal[] = [];
+  let head: bigint | undefined;
+  let confirmedNonce: bigint | undefined;
   for (const p of (await proposals()).filter((x) => sameAddress(x.vault, v.address) && x.chainId === v.chainId)) {
     if (p.status === 'executed' || p.status === 'failed') continue;
     const expectedTx = p.execTxHash;
+    if (!p.execTxHash && BigInt(p.tx.nonce) >= nonce) continue;
+    head ??= await rpc.blockNumber(net);
+    if (!p.execTxHash) {
+      // 其他设备执行的交易没有本地哈希，只能按已确认区块判断 nonce 被占用。
+      if (head < CONFIRMATIONS) continue;
+      confirmedNonce ??= wordAt(await rpc.ethCall(net, { to: v.address, data: SAFE_SEL.nonce as Hex },
+        toQuantity(head - CONFIRMATIONS)), 0);
+      if (BigInt(p.tx.nonce) >= confirmedNonce) continue;
+    }
     const receipt = p.execTxHash ? await rpc.getReceipt(net, p.execTxHash).catch(() => null) : null;
     if (born !== walletEpoch()) return;
+    if (receipt && expectedTx) {
+      try {
+        if (receiptState(receipt, expectedTx, head) === 'included') continue;
+      } catch {
+        if (!p.unverified) await saveProposal({ ...p, unverified: true }, born, false, expectedTx);
+        continue;
+      }
+    }
     if (BigInt(p.tx.nonce) < nonce) {
       const result = safeOutcome(p, receipt);
       if (!result && p.status === 'executing') {
@@ -535,12 +561,7 @@ export async function refreshProposals(v: Vault, net: Network, nonce: bigint, bo
       p.status = result ?? 'failed';
       delete p.unverified;
       if (result === 'executed' && p.swap) {
-        try {
-          await applyMemberChange(v, p, net, born);
-        } catch {
-          // 单项同步失败不阻断同一保险箱其他提案。钱包已替换则立即退出。
-          checkWallet(born);
-        }
+        swaps.push(p);
       } else {
         await saveProposal(p, born, false, expectedTx);
       }
@@ -556,14 +577,17 @@ export async function refreshProposals(v: Vault, net: Network, nonce: bigint, bo
       }
     }
   }
+  if (swaps.length && head !== undefined) {
+    swaps.sort((a, b) => Number(BigInt(a.tx.nonce) - BigInt(b.tx.nonce)));
+    await applyMemberChanges(v, swaps, net, head - CONFIRMATIONS, born);
+  }
 }
 
-/** 执行了换成员的提案后更新本地成员表（以链上所有者为准）。 */
-async function applyMemberChange(v: Vault, p: SafeProposal, net: Network, born: number) {
-  const swap = p.swap!;
-  const owners = addressArray(await call(net, v.address, SAFE_SEL.getOwners as Hex));
+// 按 Safe nonce 回放已确认的换成员事件，整批与同一个已确认区块的成员集合对账。
+async function applyMemberChanges(v: Vault, swaps: SafeProposal[], net: Network, block: bigint, born: number) {
+  const owners = addressArray(await rpc.ethCall(net, { to: v.address, data: SAFE_SEL.getOwners as Hex }, toQuantity(block)));
   checkWallet(born);
-  if (!owners.some(o => sameAddress(o, swap.member.adapter)) || owners.some(o => sameAddress(o, swap.old))) return;
+  if (!owners.length || new Set(owners.map(o => o.toLowerCase())).size !== owners.length) return;
 
   // 以数据库里的最新成员表为准。任一步失败都保留 executing，供下次轮询重试。
   const db = await openDb();
@@ -581,18 +605,27 @@ async function applyMemberChange(v: Vault, p: SafeProposal, net: Network, born: 
         checkWallet(born);
         const rows: SafeProposal[] = proposalsRead.result ?? [];
         const all: Vault[] = vaultsRead.result ?? [];
-        const row = rows.find(x => x.id === p.id && x.chainId === v.chainId && sameAddress(x.vault, v.address));
         const current = all.find(x => x.chainId === v.chainId && sameAddress(x.address, v.address));
-        if (!current || row?.status !== 'executing' || row.execTxHash !== p.execTxHash ||
-            row.execPlanId !== p.execPlanId || !row.swap || !sameAddress(row.swap.old, swap.old) ||
-            !sameAddress(row.swap.member.adapter, swap.member.adapter)) throw new Error('STALE_PROPOSAL');
-        next = current.members.map(m => sameAddress(m.adapter, swap.old) ? row.swap!.member : m);
+        if (!current) throw new Error('UNKNOWN_VAULT');
+        next = current.members;
+        for (const p of swaps) {
+          const swap = p.swap!;
+          const row = rows.find(x => x.id === p.id && x.chainId === v.chainId && sameAddress(x.vault, v.address));
+          if (row?.status !== 'executing' || row.execTxHash !== p.execTxHash || row.tx.nonce !== p.tx.nonce ||
+              row.execPlanId !== p.execPlanId || !row.swap || !sameAddress(row.swap.old, swap.old) ||
+              !sameAddress(row.swap.member.adapter, swap.member.adapter)) throw new Error('STALE_PROPOSAL');
+          const member = row.swap.member;
+          if (!next.some(m => sameAddress(m.adapter, swap.old) || sameAddress(m.adapter, member.adapter))) {
+            throw new Error('SAFE_MEMBERS_STALE');
+          }
+          next = next.map(m => sameAddress(m.adapter, swap.old) ? member : m);
+          row.status = 'executed';
+          delete row.unverified;
+        }
         if (next.length !== owners.length || !owners.every(o => next.some(m => sameAddress(m.adapter, o)))) {
           throw new Error('SAFE_MEMBERS_STALE');
         }
         current.members = next;
-        row.status = 'executed';
-        delete row.unverified;
         kv.put(all, VAULTS);
         kv.put(rows, PROPOSALS);
       } catch (e) {
@@ -602,7 +635,7 @@ async function applyMemberChange(v: Vault, p: SafeProposal, net: Network, born: 
     };
   });
   v.members = members;
-  await audit('wallet-ui', 'safeMemberChanged', `${v.address} ${swap.old} → ${swap.member.adapter}`);
+  for (const { swap } of swaps) await audit('wallet-ui', 'safeMemberChanged', `${v.address} ${swap!.old} → ${swap!.member.adapter}`);
 }
 
 export async function safeList() {

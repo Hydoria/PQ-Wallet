@@ -747,6 +747,9 @@ test('4 人保险箱：向导加成员 D、只能选 2/4 或 3/4；创建 2/4 �
   await quadSignAndExec(r.result.id, 2, quad.address, quad.address);
   await waitFor(async () => BigInt(await rpc(anvil.url, 'eth_call', [{ to: quad.address, data: '0xe75235b8' }, 'latest'])) === 3n, '链上门限 3');
   const st = await waitFor(async () => { const x = await send(A, { type: 'safeStatus', vault: quad.address }); return x.result?.vault.threshold === 3 && x.result; }, '本机同步 3/4');
+  const thresholdProposal = (await send(A, { type: 'safeList' })).result.proposals.find(x => x.id === r.result.id);
+  const thresholdReceipt = await rpc(anvil.url, 'eth_getTransactionReceipt', [thresholdProposal.execTxHash]);
+  assert.ok(BigInt(await rpc(anvil.url, 'eth_blockNumber', [])) - BigInt(thresholdReceipt.blockNumber) >= 2n, '同步门限须满足确认深度');
   assert.equal(st.checkOk, true, '3/4 自检通过');
   // 3/4 下：两个签名不够执行，第三个签名后执行成功
   const p = await send(A, { type: 'safePropose', vault: quad.address, to: ACC1, value: '10000000000000000', data: '0x' });

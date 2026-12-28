@@ -157,7 +157,11 @@ export default defineBackground(() => {
       // ---- 确认窗口 ----
       case 'getPlan':
         if (typeof msg.connect === 'string') return { connect: dapp.getConnectRequest(msg.connect) };
-        return { plan: await plans.currentPlan(msg.planId) };
+        {
+          const plan = await plans.currentPlan(msg.planId);
+          const outcome = plan.status === 'approved' ? await plans.planOutcome(plan.planId) : undefined;
+          return { plan, outcome };
+        }
       case 'approve':
         try {
           if (typeof msg.connect === 'string') {
