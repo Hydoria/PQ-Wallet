@@ -9,6 +9,7 @@ members = [
     "crates/chain-api",
     "crates/crypto-registry",
     "crates/key-vault",
+    "crates/backup",
     "crates/chain-evm",
     "crates/chain-bitcoin",
     "crates/signer",

@@ -640,3 +640,11 @@ ol.id-chain .id-arrow { margin: 6px 0 4px; }
 .app.compact [data-testid="hydoria-history"] tr { display: grid; gap: 4px; padding: 10px 0; }
 .app.compact [data-testid="hydoria-history"] td { padding: 0; border: 0; overflow-wrap: anywhere; min-width: 0; }
 .app.compact [data-testid="hydoria-history"] { table-layout: fixed; width: 100%; }
+
+/* Backup recovery controls share the offline form's native hidden state. */
+.backup31 [hidden] { display: none !important; }
+.backup31 > * { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.backup31 label { margin: 0; }
+.backup31 input[type="checkbox"] { width: auto; margin-right: 8px; vertical-align: middle; }
+.backup31 p, .backup31 pre { font-size: 13px; margin: 0; }
+.backup31 :is(p, pre):empty { display: none; }

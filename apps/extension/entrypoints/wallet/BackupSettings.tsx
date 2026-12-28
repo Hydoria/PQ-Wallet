@@ -1,3 +1,4 @@
+import { BinaryBackup } from './BinaryBackup';
 import { useState } from 'react';
 import { call } from '@/lib/client';
 import { ErrorText } from '@/ui/components';
@@ -9,6 +10,8 @@ export function BackupSettings({ reload: _reload }: { reload: () => void }) {
   const [err, setErr] = useState<unknown>();
   const [download, setDownload] = useState<string>();
   return (
+    <>
+    <BinaryBackup />
     <div className="setting">
       <div className="meta">
         <div className="title">{tr('完整备份文件（加密）')}</div>
@@ -29,6 +32,7 @@ export function BackupSettings({ reload: _reload }: { reload: () => void }) {
         }
       }}><Icon name="download" size={15} />{tr('导出')}</button>
     </div>
+    </>
   );
 }
 
@@ -41,6 +45,7 @@ export function RestoreFromFile({ onDone, onBack }: { onDone: () => void; onBack
   const [busy, setBusy] = useState(false);
   return (
     <div>
+      <BinaryBackup onDone={onDone} />
       <label style={{ marginTop: 0 }}>{tr('备份文件')}</label>
       <input {...file.input} disabled={busy} data-testid="backup-file" />
       {file.error}

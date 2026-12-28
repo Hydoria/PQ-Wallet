@@ -1444,3 +1444,22 @@ impl Session {
         Ok(JsValue::from_str(&self.vault.mnemonic_for_backup()))
     }
 }
+
+#[wasm_bindgen]
+pub fn backup_inspect(bytes: &[u8]) -> R<String> {
+    pqw_backup::inspect(bytes).map_err(err)
+}
+
+/// Isolated from the active signer. The only outputs are diagnostics or ciphertext.
+#[wasm_bindgen]
+pub fn backup_convert(
+    bytes: &[u8],
+    source: String,
+    password: String,
+    hint: &str,
+    public: bool,
+    operation: &str,
+    random: Vec<u8>,
+) -> R<Vec<u8>> {
+    pqw_backup::convert(bytes, source, password, hint, public, operation, random).map_err(err)
+}

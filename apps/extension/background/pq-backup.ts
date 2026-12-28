@@ -5,8 +5,8 @@ import { loadCore } from '../lib/core';
 import { KV, STORES, audit, getAll, kvGet, kvSet, openDb } from '../lib/db';
 import { b64, bytesToHex, fromB64 } from '../lib/hex';
 import { sanitizeText } from '../lib/text-safety';
-import type { Account, Network, Recipient, Token } from '../lib/types';
-import { accounts, customNetworks, getSettings, settingsWithPatch, type Settings } from './settings';
+import type { Vault, Account, Network, Recipient, Token } from '../lib/types';
+import { DEFAULT_SETTINGS, accounts, customNetworks, getSettings, settingsWithPatch, type Settings } from './settings';
 import { signer } from './signer-host';
 import { hasWallet, lock } from './wallet';
 import { tr } from '@/lib/i18n';
@@ -108,6 +108,9 @@ export interface BackupV1 {
   settings: Partial<Settings>;
   /** 保险箱备份文本（只含公开信息）；旧备份没有这一项 */
   safeVaults?: string[];
+  offlineRecovery?: boolean;
+  gaps?: unknown[];
+  paths?: unknown[];
   integrity: { alg: 'sha-256' | 'hmac-sha-256'; digest: string };
 }
 
@@ -150,11 +153,60 @@ interface BackupV3 { format: 'pqw-backup'; formatVersion: 3; vault: string; seal
 export const MAX_BACKUP_BYTES = 6 * 1024 * 1024;
 const backupLabel = 'wallet-backup-v3';
 
-export async function exportBackup(): Promise<BackupV3> {
+// Take every user-controlled collection from the same readonly transaction.
+async function binarySnapshot() {
+  const { vaultBackupText } = await import('./safe');
+  const db = await openDb();
+  const tx = db.transaction([STORES.kv, STORES.recipients], 'readonly');
+  const get = <T>(k: string) => tx.objectStore(STORES.kv).get(k) as IDBRequest<T | undefined>;
+  const vault = get<string>(KV.vault), settings = get<Settings>(KV.settings);
+  const labels = get<Account[]>(KV.accounts), pq = get<PqCredential[]>(KV.pqCredentials);
+  const networks = get<Network[]>(KV.networks), tokens = get<Token[]>(KV.tokens);
+  const btc = get<Record<string, unknown[]>>(KV.btcAddresses);
+  const hydoria = get<import('../lib/hydoria').HydoriaNetwork[]>(KV.hydoriaNetworks);
+  const safes = get<Vault[]>('safeVaults'), archive = get<string>(KV.recoveryArchive);
+  const recipients = tx.objectStore(STORES.recipients).getAll() as IDBRequest<Recipient[]>;
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = tx.onerror = () => reject(tx.error);
+  });
+  if (!vault.result) throw new Error('NO_WALLET');
+  const prefs = { ...DEFAULT_SETTINGS, ...settings.result };
+  const saved = safes.result ?? [];
+  let prior: Partial<BackupV1> = {};
+  if (archive.result) {
+    const r = await signer<{ plaintext: string }>({ op: 'open', label: backupLabel, context: 'quarantine/1', sealed: archive.result });
+    prior = JSON.parse(new TextDecoder().decode(fromB64(r.plaintext)));
+  }
+  return {
+    vault: vault.result,
+    accounts: (labels.result ?? []).map(({index,label,address}) => ({index,label,address})),
+    pqCredentials: (pq.result ?? []).map(({suite,account,fingerprint}) => ({suite,account,fingerprint})),
+    recipients: [...(prior.recipients ?? []), ...recipients.result.map(({address,label}) => ({address,label}))],
+    networks: [...(prior.networks ?? []), ...(networks.result ?? [])],
+    tokens: [...(prior.tokens ?? []), ...(tokens.result ?? [])],
+    settings: { networkId: prefs.networkId, idleMinutes: prefs.idleMinutes, showTestnets: prefs.showTestnets },
+    safeVaults: [...(prior.safeVaults ?? []), ...saved.map(vaultBackupText)],
+    paths: [
+      ...(prior.paths ?? []),
+      ...Object.entries(btc.result ?? {}).map(([path, rows]) => ({family:'btc',path,count:rows.length})),
+      ...(hydoria.result ?? []).map(({id,kind,evmChainId,chainDomain,protocolDomain,nativeAsset}) =>
+        ({family:'hydoria',id,kind,evmChainId,chainDomain,protocolDomain,nativeAsset})),
+      ...saved.flatMap(v => v.members.filter(m => m.ownerIndex !== undefined).map(m =>
+        ({family:'safe',chainId:v.chainId,address:v.address,index:m.ownerIndex}))),
+    ],
+    gaps: prior.gaps ?? [],
+  };
+}
+
+export async function exportBackup(binary = false): Promise<BackupV3> {
   const vault = await kvGet<string>(KV.vault);
   if (!vault) throw new Error('NO_WALLET');
   const s = await getSettings();
-  const body: Omit<BackupV1, 'integrity'> = {
+  const body: Omit<BackupV1, 'integrity'> = binary ? {
+    format: 'pqw-backup', formatVersion: BACKUP_FORMAT_VERSION, createdAt: new Date().toISOString(),
+    ...await binarySnapshot(),
+  } : {
     format: 'pqw-backup',
     formatVersion: BACKUP_FORMAT_VERSION,
     createdAt: new Date().toISOString(),
@@ -167,6 +219,7 @@ export async function exportBackup(): Promise<BackupV3> {
     settings: { networkId: s.networkId, idleMinutes: s.idleMinutes, showTestnets: s.showTestnets },
     safeVaults: await (await import('./safe')).allVaultBackups(),
   };
+  if (vault !== body.vault) throw new Error('WALLET_CHANGED');
   const bytes = new TextEncoder().encode(JSON.stringify(body));
   if (bytes.length > 4 * 1024 * 1024) throw new Error('BACKUP_TOO_LARGE');
   const { sealed } = await signer<{ sealed: string }>({ op: 'seal', label: backupLabel, plaintext: b64(bytes) });
@@ -213,6 +266,16 @@ async function restoreBackup(text: unknown, password: unknown): Promise<{ accoun
         b = payload as BackupV1;
       } catch { throw new Error('BACKUP_INTEGRITY'); }
     }
+    let archive: string | undefined;
+    if (encrypted && b.offlineRecovery === true) {
+      const { networks, recipients, tokens, safeVaults, paths, gaps } = b;
+      const plaintext = b64(new TextEncoder().encode(JSON.stringify({ networks, recipients, tokens, safeVaults, paths, gaps })));
+      const result = await signer<{ sealed: string }>({ op: 'seal', label: backupLabel, context: 'quarantine/1', plaintext });
+      if (!result.sealed) throw new Error('BACKUP_INTEGRITY');
+      archive = result.sealed;
+      // Never activate externally supplied endpoints, recipients, or multisig relationships.
+      b = { ...b, networks: [], recipients: [], tokens: [], safeVaults: [], settings: { showTestnets: b.settings?.showTestnets } };
+    }
     const decoded = b;
     const { integrity: integ, ...body } = b;
     if (legacy && (integ?.alg !== 'sha-256' || integ.digest !== (await integrity(body)))) throw new Error('BACKUP_INTEGRITY');
@@ -252,6 +315,7 @@ async function restoreBackup(text: unknown, password: unknown): Promise<{ accoun
       if (fp !== c.fingerprint) warnings.push(tr('后量子凭证 {suite}#{account} 指纹不一致', { suite: c.suite, account: c.account }));
       creds.push({ id: crypto.randomUUID(), suite: c.suite, account: c.account, publicKey: pk.publicKey, fingerprint: fp, createdAt: Date.now() });
     }
+    if (archive && warnings.length) throw new Error('BACKUP_INTEGRITY');
     const recipients: Recipient[] = (b.recipients ?? []).filter((x) => x && isEvmAddress(x.address))
       .map((x) => ({ address: x.address, label: sanitizeText(x.label, 40), addedAt: Date.now(), uses: 0 }));
     const networks = (b.networks ?? []).filter((x) => x && typeof x.id === 'string' && Number.isSafeInteger(x.chainId) && x.chainId > 0 &&
@@ -265,6 +329,7 @@ async function restoreBackup(text: unknown, password: unknown): Promise<{ accoun
       [KV.vault, b.vault], [KV.accounts, restored], [KV.backupConfirmed, true], [KV.pqCredentials, creds],
       [KV.networks, networks], [KV.tokens, tokens], [KV.settings, settings],
     ];
+    if (archive) entries.push([KV.recoveryArchive, archive]);
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction([STORES.kv, STORES.recipients], 'readwrite');
