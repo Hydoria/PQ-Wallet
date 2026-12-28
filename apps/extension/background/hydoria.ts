@@ -374,16 +374,16 @@ async function createPlan(born: number, x: { returnMove?: ReturnMove; n: Hydoria
   };
   await put(STORES.plans, plan, undefined, born);
   await audit(sourceKey(x.source), 'hydoriaPropose', `${planId} ${x.mode} ${summarize(plan)}`);
-  return { planId, done: (await openConfirm(planId)).done };
+  return { planId, done: (await openConfirm(plan, born)).done };
 }
 
 /**
  * DApp 交来的原生意图（NUI6 十六进制）：钱包解码并在确认窗口显示完整内容。
  * mode=sign 只签名并返回已签帧，由网站自己提交；mode=submit 由钱包提交并跟踪。
  */
-export function proposeDappIntent(x: { canonicalIntent: unknown; allowed: string[]; origin: string; mode: 'sign' | 'submit' }): Promise<{ planId: string; done: Promise<string> }> {
+export function proposeDappIntent(x: { canonicalIntent: unknown; allowed: string[]; origin: string; connectedAt: number; mode: 'sign' | 'submit' }): Promise<{ planId: string; done: Promise<string> }> {
   const born = walletEpoch();
-  const source: RequestSource = { kind: 'dapp', origin: x.origin };
+  const source: RequestSource = { kind: 'dapp', origin: x.origin, connectedAt: x.connectedAt };
   return withPendingSlot(source, async () => {
     const hex = String(x.canonicalIntent ?? '').toLowerCase().replace(/^0x/, '');
     if (!/^([0-9a-f]{2})+$/.test(hex) || hex.length > MAX_INTENT_HEX) throw new Error('HYDORIA_UNSUPPORTED_INTENT');

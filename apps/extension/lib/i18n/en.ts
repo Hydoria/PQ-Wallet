@@ -35,6 +35,9 @@ const GENERAL: Record<string, string> = {
   '操作没成功：{msg}': 'That did not work: {msg}',
   '没切换成功：{err}': 'Could not switch: {err}',
   '切换到暗色': 'Switch to dark theme',
+  '无法确认钱包已锁定。请完全退出浏览器后重试。': 'Could not confirm that the wallet is locked. Quit the browser completely and try again.',
+  '网站授权已变更，请重新发起请求。': 'Site permissions changed. Start a new request.',
+  '认证器登记失败，请重新解锁后重试。': 'Authenticator registration failed. Unlock the wallet and try again.',
   '钱包已重置，这次查询已作废，请重试': 'The wallet was reset, so this query was discarded. Try again',
   '比特币索引服务拒绝了请求（{0}）': 'The Bitcoin indexer rejected the request ({0})',
   // ---- 弹窗 AI 页签、全部钱包概况 ----

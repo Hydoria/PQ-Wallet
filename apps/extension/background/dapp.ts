@@ -241,7 +241,8 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
         // 保险箱：生成 Safe 提案并请本机成员签名；凑齐签名后在钱包中执行，无法立即返回交易哈希
         if (to === null) throw new ProviderError(4200, 'Contract creation from the PQ vault is not supported.');
         try {
-          const { done } = await safe.propose({ vault: vault.address, to, value: asBigint(tx.value, 'value').toString(), data, note: tr('来自网站 {origin}', { origin }) }, { kind: 'dapp', origin });
+          checkWallet(born);
+          const { done } = await safe.propose({ vault: vault.address, to, value: asBigint(tx.value, 'value').toString(), data, note: tr('来自网站 {origin}', { origin }) }, { kind: 'dapp', origin, connectedAt: conn.connectedAt });
           await done;
         } catch (e) {
           throw toProviderError(e);
@@ -250,6 +251,7 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
       }
       const idx = accountIndexOf(tx.from, await accounts());
       try {
+        checkWallet(born);
         const { done } = await proposeTx({
           networkId: net.id,
           accountIndex: idx,
@@ -257,7 +259,7 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
           value: asBigint(tx.value, 'value'),
           data: data as Hex,
           gasHint: tx.gas !== undefined ? asBigint(tx.gas, 'gas') : undefined,
-          source: { kind: 'dapp', origin },
+          source: { kind: 'dapp', origin, connectedAt: conn.connectedAt },
         });
         return await done;
       } catch (e) {
@@ -271,7 +273,9 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
       if (typeof addr !== 'string' || !conn.accounts.some((a) => sameAddress(a, addr))) throw new ProviderError(4100, 'Unauthorized account');
       if (typeof data !== 'string' || !isHex(data)) throw new ProviderError(-32602, 'Invalid message');
       try {
-        const { done } = await proposeMessage({ networkId: net.id, accountIndex: accountIndexOf(addr, await accounts()), messageKind: 'personal', payload: data, source: { kind: 'dapp', origin } });
+        const accountIndex = accountIndexOf(addr, await accounts());
+        checkWallet(born);
+        const { done } = await proposeMessage({ networkId: net.id, accountIndex, messageKind: 'personal', payload: data, source: { kind: 'dapp', origin, connectedAt: conn.connectedAt } });
         return await done;
       } catch (e) {
         throw toProviderError(e);
@@ -285,7 +289,9 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
       const json = typeof td === 'string' ? td : JSON.stringify(td);
       if (!json || json.length > 64 * 1024) throw new ProviderError(-32602, 'Invalid typed data');
       try {
-        const { done } = await proposeMessage({ networkId: net.id, accountIndex: accountIndexOf(addr, await accounts()), messageKind: 'typedDataV4', payload: json, source: { kind: 'dapp', origin } });
+        const accountIndex = accountIndexOf(addr, await accounts());
+        checkWallet(born);
+        const { done } = await proposeMessage({ networkId: net.id, accountIndex, messageKind: 'typedDataV4', payload: json, source: { kind: 'dapp', origin, connectedAt: conn.connectedAt } });
         return await done;
       } catch (e) {
         throw toProviderError(e);
@@ -301,7 +307,8 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
       const a0 = args[0] as unknown;
       const canonicalIntent = typeof a0 === 'string' ? a0 : (a0 as { canonicalIntent?: unknown } | undefined)?.canonicalIntent;
       try {
-        const { done } = await proposeDappIntent({ canonicalIntent, allowed: conn.accounts, origin, mode: method === 'hydoria_signNativeIntent' ? 'sign' : 'submit' });
+        checkWallet(born);
+        const { done } = await proposeDappIntent({ canonicalIntent, allowed: conn.accounts, origin, connectedAt: conn.connectedAt, mode: method === 'hydoria_signNativeIntent' ? 'sign' : 'submit' });
         const r = await done;
         return method === 'hydoria_signNativeIntent' ? JSON.parse(r) : { actionId: r };
       } catch (e) {

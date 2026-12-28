@@ -1,4 +1,4 @@
-import { walletEpoch, checkWallet } from '../lib/wallet-epoch';
+import { walletEpoch, checkWallet, walletContext, type WalletContext } from '../lib/wallet-epoch';
 // 抗量子保险箱（ADR-006 修订 2）：Safe v1.4.1 + 三个 PQ 所有者适配器（2-of-3）。
 // - 创建：本机成员 A、第二台设备导出的成员 B、新生成恢复助记词的成员 C；部署由普通账户付 gas；
 // - 提案：本机以成员身份签 safeTxHash（确认窗口 + 签名器），签名包以文本/文件与其他成员交换；
@@ -286,33 +286,43 @@ async function isDeployed(net: Network, addr: string): Promise<boolean> {
 
 /** 依次提议部署缺失的适配器与 Safe（每笔都在确认窗口批准）。后台进行，返回后界面轮询状态。 */
 export async function deployVault(address: unknown, payerIndex: unknown): Promise<{ started: boolean }> {
+  const ctx = walletContext();
+  const { born } = ctx;
   const v = await findVault(address);
-  const key = `${v.chainId}:${v.address}`;
+  const key = `${born}:${v.chainId}:${v.address}`;
   if (deploying.has(key)) return { started: false };
   const net = await netOf(v);
   const d = deploymentFor(v.chainId);
   const core = await loadCore();
   const idx = Number(payerIndex);
   if (!(await accounts()).some((a) => a.index === idx)) throw new Error('UNKNOWN_ACCOUNT');
+  ctx.check();
+  if (deploying.has(key)) return { started: false };
   deploying.add(key);
   const source: RequestSource = { kind: 'wallet-ui', origin: 'extension', label: v.label };
   void (async () => {
     try {
       for (const m of v.members) {
+        ctx.check();
         if (await isDeployed(net, m.adapter)) continue;
         const data = core.safe_deploy_adapter_calldata(m.hybrid ? m.ecdsa : '', m.mldsaPk) as Hex;
+        checkWallet(born);
         const { done } = await proposeTx({ networkId: net.id, accountIndex: idx, to: d.ownerFactory, value: 0n, data, source, note: tr('部署保险箱成员 {role} 的 PQ 所有者适配器（指纹 {fingerprint}）', { role: m.role, fingerprint: m.fingerprint }) });
         await done;
-        await waitCode(net, m.adapter);
+        await waitCode(ctx, net, m.adapter);
       }
+      ctx.check();
       if (!(await isDeployed(net, v.address))) {
         const data = createCalldata(core, d, v.members, v.threshold, v.saltNonce);
+        checkWallet(born);
         const { done } = await proposeTx({ networkId: net.id, accountIndex: idx, to: d.proxyFactory, value: 0n, data, source, note: tr('创建 Safe 保险箱 {address}（2-of-3）', { address: v.address }) });
         await done;
-        await waitCode(net, v.address);
+        await waitCode(ctx, net, v.address);
       }
+      ctx.check();
       await audit('wallet-ui', 'safeDeployed', v.address);
     } catch (e) {
+      if (ctx.signal.aborted) return;
       await audit('wallet-ui', 'safeDeployStopped', `${v.address} ${String((e as Error).message).slice(0, 80)}`);
     } finally {
       deploying.delete(key);
@@ -321,9 +331,12 @@ export async function deployVault(address: unknown, payerIndex: unknown): Promis
   return { started: true };
 }
 
-async function waitCode(net: Network, addr: string) {
+async function waitCode(ctx: WalletContext, net: Network, addr: string) {
   for (let i = 0; i < 90; i++) {
-    if (await isDeployed(net, addr)) return;
+    ctx.check();
+    const deployed = await isDeployed(net, addr);
+    ctx.check();
+    if (deployed) return;
     await new Promise((r) => setTimeout(r, 2000));
   }
   throw new Error('DEPLOY_TIMEOUT');
@@ -429,7 +442,7 @@ export async function vaultStatus(address: unknown) {
   const adapters = await Promise.all(v.members.map((m) => isDeployed(net, m.adapter)));
   const safe = await isDeployed(net, v.address);
   const balance = (await rpc.getBalance(net, v.address)).value.toString();
-  const key = `${v.chainId}:${v.address}`;
+  const key = `${born}:${v.chainId}:${v.address}`;
   if (!safe) return { vault: v, deployed: { adapters, safe }, deploying: deploying.has(key), balance, needsBackup: vaultNeedsBackup(v), service: await serviceInfo(v) };
   const nonce = wordAt(await call(net, v.address, SAFE_SEL.nonce as Hex), 0).toString();
   await syncThreshold(v, net, born);
@@ -574,6 +587,7 @@ export async function propose(m: ProposeInput, source: RequestSource, extra?: Pa
   const p: SafeProposal = { id, vault: v.address, networkId: v.networkId, chainId: v.chainId, tx, signatures: [], status: 'collecting', note: typeof m.note === 'string' ? m.note.slice(0, 500) : undefined, createdAt: Date.now(), requestedBy: source, ...extra };
   await saveProposal(p, born, true);
   await audit(sourceKey(source), 'safePropose', `${v.address} ${id} to=${tx.to} value=${tx.value}`);
+  checkWallet(born);
   const { done } = await signProposal(id, source);
   return { id, done };
 }
@@ -636,7 +650,7 @@ export async function signProposal(id: unknown, source: RequestSource = { kind: 
       proposalId: p.id,
     };
     await put(STORES.plans, plan, undefined, born);
-    const { done } = await openConfirm(planId);
+    const { done } = await openConfirm(plan, born);
     return { planId, done };
   });
 }
@@ -887,6 +901,7 @@ export async function executeProposal(id: unknown, payerIndex: unknown): Promise
   if (BigInt(p.tx.nonce) !== nonce) throw new Error('SAFE_NONCE_MISMATCH');
   const sigs = core.safe_encode_signatures(JSON.stringify(p.signatures.slice(0, v.threshold)));
   const data = core.safe_exec_calldata(JSON.stringify(p.tx), sigs) as Hex;
+  checkWallet(born);
   const { planId, done } = await proposeTx({
     networkId: v.networkId,
     accountIndex: Number(payerIndex),
@@ -949,9 +964,10 @@ export async function manage(m: { vault: unknown; kind: unknown; member?: unknow
       const ad = await adapterAddress(net, d, hybrid ? pub.ecdsa : null, pub.mldsaPk);
       if (v.members.some((x) => sameAddress(x.adapter, ad.address))) throw new Error('DUPLICATE_MEMBER');
       if (!(await isDeployed(net, ad.address))) {
+        checkWallet(born);
         const { done } = await proposeTx({ networkId: v.networkId, accountIndex: Number(m.payerIndex ?? 0), to: d.ownerFactory, value: 0n, data: ad.data, source: src, note: tr('部署新的 PQ 所有者适配器（{0}，指纹 {fingerprint}）', { 0: hybrid ? tr('混合') : tr('纯 ML-DSA'), fingerprint: pub.fingerprint }) });
         await done;
-        await waitCode(net, ad.address);
+        await waitCode(walletContext(born), net, ad.address);
       }
       const owners = addressArray(await call(net, v.address, SAFE_SEL.getOwners as Hex));
       const i = owners.findIndex((o) => sameAddress(o, oldM.adapter));

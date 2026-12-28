@@ -32,3 +32,36 @@ export function bumpWalletEpoch(): void {
   controller = new AbortController();
   old.abort();
 }
+
+let session = new AbortController();
+
+export function invalidateSession(): void {
+  const old = session;
+  session = new AbortController();
+  old.abort();
+}
+
+// Capture once before the first await. Nested tasks must inherit this identity.
+export interface WalletContext {
+  readonly born: number;
+  readonly signal: AbortSignal;
+  check(): void;
+  forSession(): WalletContext;
+}
+
+export function walletContext(born = walletEpoch()): WalletContext {
+  const signal = walletSignal(born);
+  const active = session.signal;
+  const check = () => checkWallet(born);
+  return {
+    born, signal, check,
+    forSession() {
+      const assertActive = () => {
+        check();
+        if (active.aborted) throw new Error('LOCKED');
+      };
+      assertActive();
+      return { born, signal: AbortSignal.any([signal, active]), check: assertActive, forSession() { return this; } };
+    },
+  };
+}

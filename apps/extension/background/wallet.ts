@@ -1,9 +1,9 @@
 // 钱包生命周期：创建、导入、解锁、锁定、认证器登记、账户派生。
-import { replaceWallet, walletEpoch } from '../lib/wallet-epoch';
+import { replaceWallet, walletEpoch, walletContext, invalidateSession } from '../lib/wallet-epoch';
 import { KV, STORES, audit, openDb, kvGet, kvSet } from '../lib/db';
 import type { Account } from '../lib/types';
 import { accounts, getSettings } from './settings';
-import { signer, signerStatus } from './signer-host';
+import { signer, signerStatus, hasOffscreen } from './signer-host';
 import { tr } from '@/lib/i18n';
 import { newPasswordProblem, validExistingPassword } from '@/lib/password';
 
@@ -63,7 +63,8 @@ export async function commitVault(expected: string | undefined, entries: Record<
 
 async function initialize(vault: string, password: string, imported: boolean) {
   try {
-    await signer({ op: 'unlock', vault, password, idleMs: (await getSettings()).idleMinutes * 60_000 });
+    invalidateSession();
+  await signer({ op: 'unlock', vault, password, idleMs: (await getSettings()).idleMinutes * 60_000 });
     const { addresses } = await signer<{ addresses: string[] }>({ op: 'addresses', indices: [0] });
     if (!addresses[0]) throw new Error('NO_WALLET');
     await commitVault(undefined, {
@@ -108,17 +109,39 @@ export async function unlock(password: unknown): Promise<void> {
   if (!validExistingPassword(password)) throw new Error('WRONG_PASSWORD');
   const s = await getSettings();
   const authRecord = await kvGet<string>(KV.authenticator);
+  invalidateSession();
   await signer({ op: 'unlock', vault, password, authRecord, idleMs: s.idleMinutes * 60_000 });
   const acc = await accounts();
   if (acc.length === 0) await deriveAccounts(1);
 }
 
 export async function lock(): Promise<void> {
+  invalidateSession();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await signer({ op: 'lock' });
+    const ack = await Promise.race([
+      signer({ op: 'lock' }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('LOCK_TIMEOUT')), 5000);
+      }),
+    ]);
+    if (ack?.unlocked === false) return;
   } catch {
-    /* 宿主已不存在即已锁定 */
+    // Lost replies do not establish whether the worker still holds a session.
+  } finally {
+    clearTimeout(timer);
   }
+  try {
+    if (!(await hasOffscreen())) return;
+    await chrome.offscreen.closeDocument();
+    if (!(await hasOffscreen())) {
+      await chrome.runtime.sendMessage({ type: 'event', event: 'locked' }).catch(() => {});
+      return;
+    }
+  } catch {
+    // Fail closed if the host cannot be inspected or terminated.
+  }
+  throw new Error('LOCK_UNCONFIRMED');
 }
 
 export async function addAccount(): Promise<Account[]> {
@@ -144,18 +167,29 @@ export async function renameAccount(index: unknown, label: unknown): Promise<Acc
 
 /** 登记平台认证器（钱包页完成 navigator.credentials.create 后提交公钥）。 */
 export async function registerAuthenticator(m: { password: unknown; credentialId: unknown; spki: unknown }, extOrigin: string) {
-  const born = walletEpoch();
-  if (await kvGet<string>(KV.authenticator)) throw new Error('ALREADY_REGISTERED');
-  if (typeof m.credentialId !== 'string' || typeof m.spki !== 'string') throw new Error('BAD_INPUT');
-  const r = await signer<{ authRecord: string }>({
-    op: 'register',
-    password: checkPassword(m.password),
-    credentialId: m.credentialId,
-    spki: m.spki,
-    origin: extOrigin,
+  const ctx = walletContext();
+  await navigator.locks.request('wallet-initialization', async () => {
+    ctx.check();
+    const vault = await kvGet<string>(KV.vault);
+    if (!vault) throw new Error('NO_WALLET');
+    if (await kvGet<string>(KV.authenticator)) throw new Error('ALREADY_REGISTERED');
+    if (typeof m.credentialId !== 'string' || !m.credentialId || typeof m.spki !== 'string') throw new Error('BAD_INPUT');
+    try {
+      const r = await signer<{ authRecord: string }>({
+        op: 'register', password: checkPassword(m.password), credentialId: m.credentialId,
+        spki: m.spki, origin: extOrigin,
+      });
+      ctx.check();
+      if (!r.authRecord) throw new Error('BAD_AUTH_RECORD');
+      await commitVault(vault, {
+        [KV.authenticator]: r.authRecord,
+        [KV.authenticatorCredentialId]: m.credentialId,
+      });
+    } catch (error) {
+      await lock();
+      throw error;
+    }
   });
-  await kvSet(KV.authenticator, r.authRecord, born);
-  await kvSet(KV.authenticatorCredentialId, m.credentialId, born);
   await audit('wallet-ui', 'registerAuthenticator', '');
 }
 

@@ -1,4 +1,4 @@
-import { walletEpoch, checkWallet, walletSignal } from '../lib/wallet-epoch';
+import { walletEpoch, checkWallet, walletSignal, walletContext, type WalletContext } from '../lib/wallet-epoch';
 // AI 网关（架构 §10.1、§10.2、§10.7）。
 // - 模型是不可信外部方：只接收最小必要数据；返回的工具调用逐个经 Schema 校验；文本只作为数据渲染。
 // - API 密钥由签名 Worker 用种子派生的密钥加密保存，只在后台调用模型时解密，不暴露给任何页面。
@@ -231,7 +231,7 @@ export async function setAiConfig(c: Record<string, unknown>): Promise<AiConfig>
   return cfg;
 }
 
-async function apiKey(cfg: AiConfig): Promise<string | null> {
+async function apiKey(cfg: AiConfig, ctx: WalletContext): Promise<string | null> {
   if (!cfg.hasKey) return null;
   const context = await endpointId(cfg);
   const saved = await kvGet<StoredKey | string>(KV.aiKey);
@@ -251,7 +251,7 @@ async function apiKey(cfg: AiConfig): Promise<string | null> {
     const current = kv.get(KV.aiConfig);
     const key = kv.get(KV.aiKey);
     key.onsuccess = () => {
-      if (key.result !== saved || current.result?.provider !== cfg.provider || current.result?.baseUrl !== cfg.baseUrl) return tx.abort();
+      if (ctx.signal.aborted || key.result !== saved || current.result?.provider !== cfg.provider || current.result?.baseUrl !== cfg.baseUrl) return tx.abort();
       kv.put({ context, sealed }, KV.aiKey);
     };
     tx.oncomplete = () => resolve();
@@ -494,10 +494,11 @@ interface ModelTurn {
   toolCalls: { id: string; name: string; args: unknown; argsInvalid?: boolean }[];
 }
 
-async function callModel(cfg: AiConfig, msgs: ChatMsg[], system = systemPrompt(), tools: ReadonlySet<string> | null = CHAT_TOOLS): Promise<ModelTurn> {
-  const born = walletEpoch();
-  const key = await apiKey(cfg);
-  const signal = walletSignal(born);
+async function callModel(cfg: AiConfig, msgs: ChatMsg[], system = systemPrompt(), tools: ReadonlySet<string> | null = CHAT_TOOLS, ctx = walletContext()): Promise<ModelTurn> {
+  ctx.check();
+  const { signal } = ctx;
+  const key = await apiKey(cfg, ctx);
+  ctx.check();
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
@@ -532,10 +533,10 @@ async function callModel(cfg: AiConfig, msgs: ChatMsg[], system = systemPrompt()
     }
     if (!res.ok) throw new Error(`AI_HTTP_${res.status}`);
     const body = await res.json();
-    checkWallet(born);
+    ctx.check();
     return parseTurn(cfg.provider, body);
   } catch (e) {
-    checkWallet(born);
+    ctx.check();
     if ((e as Error).name === 'AbortError') throw new Error('AI_TIMEOUT');
     throw e;
   } finally {
@@ -623,7 +624,7 @@ async function runRounds(conv: Conversation, cfg: AiConfig, scope: AiScope, born
   const system = `${systemFor(scope, allowed.has('fetchUrl'))}\n\n${await scopePrompt(scope)}`;
   for (let round = 0; round < MAX_ROUNDS; round++) {
     checkWallet(born);
-    const turn = await callModel(cfg, conv.messages, system, allowed);
+    const turn = await callModel(cfg, conv.messages, system, allowed, walletContext(born));
     checkWallet(born);
     conv.messages.push({ role: 'assistant', text: turn.text, toolCalls: turn.toolCalls.map(({ id, name, args }) => ({ id, name, args })) });
     if (turn.toolCalls.length === 0) break;
@@ -852,9 +853,10 @@ export function narrativeAllowed(text: string, r: PostTradeReport): boolean {
   return nums.every((n) => allowed.has(n) || allowed.has(n.replace(/\.?0+$/, '')));
 }
 
-export async function narrate(r: PostTradeReport): Promise<string | undefined> {
+export async function narrate(r: PostTradeReport, ctx = walletContext()): Promise<string | undefined> {
   const cfg = await getAiConfig();
   if (!cfg) return undefined;
+  ctx.check();
   const facts = {
     status: r.status,
     feeNative: `${formatUnits(BigInt(r.feeWei), r.feeDecimals ?? 18)} ${r.nativeSymbol}`,
@@ -862,19 +864,24 @@ export async function narrate(r: PostTradeReport): Promise<string | undefined> {
     allowanceChanges: r.allowanceChanges,
   };
   const sys = '你为钱包用户写交易后总结。只能使用给出的数字，不能计算或引入新数字；两三句话说明影响与风险（例如是否留下授权）；不提供投资建议。' + replyLang();
-  const turn = await callModel(cfg, [{ role: 'user', text: untrustedBlock('post-trade-report', facts) }], sys, null);
+  const turn = await callModel(cfg, [{ role: 'user', text: untrustedBlock('post-trade-report', facts) }], sys, null, ctx);
   const t = turn.text.trim().slice(0, 600);
   return t && narrativeAllowed(t, r) ? t : undefined;
 }
 
 /** 按设置为交易后总结附加 AI 叙述；任何失败（未配置、已锁定、超时、含新数字）都只是不附加。 */
-export async function maybeNarrate(r: PostTradeReport): Promise<PostTradeReport> {
+export async function maybeNarrate(r: PostTradeReport, ctx: WalletContext): Promise<PostTradeReport> {
+  ctx.check();
   try {
     const { getSettings } = await import('./settings');
     if (!(await getSettings()).aiNarrative) return r;
-    const n = await narrate(r);
+    ctx.check();
+    const active = ctx.forSession();
+    const n = await narrate(r, active);
+    active.check();
     return n ? { ...r, narrative: n } : r;
   } catch {
+    ctx.check();
     return r;
   }
 }

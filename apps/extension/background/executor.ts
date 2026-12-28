@@ -7,6 +7,7 @@ import * as rpc from '../lib/rpc';
 import type { Execution } from '../lib/types';
 import { buildReport } from './report';
 import { pollBtcExecutions } from './btc';
+import { walletContext, type WalletContext } from '../lib/wallet-epoch';
 import { maybeNarrate } from './ai';
 import { getNetwork } from './settings';
 
@@ -15,6 +16,7 @@ const inflight = new Set<string>();
 
 /** 广播（或重播）已签交易。 */
 export async function submitExecution(planId: string): Promise<void> {
+  const ctx = walletContext();
   if (inflight.has(planId)) return;
   inflight.add(planId);
   try {
@@ -23,13 +25,14 @@ export async function submitExecution(planId: string): Promise<void> {
     const net = await getNetwork(e.networkId);
     if (!net) return;
     try {
+      ctx.check();
       const h = await rpc.sendRawTransaction(net, e.raw);
       if (typeof h === 'string' && h.toLowerCase() !== e.txHash.toLowerCase()) {
         // 节点返回的哈希与本地计算不一致：记录但以本地为准（哈希由已签字节确定）
         await audit('executor', 'hashMismatch', `${planId} ${h}`);
       }
       await save(e, { status: 'submitted', attempts: e.attempts + 1, lastError: undefined });
-      followUp(planId);
+      followUp(planId, 0, ctx);
     } catch (err) {
       const msg = String((err as Error).message ?? err);
       if (err instanceof rpc.RpcError && err.code === 'RPC_ERROR') {
@@ -37,7 +40,7 @@ export async function submitExecution(planId: string): Promise<void> {
         const known = /already known|known transaction|already imported|nonce too low/i.test(msg);
         if (known) {
           await save(e, { status: 'submitted', attempts: e.attempts + 1, lastError: msg.slice(0, 200) });
-          await pollOne(e);
+          await pollOne(e, ctx);
         } else {
           await save(e, { status: 'unknown', attempts: e.attempts + 1, lastError: msg.slice(0, 200) });
         }
@@ -51,7 +54,8 @@ export async function submitExecution(planId: string): Promise<void> {
   }
 }
 
-async function pollOne(e: Execution): Promise<void> {
+async function pollOne(e: Execution, ctx: WalletContext): Promise<void> {
+  ctx.check();
   const net = await getNetwork(e.networkId);
   if (!net) return;
   const r = await rpc.getReceipt(net, e.txHash);
@@ -63,8 +67,9 @@ async function pollOne(e: Execution): Promise<void> {
     if (!await save(e, { status, blockNumber: Number(bn), gasUsed: quantity(r.gasUsed).toString(), effectiveGasPrice: quantity(r.effectiveGasPrice).toString() })) return;
     if (changed && !e.report) {
       try {
-        await save(e, { report: await maybeNarrate(await buildReport(e, net, r)) });
+        await save(e, { report: await maybeNarrate(await buildReport(e, net, r), ctx) });
       } catch (err) {
+        if (ctx.signal.aborted) return;
         await audit('executor', 'reportFailed', `${e.planId} ${(err as Error).message}`); // 总结失败不影响交易状态（架构 §9）
       }
     }
@@ -89,33 +94,35 @@ const TERMINAL = new Set(['finalized', 'failed', 'dropped']);
 
 /** 广播后的短间隔跟踪（Service Worker 存活期间每 3 秒一次，最多 3 分钟）；之后由 alarm 接管。 */
 const following = new Set<string>();
-function followUp(planId: string, n = 0) {
+function followUp(planId: string, n: number, ctx: WalletContext) {
   if (n === 0) {
     if (following.has(planId)) return;
     following.add(planId);
   }
   if (n >= 60) return void following.delete(planId);
   setTimeout(async () => {
+    if (ctx.signal.aborted) return void following.delete(planId);
     const e = await get<Execution>(STORES.executions, planId);
     if (!e || TERMINAL.has(e.status)) return void following.delete(planId);
     try {
-      if (e.status !== 'signed') await pollOne(e);
+      if (e.status !== 'signed') await pollOne(e, ctx);
     } catch {
       /* 下次再试 */
     }
-    followUp(planId, n + 1);
+    followUp(planId, n + 1, ctx);
   }, 3000);
 }
 
 /** 轮询未完成的执行（由 alarm 与启动时触发）。 */
 export async function pollExecutions(): Promise<void> {
+  const ctx = walletContext();
   const all = await getAll<Execution>(STORES.executions);
   await pollBtcExecutions().catch(() => {});
   for (const e of all) {
     if (e.chain === 'btc') continue;
     try {
       if (e.status === 'signed') await submitExecution(e.planId);
-      else if (e.status === 'submitted' || e.status === 'unknown' || e.status === 'included') await pollOne(e);
+      else if (e.status === 'submitted' || e.status === 'unknown' || e.status === 'included') await pollOne(e, ctx);
     } catch (err) {
       await save(e, { lastError: String((err as Error).message).slice(0, 200) });
     }
