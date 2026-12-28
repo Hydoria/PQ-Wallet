@@ -2,28 +2,28 @@ import { useState } from 'react';
 import { call } from '@/lib/client';
 import { ErrorText } from '@/ui/components';
 import { Icon } from '@/ui/icons';
-import { toast } from '@/ui/kit';
+import { downloadJson, useFile, VerifyDownload } from '@/ui/files';
 import { tr } from '@/lib/i18n';
 
 export function BackupSettings({ reload: _reload }: { reload: () => void }) {
   const [err, setErr] = useState<unknown>();
+  const [download, setDownload] = useState<string>();
   return (
     <div className="setting">
       <div className="meta">
         <div className="title">{tr('完整备份文件（加密）')}</div>
         <div className="desc">{tr('含加密的助记词、账户、保险箱和设置。恢复时需要钱包密码。')}</div>
         <ErrorText error={err} />
+        {download && <VerifyDownload text={download} />}
       </div>
       <button data-testid="export-backup" onClick={async () => {
         setErr(undefined);
+        setDownload(undefined);
         try {
           const b = await call('exportBackup');
-          const blob = new Blob([JSON.stringify(b, null, 2)], { type: 'application/json' });
-          const a = document.createElement('a');
-          a.href = URL.createObjectURL(blob);
-          a.download = `pq-wallet-backup-${new Date().toISOString().slice(0, 10)}.json`;
-          a.click();
-          toast(tr('备份文件已导出'));
+          const text = JSON.stringify(b, null, 2);
+          downloadJson(`pq-wallet-backup-${new Date().toISOString().slice(0, 10)}.json`, text);
+          setDownload(text);
         } catch (e) {
           setErr(e);
         }
@@ -34,6 +34,7 @@ export function BackupSettings({ reload: _reload }: { reload: () => void }) {
 
 export function RestoreFromFile({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
   const [text, setText] = useState('');
+  const file = useFile(6 * 1024 * 1024, value => { setText(value); setPw(''); setErr(undefined); });
   const [pw, setPw] = useState('');
   const [err, setErr] = useState<unknown>();
   const [warn, setWarn] = useState<string[]>([]);
@@ -41,7 +42,9 @@ export function RestoreFromFile({ onDone, onBack }: { onDone: () => void; onBack
   return (
     <div>
       <label style={{ marginTop: 0 }}>{tr('备份文件')}</label>
-      <input type="file" accept="application/json,.json" onChange={async (e) => setText((await e.target.files?.[0]?.text()) ?? '')} data-testid="backup-file" />
+      <input {...file.input} disabled={busy} data-testid="backup-file" />
+      {file.error}
+      <p className="muted small">{tr('旧版文件可能包含明文配置。v1 仅恢复密钥和派生账户。')}</p>
       <label>{tr('备份时的钱包密码')}</label>
       <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} data-testid="backup-pw" />
       <div className="row" style={{ marginTop: 18 }}>

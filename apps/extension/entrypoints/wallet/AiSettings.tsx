@@ -14,7 +14,8 @@ export function AiSettings(_p: { state: unknown; reload: () => void }) {
   const [saved, setSaved] = useState(false);
   if (!data) return null;
   const f = form ?? { provider: data.config?.provider ?? 'openai', baseUrl: data.config?.baseUrl ?? 'https://api.openai.com/v1', model: data.config?.model ?? '', apiKey: '' };
-  const set = (k: string, v: string) => { setForm({ ...f, [k]: v }); setSaved(false); };
+  const sameEndpoint = f.baseUrl === data.config?.baseUrl && f.provider === data.config?.provider;
+  const set = (k: string, v: string) => { setForm({ ...f, ...(['baseUrl','provider'].includes(k) ? { apiKey: '' } : {}), [k]: v }); setSaved(false); };
   return (
     <section className="card" data-testid="ai-settings">
       <h3>{tr('AI 助手')}</h3>
@@ -28,7 +29,7 @@ export function AiSettings(_p: { state: unknown; reload: () => void }) {
       <input value={f.baseUrl} onChange={(e) => set('baseUrl', e.target.value)} data-testid="ai-base-url" />
       <label>{tr('模型')}</label>
       <input value={f.model} onChange={(e) => set('model', e.target.value)} data-testid="ai-model" />
-      <label>{tr('API 密钥')}{' '}{data.config?.hasKey ? tr('（已保存，留空则不变）') : ''}</label>
+      <label>{tr('API 密钥')}{' '}{data.config?.hasKey ? (sameEndpoint ? tr('（已保存，留空则不变）') : tr('更换服务地址会清除旧密钥，请重新输入。')) : ''}</label>
       <input type="password" value={f.apiKey} onChange={(e) => set('apiKey', e.target.value)} autoComplete="off" data-testid="ai-key" />
       <div className="callout warn" style={{ display: 'block', marginTop: 14 }}>
         <strong>{tr('将发送给该服务的数据')}</strong>
@@ -39,7 +40,7 @@ export function AiSettings(_p: { state: unknown; reload: () => void }) {
       <div className="row" style={{ marginTop: 8 }}>
         <button className="primary" disabled={!accepted || !f.model || !f.baseUrl} data-testid="ai-save" onClick={async () => {
           try {
-            await call('setAiConfig', { config: { ...f, disclosureAccepted: true } });
+            await call('setAiConfig', { config: { ...f, clearKey: !sameEndpoint && !f.apiKey, disclosureAccepted: true } });
             setForm({ ...f, apiKey: '' });
             setErr(undefined);
             setSaved(true);

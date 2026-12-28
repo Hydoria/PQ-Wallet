@@ -13,6 +13,10 @@ const worker = new Worker(policy.createScriptURL(workerUrl), { type: 'module' })
 const waiting = new Map<number, (v: any) => void>();
 let seq = 0;
 worker.onmessage = (e) => {
+  if (e.data.event === 'locked') {
+    void chrome.runtime.sendMessage({ type: 'event', event: 'locked' }).catch(() => {});
+    return;
+  }
   waiting.get(e.data.id)?.(e.data);
   waiting.delete(e.data.id);
 };

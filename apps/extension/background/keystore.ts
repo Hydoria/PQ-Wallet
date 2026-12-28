@@ -3,13 +3,13 @@
 // - 不含账户名、网络、收款人、保险箱等其它数据（这些在完整备份文件里）；
 // - 地址、词数等明文字段只用于识别文件，都由认证码保护：认证码的密钥由助记词派生，改动任何字段都会被发现；
 // - 不是以太坊 V3 keystore：V3 只装单个私钥且用 AES-128，达不到抗量子要求。
-import { KV, STORES, audit, kvGet, openDb } from '../lib/db';
+import { KV, audit, kvGet } from '../lib/db';
 import { accounts } from './settings';
 import { signer } from './signer-host';
 import { canonical, sameHex } from './pq-backup';
 import { bumpWalletEpoch } from '../lib/wallet-epoch';
 import { tr } from '../lib/i18n';
-import { lock, unlock } from './wallet';
+import { commitVault, lock, unlock } from './wallet';
 import { newPasswordProblem, validExistingPassword } from '../lib/password';
 
 export const KEYSTORE_FORMAT = 'pqw-keystore';
@@ -125,25 +125,18 @@ async function doImport(text: unknown, password: unknown, currentPassword: unkno
     await lock();
     bumpWalletEpoch();
   }
-  // 核对期间若本机钱包已变化则中止。清理和新钱包初始化必须一起提交或一起回滚。
-  const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(replace ? Object.values(STORES) : [STORES.kv], 'readwrite', { durability: 'strict' });
-    const kv = tx.objectStore(STORES.kv);
-    const check = kv.get(KV.vault);
-    tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new Error('KEYSTORE_WRITE_FAILED'));
-    check.onsuccess = () => {
-      if (check.result !== current) return tx.abort();
-      if (replace) for (const store of Object.values(STORES)) tx.objectStore(store).clear();
-      kv.put(k.vault, KV.vault);
-      if (!sameWallet) {
-        kv.put([{ index: 0, address: r.address, label: tr('账户 {0}', { 0: 1 }) }], KV.accounts);
-        kv.put(false, KV.backupConfirmed);
-      }
-    };
-  });
-  await unlock(password);
-  await audit('wallet-ui', 'importKeystore', `${r.address}${sameWallet ? ' same-wallet' : exists ? ' replaced' : ''}`);
+  await commitVault(current, {
+    [KV.vault]: k.vault,
+    ...(!sameWallet && {
+      [KV.accounts]: [{ index: 0, address: r.address, label: tr('账户 {0}', { 0: 1 }) }],
+      [KV.backupConfirmed]: false,
+    }),
+  }, replace);
+  try {
+    await unlock(password);
+  } finally {
+    if (replace) await globalThis.chrome?.runtime?.sendMessage({ type: 'event', event: 'walletReplaced' }).catch(() => {});
+  }
+  await audit('wallet-ui', 'importKeystore', r.address).catch(() => {});
   return { address: r.address, sameWallet, replaced: exists && !sameWallet, weakPassword: !!newPasswordProblem(password) };
 }

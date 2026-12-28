@@ -1,3 +1,4 @@
+import { downloadJson, useFile, VerifyDownload } from '@/ui/files';
 // Keystore 文件导入导出（设置 → 备份与恢复；首次使用时也可以从 keystore 导入）。
 import { useState } from 'react';
 import { call } from '@/lib/client';
@@ -19,17 +20,9 @@ function peek(text: string): { address: string; wordCount: number; createdAt: st
 
 const short = (a: string) => (a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a);
 
-function download(fileName: string, data: unknown) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = fileName;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-}
-
 export function KeystoreSettings({ currentAddress, reload }: { currentAddress?: string; reload: () => void }) {
   const [err, setErr] = useState<unknown>();
+  const [download, setDownload] = useState<string>();
   const [open, setOpen] = useState(false);
   return (
     <div className="setting">
@@ -37,13 +30,16 @@ export function KeystoreSettings({ currentAddress, reload }: { currentAddress?: 
         <div className="title">{tr('Keystore 文件（加密）')}</div>
         <div className="desc">{tr('只含加密的助记词，用钱包密码打开（Argon2id + AES-256-GCM，抗量子）。适合换设备或重装时导入。')}</div>
         <ErrorText error={err} />
+        {download && <VerifyDownload text={download} />}
       </div>
       <button data-testid="export-keystore" onClick={async () => {
         setErr(undefined);
+        setDownload(undefined);
         try {
           const r = await call<{ fileName: string; keystore: unknown }>('exportKeystore');
-          download(r.fileName, r.keystore);
-          toast(tr('Keystore 文件已导出：{name}', { name: r.fileName }));
+          const text = JSON.stringify(r.keystore, null, 2);
+          downloadJson(r.fileName, text);
+          setDownload(text);
         } catch (e) {
           setErr(e);
         }
@@ -66,12 +62,19 @@ export function KeystoreSettings({ currentAddress, reload }: { currentAddress?: 
 /** 导入表单。currentAddress 有值表示本机已有钱包：需要当前密码，并在换成另一个钱包前确认。 */
 export function KeystoreImport({ currentAddress, onDone, onBack }: { currentAddress?: string; onDone: (r: { sameWallet: boolean; replaced: boolean; weakPassword: boolean }) => void; onBack: () => void }) {
   const [text, setText] = useState('');
-  const [name, setName] = useState('');
+
   const [pw, setPw] = useState('');
   const [cur, setCur] = useState('');
   const [ack, setAck] = useState(false);
   const [err, setErr] = useState<unknown>();
   const [busy, setBusy] = useState(false);
+  const file = useFile(16 * 1024, value => {
+    setText(value);
+    setAck(false);
+    setPw('');
+    setCur('');
+    setErr(undefined);
+  });
   const info = text ? peek(text) : null;
   const exists = !!currentAddress;
   const same = !!info && !!currentAddress && info.address.toLowerCase() === currentAddress.toLowerCase();
@@ -79,12 +82,8 @@ export function KeystoreImport({ currentAddress, onDone, onBack }: { currentAddr
   return (
     <div>
       <label style={{ marginTop: 0 }}>{tr('Keystore 文件')}</label>
-      <input type="file" accept="application/json,.json" data-testid="keystore-file" onChange={async (e) => {
-        const f = e.target.files?.[0];
-        setName(f?.name ?? '');
-        setText((await f?.text()) ?? '');
-        setAck(false);
-      }} />
+      <input {...file.input} disabled={busy} data-testid="keystore-file" />
+      {file.error}
       {text && !info && <p className="err small">{tr('这不是本钱包导出的 keystore 文件')}</p>}
       {info && (
         <p className="hint" data-testid="keystore-info">
@@ -127,7 +126,7 @@ export function KeystoreImport({ currentAddress, onDone, onBack }: { currentAddr
           }
         }}>{busy ? tr('正在导入…') : needAck ? tr('替换并导入') : tr('导入')}</button>
       </div>
-      {name && <p className="hint small">{name}</p>}
+
     </div>
   );
 }

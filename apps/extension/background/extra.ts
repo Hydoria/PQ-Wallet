@@ -65,6 +65,8 @@ export async function routeExtra(type: string, msg: any, caller: Caller): Promis
       const { planId } = await btc.btcImportPsbt({ psbt: msg.psbt, broadcast: !!msg.broadcast, source: { kind: 'wallet-ui', origin: 'extension' } });
       return { planId };
     }
+    case 'btcReadSigned':
+      return btc.btcReadSigned(String(msg.planId));
     case 'btcBroadcast':
       return btc.btcBroadcast(String(msg.planId)).then(() => ({ ok: true }));
     case 'btcFees':
@@ -163,7 +165,7 @@ export async function routeExtra(type: string, msg: any, caller: Caller): Promis
     case 'safeExportVault':
       return safe.exportVault(msg.vault);
     case 'safeBackupDone':
-      return safe.markBackedUp(msg.vault);
+      return safe.markBackedUp(msg.vault, msg.revision);
     case 'safeForget':
       return safe.forgetVault(msg.vault);
     default:

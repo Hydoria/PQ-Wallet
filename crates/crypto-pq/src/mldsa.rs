@@ -223,7 +223,7 @@ impl Default for Fips204MlDsa {
         Self {
             desc: ProviderDescriptor {
                 provider_id: "fips204",
-                implementation_version: "0.5.0",
+                implementation_version: "0.5.2",
                 platform: PLATFORM,
                 suites: F_SUITES,
             },

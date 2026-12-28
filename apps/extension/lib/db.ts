@@ -2,7 +2,7 @@
 // 所有扩展页面与后台共用同一数据库（同源）；写操作集中在后台，页面只读（确认窗口除外：只读）。
 
 const DB_NAME = 'pqw';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const STORES = {
   kv: 'kv',
@@ -21,7 +21,20 @@ let dbp: Promise<IDBDatabase> | null = null;
 export function openDb(): Promise<IDBDatabase> {
   dbp ??= new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = () => {
+    req.onupgradeneeded = event => {
+      if (event.oldVersion === 1) {
+        const rows = req.transaction!.objectStore(STORES.audit).openCursor(null, 'prev');
+        let count = 0;
+        rows.onsuccess = () => {
+          const cursor = rows.result;
+          if (!cursor) return;
+          const row = cursor.value;
+          if (++count > 1000) cursor.delete();
+          else cursor.update({ ...row, actor: redactUrls(String(row.actor)), detail: redactUrls(String(row.detail)).slice(0, 500) });
+          cursor.continue();
+        };
+        return;
+      }
       const db = req.result;
       db.createObjectStore(STORES.kv);
       db.createObjectStore(STORES.plans, { keyPath: 'planId' });
@@ -34,7 +47,10 @@ export function openDb(): Promise<IDBDatabase> {
       db.createObjectStore(STORES.conversations, { keyPath: 'id' });
       db.createObjectStore(STORES.pages, { keyPath: 'id' });
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      req.result.onversionchange = () => { req.result.close(); dbp = null; };
+      resolve(req.result);
+    };
     req.onerror = () => reject(req.error);
   });
   return dbp;
@@ -103,6 +119,7 @@ export async function update<T>(store: StoreName, key: IDBValidKey, fn: (cur: T 
     let next: T;
     r.onsuccess = () => {
       next = fn(r.result as T | undefined);
+      if (next === undefined) return;
       if (os.keyPath === null) os.put(next, key);
       else os.put(next);
     };
@@ -142,5 +159,64 @@ export async function kvSet(k: string, v: unknown): Promise<void> {
 }
 
 export async function audit(actor: string, action: string, detail: string): Promise<void> {
-  await put(STORES.audit, { at: Date.now(), actor, action, detail: detail.slice(0, 500) });
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORES.audit, 'readwrite');
+    const store = tx.objectStore(STORES.audit);
+    const add = store.add({ at: Date.now(), actor: redactUrls(actor), action, detail: redactUrls(detail).slice(0, 500) });
+    add.onsuccess = () => {
+      const id = Number(add.result);
+      if (id > 1000) store.delete(IDBKeyRange.upperBound(id - 1000));
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+export function redactUrls(text: string) {
+  return text.replace(/https?:\/\/[^\s]+/gi, raw => {
+    try { return new URL(raw).origin; } catch { return '[URL]'; }
+  });
+}
+
+// 保留活动摘要。EVM 的已签字节用于构建摘要与解码历史调用，终态后保留 30 天。
+// 在一个读写事务中重新判断状态，避免与新提交、重置竞争。
+export async function pruneHistory(now = Date.now()) {
+  const db = await openDb();
+  const cutoff = now - 30 * 86400_000;
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction([STORES.plans, STORES.executions, STORES.kv], 'readwrite');
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+    const kv = tx.objectStore(STORES.kv);
+    const actions = kv.get(KV.hydoriaActions);
+    actions.onsuccess = () => {
+      const rows = actions.result;
+      if (!Array.isArray(rows)) return;
+      let changed = false;
+      for (const row of rows) {
+        if (row.frame && ['executed', 'expired', 'refused'].includes(row.state)) {
+          row.frame = '';
+          changed = true;
+        }
+      }
+      if (changed) kv.put(rows, KV.hydoriaActions);
+    };
+    for (const name of [STORES.plans, STORES.executions]) {
+      const request = tx.objectStore(name).openCursor();
+      request.onsuccess = () => {
+        const c = request.result;
+        if (!c) return;
+        const row = c.value;
+        if (name === STORES.plans) {
+          if (['expired', 'rejected', 'awaiting'].includes(row.status) && row.expiresAt * 1000 < cutoff) c.delete();
+        } else if ((row.chain === 'btc' || row.updatedAt < cutoff) && !row.hold && ['finalized', 'failed', 'dropped'].includes(row.status) && (row.raw !== '0x' || row.signedPsbt)) {
+          delete row.signedPsbt;
+          row.raw = '0x';
+          c.update(row);
+        }
+        c.continue();
+      };
+    }
+  });
 }

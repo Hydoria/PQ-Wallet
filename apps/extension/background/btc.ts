@@ -1,5 +1,6 @@
 // Bitcoin（X7，ADR-009）：Esplora 查询、地址发现（间隔上限 20）、选币、计划构建、签名后广播与状态跟踪。
 // 地址默认 P2WPKH（花费前不暴露公钥）；P2TR 在链上暴露公钥，界面标注。金额一律用聪（bigint / 十进制字符串）。
+import { b64, fromB64 } from '../lib/hex';
 import { loadCore } from '../lib/core';
 import { KV, STORES, audit, get, getAll, kvGet, kvSet, put, update } from '../lib/db';
 import { rpcUrlAllowed } from '../lib/networks';
@@ -388,11 +389,45 @@ async function importPsbt(o: { psbt: string; broadcast: boolean; source: Request
   return storeBtcPlan(btc, o.source, feeRate, undefined, { original: text, broadcast: !!o.broadcast });
 }
 
+async function protectHold(e: Execution) {
+  const plaintext = b64(new TextEncoder().encode(JSON.stringify({ raw: e.raw, signedPsbt: e.signedPsbt })));
+  const { sealed } = await signer<{ sealed: string }>({ op: 'seal', label: 'btc-held', context: e.planId, plaintext });
+  if (!sealed) throw new Error('SEAL_INPUT');
+  e.sealedHold = sealed;
+  e.raw = '0x';
+  delete e.signedPsbt;
+}
+
+async function openHold(e: Execution): Promise<Pick<Execution, 'raw' | 'signedPsbt'>> {
+  if (!e.sealedHold) return { raw: e.raw, signedPsbt: e.signedPsbt };
+  const r = await signer<{ plaintext: string }>({ op: 'open', label: 'btc-held', context: e.planId, sealed: e.sealedHold });
+  return JSON.parse(new TextDecoder().decode(fromB64(r.plaintext)));
+}
+
+export async function migrateHeldTransactions() {
+  for (const e of await getAll<Execution>(STORES.executions)) {
+    if (e.chain !== 'btc' || !e.hold || e.sealedHold) continue;
+    const raw = e.raw;
+    await protectHold(e);
+    await update<Execution | undefined>(STORES.executions, e.planId, current =>
+      current?.hold && current.raw === raw && current.signedPsbt ? e : current);
+  }
+}
+
+export async function btcReadSigned(planId: string) {
+  const e = await get<Execution>(STORES.executions, planId);
+  if (!e || e.chain !== 'btc' || !e.hold || !e.sealedHold) throw new Error('NOT_BROADCASTABLE');
+  return (await openHold(e)).signedPsbt;
+}
+
 /** 广播此前只签名未广播（导入 PSBT 时选择）的交易。 */
 export async function btcBroadcast(planId: string): Promise<void> {
   const e = await get<Execution>(STORES.executions, planId);
   if (!e || e.chain !== 'btc' || e.status !== 'signed') throw new Error('NOT_BROADCASTABLE');
-  await save(e, { hold: false });
+  const epoch = walletEpoch();
+  const signed = await openHold(e);
+  if (epoch !== walletEpoch()) throw new Error('LOCKED');
+  await save(e, { ...signed, sealedHold: undefined, hold: false });
   await audit('wallet-ui', 'btcBroadcast', planId);
   await submitBtc(planId);
 }
@@ -427,6 +462,7 @@ export async function approveBtc(p: BtcPlan, proof: object): Promise<{ txid: str
     // 导入的 PSBT：用签好的交易终结原 PSBT（核对未签部分一致）
     ex.signedPsbt = core.btc_psbt_finalize(p.psbt.original, r.raw);
     ex.hold = !p.psbt.broadcast;
+    if (ex.hold) await protectHold(ex);
   }
   await put(STORES.executions, ex); // 广播前持久化（架构 §9）
   if (!ex.hold) void submitBtc(p.planId);
@@ -443,13 +479,17 @@ function notify(planId: string) {
 
 async function save(e: Execution, patch: Partial<Execution>) {
   Object.assign(e, patch, { updatedAt: Date.now() });
+  if (!e.hold && ['finalized', 'failed', 'dropped'].includes(e.status)) {
+    e.raw = '0x';
+    delete e.signedPsbt;
+  }
   await put(STORES.executions, e);
   notify(e.planId);
 }
 
 export async function submitBtc(planId: string): Promise<void> {
   const e = await get<Execution>(STORES.executions, planId);
-  if (!e || e.chain !== 'btc' || e.hold || !['signed', 'unknown'].includes(e.status)) return;
+  if (!e || e.chain !== 'btc' || e.hold || e.sealedHold || !['signed', 'unknown'].includes(e.status)) return;
   const cfg = await btcConfig();
   if (`btc:${cfg.network}` !== e.networkId) return;
   try {

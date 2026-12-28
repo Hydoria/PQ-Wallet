@@ -25,7 +25,7 @@ describe('弹窗权限', () => {
       'createWallet', 'importWallet', 'confirmBackup', 'exportMnemonic', 'exportBackup', 'importBackup', 'resetWallet', 'changePassword',
       'registerAuthenticator', 'setSettings', 'addNetwork', 'removeNetwork', 'addAccount', 'renameAccount', 'addRecipient', 'removeRecipient',
       'revokeConnection', 'switchConnection', 'setAiConfig', 'audit', 'createPqCredential',
-      'btcExportPsbt', 'btcImportPsbt', 'btcBroadcast',
+      'btcExportPsbt', 'btcImportPsbt', 'btcBroadcast', 'btcReadSigned',
       'safePrepare', 'safeDeploy', 'safePropose', 'safeSign', 'safeExecute', 'safeManage', 'safeImport', 'safeExport', 'safeForget', 'safeReject',
       'safeExportVault', 'safeBackupDone', 'safeMemberExport', 'safeRecoveryMember',
       'hydoriaAddNetwork', 'hydoriaRemoveNetwork',

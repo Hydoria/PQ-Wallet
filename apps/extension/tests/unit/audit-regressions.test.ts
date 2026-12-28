@@ -183,7 +183,7 @@ const canonical = (v: any): string => Array.isArray(v) ? '[' + v.map(canonical).
 /** v2 备份：改过字段后用同一“种子”重新算认证码（模拟持有助记词的本人） */
 async function backup(over: Record<string, unknown> = {}) {
   await kvSet(KV.vault, 'encrypted-test-vault');
-  const b = { ...await exportBackup(), ...over };
+  const b = { ...JSON.parse(Buffer.from((await exportBackup()).sealed, "base64").toString()), ...over };
   const { integrity: _, ...body } = b;
   b.integrity = { alg: 'hmac-sha-256', digest: fakeMac('pqw-backup-v2|' + canonical(body)) };
   for (const s of Object.values(STORES)) await clear(s);
@@ -192,7 +192,7 @@ async function backup(over: Record<string, unknown> = {}) {
 /** v1 旧版备份：只有不带密钥的 SHA-256 */
 async function backupV1(over: Record<string, unknown> = {}) {
   await kvSet(KV.vault, 'encrypted-test-vault');
-  const b = { ...await exportBackup(), formatVersion: 1, ...over } as any;
+  const b = { ...JSON.parse(Buffer.from((await exportBackup()).sealed, "base64").toString()), formatVersion: 1, ...over } as any;
   const { integrity: _, ...body } = b;
   b.integrity = { alg: 'sha-256', digest: '0x' + Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pqw-backup-v1|' + canonical(body)))).toString('hex') };
   for (const s of Object.values(STORES)) await clear(s);
@@ -216,17 +216,16 @@ it('审计 L-4/L-5：读到旧格式的 AI 对话时校验 ID 并按新格式重
 });
 
 describe('审计 M-2：备份文件用助记词派生的认证码防篡改', () => {
-  it('导出 v2，认证码由签名 Worker 计算', async () => {
+  it('v3 仅含加密密钥库和认证密文，使用独立用途标签', async () => {
     await kvSet(KV.vault, 'encrypted-test-vault');
     const b = await exportBackup();
-    expect(b.formatVersion).toBe(2);
-    expect(b.integrity.alg).toBe('hmac-sha-256');
-    const { integrity: _, ...body } = b;
-    expect(b.integrity.digest).toBe(fakeMac('pqw-backup-v2|' + canonical(body)));
+    expect(b.formatVersion).toBe(3);
+    expect(Object.keys(b).sort()).toEqual(['format', 'formatVersion', 'sealed', 'vault']);
+    expect(mocks.signer).toHaveBeenCalledWith(expect.objectContaining({ op: 'seal', label: 'wallet-backup-v3' }));
   });
   it('钱包锁定时不能导出（算不出认证码）', async () => {
     await kvSet(KV.vault, 'encrypted-test-vault');
-    mocks.signer.mockImplementation(async (m) => { if (m.op === 'backupMac') throw new Error('LOCKED'); return {}; });
+    mocks.signer.mockImplementation(async (m) => { if (m.op === 'seal') throw new Error('LOCKED'); return {}; });
     await expect(exportBackup()).rejects.toThrow('LOCKED');
   });
   it('改了网络等非秘密字段、重算不带密钥的摘要也无法通过，且不落盘', async () => {
@@ -304,6 +303,7 @@ it('审计 11：存储裁剪不能裁掉本轮返回给界面的回答', async (
   const answer = 'answer'.repeat(300);
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: answer } }] }))));
   const r = await chatSend('c', 'question');
+  expect(fetch).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ redirect: 'error' }));
   expect(r.messages).toEqual([{ role: 'user', text: 'question' }, { role: 'assistant', text: answer, toolCalls: [] }]);
   const saved = await get<{ sealed: string }>(STORES.conversations, 'c');
   const decoded = JSON.parse(Buffer.from(saved!.sealed, 'base64').toString());
@@ -440,4 +440,138 @@ it.each(['edit', 'delete', 'clear'])('旧对话重新封装期间发生 %s，迁
   await chatGet(c.id);
   expect(mocks.signer).toHaveBeenCalledWith(expect.objectContaining({ op: 'seal', context: c.id }));
   expect(await get(STORES.conversations, c.id)).toEqual(action === 'edit' ? edited : undefined);
+});
+
+it('服务地址或提供商改变后不会沿用 AI 密钥，模型切换可保留', async () => {
+  const { setAiConfig } = await import('../../background/ai');
+  const cfg = { provider: 'openai', model: 'm', baseUrl: 'https://one.invalid/v1/', disclosureAccepted: true };
+  const save = () => setAiConfig({ ...cfg, apiKey: 'test-secret' });
+  await save();
+  expect(await kvGet(KV.aiKey)).toMatchObject({ context: expect.any(String) });
+  expect((await setAiConfig({ ...cfg, baseUrl: 'https://one.invalid/v1', model: 'm2' })).hasKey).toBe(true);
+  for (const patch of [{ provider: 'anthropic' }, { baseUrl: 'https://two.invalid' }, { clearKey: true }]) {
+    await save();
+    expect((await setAiConfig({ ...cfg, ...patch })).hasKey).toBe(false);
+    expect(await kvGet(KV.aiKey)).toBeUndefined();
+  }
+  await expect(setAiConfig({ ...cfg, baseUrl: 'https://one.invalid/?key=test' })).rejects.toThrow('AI_URL_NOT_ALLOWED');
+});
+
+it('旧 v1 只恢复重新派生的账户，不使用来源不明的标签、网络或收款人', async () => {
+  await importBackup(await backupV1({ accounts: [{ index: 0, address: A, label: 'forged' }], recipients: [{address:B}], networks: [net] }), 'pw');
+  expect(await kvGet(KV.networks)).toEqual([]);
+  expect(await getAll(STORES.recipients)).toEqual([]);
+  expect(JSON.stringify(await kvGet(KV.accounts))).not.toContain('forged');
+});
+
+it('备份恢复完整保留超过旧上限的收款人、代币和网络', async () => {
+  const recipients = Array.from({ length: 501 }, (_, i) => ({ address: '0x' + (i + 1).toString(16).padStart(40, '0'), label: String(i) }));
+  const tokens = recipients.map(r => ({ ...r, decimals: 18, symbol: 'T', networkId: net.id }));
+  const networks = tokens.slice(0, 51).map((_, i) => ({ ...net, id: 'eip155:' + (i + 1), chainId: i + 1 }));
+  await importBackup(await backup({ recipients, tokens, networks }), 'pw');
+  expect(await getAll(STORES.recipients)).toHaveLength(501);
+  expect(await kvGet(KV.tokens)).toEqual(tokens);
+  expect(await kvGet(KV.networks)).toEqual(networks);
+});
+
+it('超过可恢复上限时拒绝导出，不生成无法恢复的文件', async () => {
+  await kvSet(KV.vault, 'vault');
+  await kvSet(KV.tokens, [{ symbol: 'x'.repeat(4 * 1024 * 1024) }]);
+  await expect(exportBackup()).rejects.toThrow('BACKUP_TOO_LARGE');
+});
+
+it('生命周期写入拒绝过时快照，重置事务中断时跨表回滚', async () => {
+  const { commitVault, resetWallet } = await import('../../background/wallet');
+  await kvSet(KV.vault, 'old');
+  await put(STORES.recipients, { address: A });
+  await expect(commitVault(undefined, { [KV.vault]: 'new' })).rejects.toThrow();
+  await expect(commitVault('stale', { [KV.vault]: 'new' })).rejects.toThrow();
+  const clearStore = IDBObjectStore.prototype.clear;
+  vi.spyOn(IDBObjectStore.prototype, 'clear').mockImplementation(function (this: IDBObjectStore) {
+    const req = clearStore.call(this);
+    if (this.name === STORES.recipients) req.onsuccess = () => this.transaction.abort();
+    return req;
+  });
+  await expect(resetWallet()).rejects.toThrow();
+  expect(await kvGet(KV.vault)).toBe('old');
+  expect(await getAll(STORES.recipients)).toHaveLength(1);
+});
+
+it('审计日志不记录 URL 的凭据、路径或查询参数', async () => {
+  const { audit } = await import('../../lib/db');
+  await audit('https://secret@one.invalid', 'set', 'RPC https://two.invalid/secret?key=secret');
+  expect(await getAll(STORES.audit)).toMatchObject([{ actor: 'https://one.invalid', detail: 'RPC https://two.invalid' }]);
+});
+
+it('旧的待广播 PSBT 解锁后迁移，普通记录中不再有原文', async () => {
+  const { migrateHeldTransactions, btcReadSigned } = await import('../../background/btc');
+  await put(STORES.executions, execution({ chain: 'btc', status: 'signed', hold: true, signedPsbt: 'fixture' }));
+  await migrateHeldTransactions();
+  const row = await get<Execution>(STORES.executions, 'e');
+  expect(row?.raw).toBe('0x');
+  expect(row?.signedPsbt).toBeUndefined();
+  expect(await btcReadSigned('e')).toBe('fixture');
+});
+
+it('选择文件先检查字节数，过时读操作和取消都不能回填', async () => {
+  const { LatestFile } = await import('../../ui/files');
+  const reader = new LatestFile();
+  const apply = vi.fn(), fail = vi.fn(), text = vi.fn();
+  await reader.read({ size: 5, text } as unknown as File, 4, apply, fail);
+  expect(text).not.toHaveBeenCalled();
+  expect(fail).toHaveBeenCalledOnce();
+  let finish!: (value: string) => void;
+  const slow = { size: 3, text: () => new Promise<string>(resolve => { finish = resolve; }) } as File;
+  const first = reader.read(slow, 4, apply, fail);
+  await reader.read(new File(['new'], 'ok'), 4, apply, fail);
+  finish('old');
+  await first;
+  expect(apply).toHaveBeenLastCalledWith('new');
+  const pending = reader.read(slow, 4, apply, fail);
+  reader.cancel();
+  finish('old');
+  await pending;
+  expect(apply).not.toHaveBeenCalledWith('old');
+});
+
+it('保险箱只改门槛也会使旧备份失效', async () => {
+  const { vaultBackupKey, vaultNeedsBackup } = await import('../../lib/vault-recovery');
+  const v = { threshold: 1, members: [{ adapter: A }, { adapter: B }] };
+  expect(vaultNeedsBackup({ ...v, threshold: 2, backup: { key: vaultBackupKey(v) } })).toBe(true);
+});
+
+it('清理只移除终态签名和过期草稿，保留待重播交易', async () => {
+  const { pruneHistory } = await import('../../lib/db');
+  await put(STORES.executions, execution({ status: 'finalized', signedPsbt: 'signed' }));
+  await put(STORES.executions, execution({ planId: 'pending', status: 'unknown' }));
+  await put(STORES.executions, execution({ planId: 'recent', status: 'finalized', updatedAt: Date.now() }));
+  await put(STORES.plans, { ...plan('old', 1), expiresAt: 1 });
+  await put(STORES.plans, plan('open'));
+  await pruneHistory();
+  const done = await get<Execution>(STORES.executions, 'e');
+  expect(done?.raw).toBe('0x');
+  expect(done?.signedPsbt).toBeUndefined();
+  expect((await get<Execution>(STORES.executions, 'pending'))?.raw).toBe('0xab');
+  expect((await get<Execution>(STORES.executions, 'recent'))?.raw).toBe('0xab');
+  expect(await getAll(STORES.plans)).toMatchObject([{ planId: 'open' }]);
+});
+
+it.each(['create', 'import', 'changePassword'])('%s 最后一笔写入中断后不能留下部分新钱包', async op => {
+  const { createWallet, importWallet, changePassword } = await import('../../background/wallet');
+  const password = 'R!ver-Lantern-774';
+  const old = op === 'changePassword' ? 'old-vault' : undefined;
+  if (old) await kvSet(KV.vault, old);
+  mocks.signer.mockImplementation(async m => m.op === 'addresses' ? { addresses: [B] } : { vault: 'new-vault' });
+  const putRow = IDBObjectStore.prototype.put;
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+    const request = putRow.call(this, value, key);
+    if (key === (old ? KV.vault : KV.accounts)) request.onsuccess = () => this.transaction.abort();
+    return request;
+  });
+  const task = op === 'create' ? createWallet(password) : old ? changePassword('old-password', password) : importWallet('test fixture', password);
+  await expect(task).rejects.toThrow('KEYSTORE_WRITE_FAILED');
+  expect(await kvGet(KV.vault)).toBe(old);
+  expect(await kvGet(KV.backupConfirmed)).toBeUndefined();
+  expect(await kvGet(KV.accounts)).toEqual([{ index: 0, address: A, label: 'A' }]);
+  if (!old) expect(mocks.signer).toHaveBeenLastCalledWith({ op: 'lock' });
 });

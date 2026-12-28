@@ -23,10 +23,10 @@ export function vaultRecoverySteps(): string[] {
 }
 
 /** 成员集合的标识：成员变了，旧备份就不能用来恢复。 */
-export function vaultBackupKey(v: { members: { adapter: string }[] }): string {
-  return v.members.map((m) => m.adapter.toLowerCase()).sort().join(',');
+export function vaultBackupKey(v: { threshold?: number; members: { adapter: string }[] }): string {
+  return (v.threshold === undefined ? '' : v.threshold + ':') + v.members.map((m) => m.adapter.toLowerCase()).sort().join(',');
 }
 
-export function vaultNeedsBackup(v: { members: { adapter: string }[]; backup?: { key: string } }): boolean {
+export function vaultNeedsBackup(v: { threshold?: number; members: { adapter: string }[]; backup?: { key: string } }): boolean {
   return !v.backup || v.backup.key !== vaultBackupKey(v);
 }

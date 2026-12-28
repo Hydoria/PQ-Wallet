@@ -3,7 +3,7 @@ import { BUILTIN_NETWORKS, rpcUrlAllowed } from '../lib/networks';
 import { isEvmAddress } from '../lib/address-safety';
 import { loadCore } from '../lib/core';
 import { KV, STORES, audit, getAll, kvGet, kvSet, openDb } from '../lib/db';
-import { bytesToHex, fromB64 } from '../lib/hex';
+import { b64, bytesToHex, fromB64 } from '../lib/hex';
 import { sanitizeText } from '../lib/text-safety';
 import type { Account, Network, Recipient, Token } from '../lib/types';
 import { accounts, customNetworks, getSettings, settingsWithPatch, type Settings } from './settings';
@@ -90,10 +90,9 @@ export async function createPqCredential(suite: unknown): Promise<PqCredential> 
 }
 
 // ---------------------------------------------------------------------------
-// 备份文件：只含加密后的密钥库与非秘密的配置。
-// - v2（当前）：完整性为带密钥的认证码，密钥由助记词派生（HKDF-SHA-256），只有持有同一助记词的人才能算出；
-//   网络、收款人等非秘密字段被改动后无法重新生成有效的认证码（审计 M-2）。
-// - v1（旧版，只读）：完整性只是不带密钥的 SHA-256，只能发现损坏，挡不住有意篡改；恢复时给出提示。
+// v3：外层只含版本、加密密钥库和密文。密文复用 v2 的数据结构并绑定密钥库。
+// v2（只读）：校验种子派生的认证码，配置为明文。
+// v1（只读）：SHA-256 只能发现损坏，仅恢复密钥和派生账户。
 // ---------------------------------------------------------------------------
 
 export interface BackupV1 {
@@ -146,7 +145,12 @@ export function sameHex(a: string, b: string): boolean {
   return d === 0;
 }
 
-export async function exportBackup(): Promise<BackupV1> {
+// v3 只暴露解锁必需的加密密钥库。其余数据与该密钥库的副本一起认证加密。
+interface BackupV3 { format: 'pqw-backup'; formatVersion: 3; vault: string; sealed: string }
+export const MAX_BACKUP_BYTES = 6 * 1024 * 1024;
+const backupLabel = 'wallet-backup-v3';
+
+export async function exportBackup(): Promise<BackupV3> {
   const vault = await kvGet<string>(KV.vault);
   if (!vault) throw new Error('NO_WALLET');
   const s = await getSettings();
@@ -163,12 +167,15 @@ export async function exportBackup(): Promise<BackupV1> {
     settings: { networkId: s.networkId, idleMinutes: s.idleMinutes, showTestnets: s.showTestnets },
     safeVaults: await (await import('./safe')).allVaultBackups(),
   };
-  const digest = await backupMac(body);
+  const bytes = new TextEncoder().encode(JSON.stringify(body));
+  if (bytes.length > 4 * 1024 * 1024) throw new Error('BACKUP_TOO_LARGE');
+  const { sealed } = await signer<{ sealed: string }>({ op: 'seal', label: backupLabel, plaintext: b64(bytes) });
+  const file: BackupV3 = { format: 'pqw-backup', formatVersion: 3, vault, sealed };
+  if (!sealed || new Blob([JSON.stringify(file, null, 2)]).size > MAX_BACKUP_BYTES) throw new Error('BACKUP_TOO_LARGE');
+  if (vault !== await kvGet(KV.vault)) throw new Error('WALLET_CHANGED');
   await audit('wallet-ui', 'exportBackup', '');
-  return { ...body, integrity: { alg: BACKUP_MAC_ALG, digest } };
+  return file;
 }
-
-const MAX_BACKUP_CHARS = 512 * 1024;
 
 /** 恢复：只在本机没有钱包时允许；校验完整性；用密码解锁后重新派生地址并与备份核对。 */
 export async function importBackup(text: unknown, password: unknown): Promise<{ accounts: number; pqCredentials: number; warnings: string[] }> {
@@ -178,40 +185,54 @@ export async function importBackup(text: unknown, password: unknown): Promise<{ 
 
 async function restoreBackup(text: unknown, password: unknown): Promise<{ accounts: number; pqCredentials: number; warnings: string[] }> {
   if (await hasWallet()) throw new Error('WALLET_EXISTS');
-  if (typeof text !== 'string' || text.length > MAX_BACKUP_CHARS) throw new Error('BACKUP_FORMAT');
-  let b: BackupV1;
+  if (typeof text !== 'string' || text.length > MAX_BACKUP_BYTES || new Blob([text]).size > MAX_BACKUP_BYTES) throw new Error('BACKUP_FORMAT');
+  let b: BackupV1 | BackupV3;
   try {
     b = JSON.parse(text);
   } catch {
     throw new Error('BACKUP_FORMAT');
   }
   if (b?.format !== 'pqw-backup') throw new Error('BACKUP_FORMAT');
-  if (b.formatVersion !== 1 && b.formatVersion !== BACKUP_FORMAT_VERSION) throw new Error('BACKUP_VERSION_UNSUPPORTED');
-  const { integrity: integ, ...body } = b;
+  const encrypted = b.formatVersion === 3;
   const legacy = b.formatVersion === 1;
-  if (legacy) {
-    if (integ?.alg !== 'sha-256' || integ.digest !== (await integrity(body))) throw new Error('BACKUP_INTEGRITY');
-  } else if (integ?.alg !== BACKUP_MAC_ALG || typeof integ.digest !== 'string') {
-    throw new Error('BACKUP_INTEGRITY');
-  }
-  if (typeof b.vault !== 'string' || !Array.isArray(b.accounts) ||
-      b.accounts.some((a) => !a || !Number.isInteger(a.index) || a.index < 0 || a.index >= 20 || !isEvmAddress(a.address)) ||
-      ['recipients', 'networks', 'tokens', 'pqCredentials', 'safeVaults'].some((k) => b[k as keyof BackupV1] !== undefined && !Array.isArray(b[k as keyof BackupV1])) ||
-      (b.settings != null && (typeof b.settings !== 'object' || Array.isArray(b.settings)))) throw new Error('BACKUP_FORMAT');
-
+  if (!encrypted && !legacy && b.formatVersion !== 2) throw new Error('BACKUP_VERSION_UNSUPPORTED');
+  if (typeof b.vault !== 'string' || !b.vault || b.vault.length > 16384) throw new Error('BACKUP_FORMAT');
+  const unlock = () => signer({ op: 'unlock', vault: b.vault, password: String(password ?? ''), idleMs });
+  const idleMs = (await getSettings()).idleMinutes * 60_000;
   const warnings: string[] = [];
-  if (legacy) warnings.push(tr('这是旧版备份，只能发现损坏、不能防篡改。请核对恢复后的网络、代币和常用收款人，并重新导出一份新备份'));
   const creds: PqCredential[] = [];
   let restored: Account[];
   try {
-    // 所有可能失败的解析、派生都在落盘前完成；失败即销毁临时解锁会话。
-    await signer({ op: 'unlock', vault: b.vault, password: String(password ?? ''), idleMs: (await getSettings()).idleMinutes * 60_000 });
-    // v2：解锁后用助记词派生的密钥核对认证码，任何字段被改过都拒绝恢复
-    if (!legacy && !sameHex(await backupMac(body), integ.digest.toLowerCase())) throw new Error('BACKUP_INTEGRITY');
+    if (b.formatVersion === 3) {
+      if (Object.keys(b).length !== 4 || typeof b.sealed !== 'string') throw new Error('BACKUP_INTEGRITY');
+      await unlock();
+      try {
+        const r = await signer<{ plaintext: string; legacy?: boolean }>({ op: 'open', label: backupLabel, sealed: b.sealed });
+        const payload = JSON.parse(new TextDecoder().decode(fromB64(r.plaintext)));
+        if (r.legacy || payload.format !== b.format || payload.formatVersion !== 2 || payload.vault !== b.vault) throw new Error();
+        b = payload as BackupV1;
+      } catch { throw new Error('BACKUP_INTEGRITY'); }
+    }
+    const decoded = b;
+    const { integrity: integ, ...body } = b;
+    if (legacy && (integ?.alg !== 'sha-256' || integ.digest !== (await integrity(body)))) throw new Error('BACKUP_INTEGRITY');
+    if (!legacy && !encrypted && (integ?.alg !== BACKUP_MAC_ALG || typeof integ.digest !== 'string')) throw new Error('BACKUP_INTEGRITY');
+    if (typeof b.vault !== 'string' || !Array.isArray(b.accounts) ||
+        b.accounts.some((a) => !a || !Number.isInteger(a.index) || a.index < 0 || a.index >= 20 || !isEvmAddress(a.address)) ||
+        ['recipients', 'networks', 'tokens', 'pqCredentials', 'safeVaults'].some((k) => decoded[k as keyof BackupV1] !== undefined && !Array.isArray(decoded[k as keyof BackupV1])) ||
+        (b.settings != null && (typeof b.settings !== 'object' || Array.isArray(b.settings)))) throw new Error('BACKUP_FORMAT');
+
+    if (!encrypted) await unlock();
+    if (!legacy && !encrypted && !sameHex(await backupMac(body), integ.digest.toLowerCase())) throw new Error('BACKUP_INTEGRITY');
+    if (legacy) {
+      warnings.push(tr('旧版备份仅恢复密钥和派生账户，请手动核对并添加网络、代币、收款人和保险箱。'));
+      b = { ...b, accounts: b.accounts.map(a => ({ ...a, label: '' })), networks: [], tokens: [], recipients: [], safeVaults: [], settings: {}, pqCredentials: [] };
+    }
+    if (b.accounts.length > 20 || b.accounts.some((a, i) => a.index !== i)) throw new Error('BACKUP_FORMAT');
     const n = Math.min(Math.max(b.accounts.length, 1), 20);
     const r = await signer<{ addresses: string[] }>({ op: 'addresses', indices: [...Array(n).keys()] });
     restored = r.addresses.map((address, index) => {
-      const prev = b.accounts.find((a) => a.index === index);
+      const prev = legacy ? undefined : decoded.accounts.find((a) => a.index === index);
       if (prev && prev.address.toLowerCase() !== address.toLowerCase()) warnings.push(tr('账户 {0} 地址与备份记录不一致，以重新派生的结果为准', { 0: index + 1 }));
       return { index, address, label: sanitizeText(prev?.label, 40) || tr('账户 {0}', { 0: index + 1 }) };
     });
@@ -231,12 +252,14 @@ async function restoreBackup(text: unknown, password: unknown): Promise<{ accoun
       if (fp !== c.fingerprint) warnings.push(tr('后量子凭证 {suite}#{account} 指纹不一致', { suite: c.suite, account: c.account }));
       creds.push({ id: crypto.randomUUID(), suite: c.suite, account: c.account, publicKey: pk.publicKey, fingerprint: fp, createdAt: Date.now() });
     }
-    const recipients: Recipient[] = (b.recipients ?? []).slice(0, 500).filter((x) => x && isEvmAddress(x.address))
+    const recipients: Recipient[] = (b.recipients ?? []).filter((x) => x && isEvmAddress(x.address))
       .map((x) => ({ address: x.address, label: sanitizeText(x.label, 40), addedAt: Date.now(), uses: 0 }));
-    const networks = (b.networks ?? []).slice(0, 50).filter((x) => x && typeof x.id === 'string' && Number.isSafeInteger(x.chainId) && x.chainId > 0 &&
+    const networks = (b.networks ?? []).filter((x) => x && typeof x.id === 'string' && Number.isSafeInteger(x.chainId) && x.chainId > 0 &&
       typeof x.name === 'string' && typeof x.nativeSymbol === 'string' && Array.isArray(x.rpcUrls) && x.rpcUrls.length > 0 && x.rpcUrls.every(rpcUrlAllowed));
-    const tokens = (b.tokens ?? []).slice(0, 500).filter((x) => x && isEvmAddress(x.address) && typeof x.networkId === 'string' &&
+    const tokens = (b.tokens ?? []).filter((x) => x && isEvmAddress(x.address) && typeof x.networkId === 'string' &&
       typeof x.symbol === 'string' && Number.isInteger(x.decimals) && x.decimals >= 0 && x.decimals <= 255);
+    if (recipients.length !== (b.recipients ?? []).length || networks.length !== (b.networks ?? []).length ||
+        tokens.length !== (b.tokens ?? []).length || new Set(recipients.map(r => r.address.toLowerCase())).size !== recipients.length) throw new Error('BACKUP_FORMAT');
     const settings = settingsWithPatch(await getSettings(), b.settings ?? {}, [...BUILTIN_NETWORKS, ...networks]);
     const entries: [string, unknown][] = [
       [KV.vault, b.vault], [KV.accounts, restored], [KV.backupConfirmed, true], [KV.pqCredentials, creds],
@@ -262,7 +285,7 @@ async function restoreBackup(text: unknown, password: unknown): Promise<{ accoun
   }
   // 保险箱：逐个按链上成员核对后登记，并用助记词找回本机的成员密钥；连不上网络时给出提示，之后可用保险箱备份文件导入
   let failed = 0;
-  for (const t of (Array.isArray(b.safeVaults) ? b.safeVaults : []).slice(0, 20)) {
+  for (const t of b.safeVaults ?? []) {
     try {
       await (await import('./safe')).importProposal(t);
     } catch {

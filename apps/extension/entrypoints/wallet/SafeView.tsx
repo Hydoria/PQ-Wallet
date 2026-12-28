@@ -1,3 +1,4 @@
+import { useFile, VerifyDownload, downloadJson as download } from '@/ui/files';
 // 抗量子保险箱界面（ADR-006 修订 2「钱包交互」）。
 // 设计原则：每一屏先说“现在是什么状态、下一步做什么”，再给按钮；术语用通俗中文，并可展开解释。
 import { useEffect, useState, type ReactNode } from 'react';
@@ -71,13 +72,7 @@ function AssetSelect({ assets, value, onChange, testid }: { assets: Asset[]; val
 
 export type VaultNav = (tab: 'vault' | 'vsend' | 'pending' | 'members') => void;
 
-function download(name: string, text: string) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
+
 
 function PayerSelect({ state, value, onChange, testid }: { state: WalletState; value: number; onChange: (n: number) => void; testid: string }) {
   return (
@@ -363,6 +358,7 @@ interface MemberState { text: string; info?: { fingerprint: string; ecdsa: strin
 /** 一位外部成员的公钥：粘贴或选文件 → 核对 → 显示指纹；测试网可本机兼任。 */
 function MemberKeyInput({ slot, value, onChange, testnet, networkId, others }: { slot: MemberSlot; value: MemberState; onChange: (v: MemberState) => void; testnet: boolean; networkId: string; others: MemberState[] }) {
   const { busy, err, run } = useBusy();
+  const file = useFile(40_000, text => onChange({ text, local: false }));
   const k = slot.toLowerCase();
   const dup = !!value.info && others.some((o) => !!o.info && value.info!.ecdsa.toLowerCase() === o.info.ecdsa.toLowerCase());
   return (
@@ -375,11 +371,11 @@ function MemberKeyInput({ slot, value, onChange, testnet, networkId, others }: {
       </div>
       {!value.local ? (
         <>
-          <textarea rows={3} value={value.text} onChange={(e) => onChange({ text: e.target.value, local: false })} data-testid={`vault-member-${k}`} spellCheck={false} placeholder={tr('粘贴对方导出的成员公钥 {"type":"pqw-safe-member", …}')} />
+          <textarea rows={3} value={value.text} onChange={(e) => file.edit(e.target.value)} data-testid={`vault-member-${k}`} spellCheck={false} placeholder={tr('粘贴对方导出的成员公钥 {"type":"pqw-safe-member", …}')} />
           <div className="row" style={{ marginTop: 8 }}>
             <button className="small" disabled={busy || !value.text.trim()} onClick={() => run(async () => { onChange({ ...value, info: await call('safeParseMember', { text: value.text }) }); })} data-testid={`vault-parse-${k}`}>{tr('核对')}</button>
             <label className="small file-btn" style={{ margin: 0 }}>
-              <input type="file" accept=".json,application/json" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (f) onChange({ text: await f.text(), local: false }); }} />
+              <input {...file.input} disabled={busy} hidden />{file.error}
               <span className="linkish">{tr('从文件导入')}</span>
             </label>
             {testnet && <button className="small ghost" disabled={busy} data-testid={`vault-${k}-local`} onClick={() => run(async () => { const r = await call<{ fingerprint: string; ecdsa: string }>('safeLocalTestMember', { networkId, slot }); onChange({ text: '', local: true, info: r }); })}>{tr('本机兼任（仅测试网）')}</button>}
@@ -485,6 +481,13 @@ function MemberKeygen() {
   const [rec, setRec] = useState<{ mnemonic: string; fingerprint: string; text: string }>();
   const [shown, setShown] = useState(false);
   const { busy, err, run } = useBusy();
+  useEffect(() => {
+    if (!shown) return;
+    const timer = setTimeout(() => setShown(false), 60_000);
+    const hide = () => { if (document.hidden) setShown(false); };
+    document.addEventListener('visibilitychange', hide);
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', hide); };
+  }, [shown]);
   const words = rec?.mnemonic.split(' ') ?? [];
   return (
     <div className="card" data-testid="vault-keygen">
@@ -552,12 +555,16 @@ function JoinGuide({ onDone }: { onDone: (vault: string) => void }) {
 function VaultBackup({ address, required, changed, onDone }: { address: string; required?: boolean; changed?: boolean; onDone?: () => void }) {
   const [text, setText] = useState('');
   const [saved, setSaved] = useState(false);
+  const [revision, setRevision] = useState('');
   const { busy, err, run } = useBusy();
   const save = () => run(async () => {
-    const t = (await call('safeExportVault', { vault: address })).text;
+    setSaved(false);
+    setText('');
+    const { text: t, revision } = await call('safeExportVault', { vault: address });
+    setRevision(revision);
     setText(t);
     download(`pqw-vault-${address.slice(2, 10)}.json`, t);
-    setSaved(true);
+
   });
   return (
     <div className={`card ${required ? 'warn' : ''}`} data-testid={required ? 'vault-backup-required' : 'vault-backup'}>
@@ -566,8 +573,9 @@ function VaultBackup({ address, required, changed, onDone }: { address: string; 
       <div className="row">
         <button className={required ? 'primary' : 'small'} disabled={busy} data-testid="vault-backup-export" onClick={save}>{tr('保存备份文件')}</button>
         {text && <button className="small" onClick={() => navigator.clipboard.writeText(text)}>{tr('复制')}</button>}
-        {required && <button disabled={busy || !saved} data-testid="vault-backup-done" onClick={() => run(async () => { await call('safeBackupDone', { vault: address }); onDone?.(); })}>{tr('已和助记词放在一起保存')}</button>}
+        {required && <button disabled={busy || !saved} data-testid="vault-backup-done" onClick={() => run(async () => { await call('safeBackupDone', { vault: address, revision }); onDone?.(); })}>{tr('已和助记词放在一起保存')}</button>}
       </div>
+      {text && <VerifyDownload text={text} onVerified={setSaved} />}
       <details className="small" data-testid="vault-recovery-steps">
         <summary>{tr('恢复步骤')}</summary>
         <ul style={{ listStyle: 'none', paddingLeft: 0 }}>{vaultRecoverySteps().map((s) => <li key={s}>{s}</li>)}</ul>
@@ -580,12 +588,13 @@ function VaultBackup({ address, required, changed, onDone }: { address: string; 
 
 function ImportPackage({ onDone, compact }: { onDone: (vault: string) => void; compact?: boolean }) {
   const [text, setText] = useState('');
+  const file = useFile(800_000, setText);
   const { busy, err, msg, run } = useBusy();
   return (
     <div className={compact ? '' : 'import'}>
-      <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} data-testid="vault-import-text" spellCheck={false} placeholder={tr('粘贴另一位成员发来的待签包，或保存的保险箱信息')} />
+      <textarea rows={3} value={text} onChange={(e) => file.edit(e.target.value)} data-testid="vault-import-text" spellCheck={false} placeholder={tr('粘贴另一位成员发来的待签包，或保存的保险箱信息')} />
       <div className="row">
-        <input type="file" accept=".json,application/json" style={{ width: 'auto', border: 'none' }} onChange={async (e) => { const f = e.target.files?.[0]; if (f) setText(await f.text()); }} />
+        <input {...file.input} disabled={busy} style={{ width: 'auto', border: 'none' }} />{file.error}
         <span className="spacer" />
         <button className="primary" style={{ whiteSpace: 'nowrap' }} disabled={busy || !text} data-testid="vault-import" onClick={() => run(async () => {
           const r = await call('safeImport', { text });

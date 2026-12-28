@@ -498,7 +498,8 @@ export async function saveAction(a: HydoriaAction) {
     const list = [a, ...(cur ?? []).filter((x) => x.actionId !== a.actionId)];
     // 历史上限只淘汰终态记录，待恢复的已签帧不能被截掉。
     let completed = 0;
-    return list.filter((x) => !TERMINAL.has(x.state) || completed++ < 200);
+    return list.filter((x) => !TERMINAL.has(x.state) || completed++ < 200)
+      .map(x => TERMINAL.has(x.state) ? { ...x, frame: '' } : x);
   });
   chrome.runtime.sendMessage({ type: 'event', event: 'hydoria', actionId: a.actionId }).catch(() => {});
 }

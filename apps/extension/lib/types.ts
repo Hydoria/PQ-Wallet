@@ -279,6 +279,7 @@ export interface Execution {
   btcAmount?: string;
   btcFee?: string;
   /** 导入 PSBT 签名后的已终结 PSBT（base64） */
+  sealedHold?: string;
   signedPsbt?: string;
   /** 只签名不广播（用户在导入 PSBT 时选择），直到用户手动广播 */
   hold?: boolean;
