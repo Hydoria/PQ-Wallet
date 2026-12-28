@@ -1,3 +1,5 @@
+import type { BusinessOutcome } from '@/lib/types';
+import { businessLabel, broadcastLabel } from '@/lib/business-label';
 // 对话的消息与卡片、单个对话视图。完整对话页（chat.html）和弹窗里的 AI 页签共用。
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { call } from '../../lib/client';
@@ -120,15 +122,24 @@ const EXEC: Record<string, string> = { signed: tr('已签名'), submitted: tr('�
 
 /** 转账意图的结果：等待批准 / 已拒绝 / 已发出（交易哈希）。批准与拒绝只在确认窗口完成，这里只显示结果。 */
 function PlanOutcome({ planId }: { planId: string }) {
-  const o = useAsync<{ status: string; txHash?: string; execStatus?: string }>(() => call('planOutcome', { planId }), [planId]);
+  const o = useAsync<{ status: string; txHash?: string; business?: BusinessOutcome; execStatus?: string; broadcastPhase?: import('@/lib/types').BroadcastAttempt['phase']; endReason?: string }>(() => call('planOutcome', { planId }), [planId]);
   useLive(o.reload, o.data?.status === 'awaiting' || (o.data?.execStatus && !['finalized', 'failed', 'dropped'].includes(o.data.execStatus)) ? 3000 : undefined);
   const d = o.data;
   if (!d || d.status === 'awaiting') return <div className="small" data-testid="plan-outcome" data-status="awaiting">{tr('请在确认窗口核对后批准或拒绝。')}</div>;
-  if (d.status === 'rejected') return <div className="small warnc" data-testid="plan-outcome" data-status="rejected">{tr('你已拒绝这笔交易（或关闭了确认窗口），没有发出。')}</div>;
+  if (d.status === 'rejected') {
+    const reasons: Record<string, string> = {
+      BACKGROUND_RESTARTED: tr('钱包后台已重启，请重新发起交易。'),
+      CONNECTION_CHANGED: tr('网站授权已变更，交易已取消。'),
+      LOCKED: tr('钱包会话已结束，交易已取消。'),
+      USER_REJECTED: tr('你已拒绝这笔交易。'),
+      WINDOW_CLOSED: tr('确认窗口已关闭，交易已取消。'),
+    };
+    return <div className="small warnc" data-testid="plan-outcome" data-status="rejected">{reasons[d.endReason ?? ''] ?? tr('请求已结束，请重新发起。')}</div>;
+  }
   if (d.status === 'expired') return <div className="small warnc" data-testid="plan-outcome" data-status="expired">{tr('确认窗口已过期，没有发出。可以重新发起。')}</div>;
   if (d.status === 'approved')
     return (
-      <div className="small okc" data-testid="plan-outcome" data-status="approved">{tr('你已批准：')}{EXEC[d.execStatus ?? ''] ?? tr('已发出')}{d.txHash && <>{' '}{tr('· 交易')}{' '}<span className="mono">{d.txHash.slice(0, 10)}…{d.txHash.slice(-6)}</span></>}
+      <div className={d.execStatus === 'failed' ? 'small err' : 'small okc'} data-testid="plan-outcome" data-status="approved">{tr('你已批准：')}{businessLabel(d.business) ?? broadcastLabel(d.execStatus, d.broadcastPhase) ?? EXEC[d.execStatus ?? ''] ?? tr('已签名')}{d.txHash && <>{' '}{tr('· 交易')}{' '}<span className="mono">{d.txHash.slice(0, 10)}…{d.txHash.slice(-6)}</span></>}
       </div>
     );
   return <div className="small muted" data-testid="plan-outcome">{tr('状态：{status}', { status: d.status })}</div>;

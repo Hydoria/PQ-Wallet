@@ -24,6 +24,8 @@ export interface ProposalView {
   status: 'collecting' | 'executing' | 'executed' | 'failed';
   note?: string;
   createdAt: number;
+  unverified?: boolean;
+  rebroadcastHeld?: string;
   execTxHash?: string;
   service?: { synced: boolean; at: number; error?: string };
   requestedBy?: { kind: string; origin?: string };
@@ -962,10 +964,24 @@ export function VaultPending({ address, state }: { address: string; state: Walle
               <div className="small" data-testid="vault-proposal-amount">{tr('收款')}{' '}<Address value={proposalAmount(p, list.data?.tokens).payee} full={false} />{' '}{tr('· 金额 {text}', { text: proposalAmount(p, list.data?.tokens).text })}{proposalAmount(p, list.data?.tokens).token ? <>{' '}{tr('· 代币合约')}{' '}<Address value={p.tx.to} full={false} /></> : null}</div>
               <Stepper steps={[tr('发起'), tr('签名 {0}/{threshold}', { 0: Math.min(p.signers.length, threshold), threshold }), tr('执行'), tr('完成')]} current={stage} />
               <div className="small">{tr('已签名：')}<b data-testid="vault-sig-count">{p.signers.length}/{threshold}</b>{' '}{p.signers.map((s) => { const m = v?.members.find((x) => x.adapter.toLowerCase() === s.toLowerCase()); return m ? tr('{role}（{1}）', { role: m.role, 1: memberTitle(m) }) : '?'; }).join(tr('、')) || tr('无')}</div>
-              {p.status === 'executing' ? <Next>{tr('执行交易已发出，等待上链确认…')}</Next>
+              {p.status === 'executing' ? <Next>{p.unverified ? tr('执行结果待核实，暂未取得匹配的保险箱执行事件。') : tr('正在核对执行交易，请勿重复提交。')}</Next>
                 : enough ? <Next tone="ok">{tr('签名已够，可以执行')}</Next>
                 : mine && !signedByMe ? <Next>{mineAll.length > 1 && p.signers.length > 0 ? tr('本机兼任另一位成员，可再签一次') : tr('核对内容后签名')}</Next>
                 : <Next>{tr('还差 {0} 个签名：导出待签包发给其他成员。', { 0: threshold - p.signers.length })}</Next>}
+              {p.rebroadcastHeld && !p.unverified && p.status === 'executing' && <button className="small" disabled={busy} onClick={() => {
+                if (confirm(tr('允许重新广播这笔已签名交易？') + ' ' + p.execTxHash)) run(async () => {
+                  await call('safeResumeBroadcast', { id: p.id, hash: p.execTxHash, hold: p.rebroadcastHeld });
+                  list.reload();
+                });
+              }}>{tr('恢复重发')}</button>}
+              {p.unverified && p.execTxHash && <div className="small">
+                <div className="mono" style={{ overflowWrap: 'anywhere' }}>{p.execTxHash}</div>
+                <button className="small" disabled={busy} data-testid="vault-review" onClick={() => run(async () => {
+                  const result = await call<{ verified: boolean }>('safeReviewReceipt', { id: p.id });
+                  list.reload();
+                  if (!result.verified) return tr('证据仍不足，请使用交易哈希核对链上回执。不会自动重发。');
+                })}>{tr('重新核对回执')}</button>
+              </div>}
               <div className="row wrap">
                 {mine && !signedByMe && !enough && p.status === 'collecting' && <button className="primary small" disabled={busy} onClick={() => run(async () => { await call('safeSign', { id: p.id }); })} data-testid="vault-sign">{mineAll.length > 1 ? tr('以成员 {role}（{1}）签名', { role: unsignedMine[0]!.role, 1: memberTitle(unsignedMine[0]!) }) : tr('签名')}</button>}
                 <button className="small" disabled={busy} onClick={() => run(async () => { const r = await call('safeExport', { id: p.id }); setExported({ id: p.id, text: r.text }); })} data-testid="vault-export">{tr('导出待签包')}</button>

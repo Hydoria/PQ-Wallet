@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { call, onEvent } from '@/lib/client';
 import type { Account, Network } from '@/lib/types';
-import { ErrorText, useAsync } from '@/ui/components';
+import { describeError, ErrorText, useAsync } from '@/ui/components';
 import { Icon, type IconName } from '@/ui/icons';
-import { Avatar, Callout, LogoMark, NetDot, Popover, Toasts, short } from '@/ui/kit';
+import { Avatar, Callout, LogoMark, NetDot, Popover, Toasts, short, toast } from '@/ui/kit';
 import { Onboarding } from './Onboarding';
 import { Assets, Audit, Connections, History, Receive, Recipients, Send } from './views';
 import { SettingsView } from './SettingsView';
@@ -222,6 +222,15 @@ export function App({ compact = false, initialDraft }: { compact?: boolean; init
   }, [st, ownDraft, chain, tab, hydNet, resumeId]);
   const [acctOpen, setAcctOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  async function lockWallet() {
+    setMoreOpen(false);
+    try {
+      await call('lock');
+      reload();
+    } catch (error) {
+      toast(describeError(error), 'bad');
+    }
+  }
   const [authHintOff, setAuthHintOff] = useState(() => localStorage.getItem('pqw.authHintOff') === '1');
   // 选中的保险箱地址；'new' 为“创建或加入”；null 为普通账户
   const [vault, setVaultState] = useState<string | null>(() => localStorage.getItem(VAULT_KEY));
@@ -482,7 +491,7 @@ export function App({ compact = false, initialDraft }: { compact?: boolean; init
             <button className="menu-item" onClick={() => openFull('settings')}><Icon name="settings" size={16} />{tr('设置')}</button>
             <button className="menu-item" onClick={() => { openChat(); window.close(); }}><Icon name="sparkles" size={16} />{tr('AI 助手')}</button>
             <div className="menu-sep" />
-            <button className="menu-item" data-testid="lock" onClick={async () => { setMoreOpen(false); await call('lock'); reload(); }}><Icon name="lock" size={16} />{tr('锁定钱包')}</button>
+            <button className="menu-item" data-testid="lock" onClick={lockWallet}><Icon name="lock" size={16} />{tr('锁定钱包')}</button>
           </Popover>
         </header>
         {tab === 'ai' ? (
@@ -534,7 +543,7 @@ export function App({ compact = false, initialDraft }: { compact?: boolean; init
           <button className="nav-item" onClick={openChat} data-testid="open-chat" title={tr('AI 助手（新标签页）')}>
             <Icon name="sparkles" /><span>{tr('AI 助手')}</span><Icon name="external" size={14} className="muted" style={{ marginLeft: 'auto' }} />
           </button>
-          <button className="nav-item" onClick={async () => { await call('lock'); reload(); }} data-testid="lock" title={tr('锁定钱包')}>
+          <button className="nav-item" onClick={lockWallet} data-testid="lock" title={tr('锁定钱包')}>
             <Icon name="lock" /><span>{tr('锁定')}</span>
           </button>
         </div>

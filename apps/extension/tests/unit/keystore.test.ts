@@ -17,7 +17,7 @@ const mac = (seed: string, data: string) => createHash('sha256').update(seed + '
 let session: string | null = 'VaultA';
 
 const mocks = vi.hoisted(() => ({ signer: vi.fn() }));
-vi.mock('../../background/signer-host', () => ({ signer: mocks.signer, signerStatus: async () => ({ unlocked: true }) }));
+vi.mock('../../background/signer-host', () => ({ signer: mocks.signer, hasOffscreen: async () => false, signerStatus: async () => ({ unlocked: true, sessionId: 'fixture-session' }) }));
 
 const locks: Pick<LockManager, 'request'> = (workerThreads as { locks?: LockManager }).locks ?? {
   request: ((_: string, cb: () => unknown) => Promise.resolve().then(cb)) as LockManager['request'],
@@ -41,8 +41,8 @@ beforeEach(async () => {
       case 'backupMac': return { mac: mac(WALLETS[session!]!.seed, m.data) };
       case 'verifyVault': open(m.vault, m.password); return { ok: true };
       case 'inspectVault': { const w = open(m.vault, m.password); return { address: w.address, mac: mac(w.seed, m.macData) }; }
-      case 'unlock': open(m.vault, m.password); session = m.vault; return { unlocked: true };
-      case 'lock': session = null; return {};
+      case 'unlock': open(m.vault, m.password); session = m.vault; return { unlocked: true, sessionId: 'fixture-session' };
+      case 'lock': session = null; return { unlocked: false };
       case 'addresses': return { addresses: [WALLETS[session!]!.address] };
       default: return {};
     }
@@ -181,4 +181,22 @@ it('核验期间本机密钥库发生变化，导入不能覆盖新版本', asyn
   await expect(importKeystore(other, 'pw-b-correct', 'pw-a-correct')).rejects.toThrow('KEYSTORE_WRITE_FAILED');
   expect(await kvGet(KV.vault)).toBe('newer');
   expect(await kvGet(KV.accounts)).toEqual([{ index: 0, address: A, label: 'Mine' }]);
+});
+
+it('密钥库替换已提交但自动解锁失败时返回成功并提示重新解锁', async () => {
+  const text = await exportedOther();
+  const signer = mocks.signer.getMockImplementation()!;
+  mocks.signer.mockImplementation(async m => {
+    if (m.op === 'unlock') throw new Error('WORKER_UNAVAILABLE');
+    return signer(m);
+  });
+  const sendMessage = vi.fn(async () => {});
+  vi.stubGlobal('chrome', { runtime: { sendMessage } });
+  try {
+    const result = await importKeystore(text, 'pw-b-correct', 'pw-a-correct');
+    expect(result).toMatchObject({ address: B, replaced: true, needsUnlock: true });
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'event', event: 'walletReplaced', needsUnlock: true });
+    expect(await kvGet(KV.vault)).toBe('VaultB');
+    expect(session).toBeNull();
+  } finally { vi.unstubAllGlobals(); }
 });

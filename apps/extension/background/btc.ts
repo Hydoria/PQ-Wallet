@@ -1,3 +1,6 @@
+import { requireSession } from './session';
+import { finishPlan } from './plan-state';
+import { saveExecution as save } from './execution-store';
 // Bitcoin（X7，ADR-009）：Esplora 查询、地址发现（间隔上限 20）、选币、计划构建、签名后广播与状态跟踪。
 // 地址默认 P2WPKH（花费前不暴露公钥）；P2TR 在链上暴露公钥，界面标注。金额一律用聪（bigint / 十进制字符串）。
 import { b64, fromB64 } from '../lib/hex';
@@ -6,8 +9,8 @@ import { KV, STORES, audit, get, getAll, kvGet, kvSet, put, update } from '../li
 import { rpcUrlAllowed } from '../lib/networks';
 import type { BtcKind, BtcNetworkName, BtcPlan, BtcPlanJson, Execution, RequestSource } from '../lib/types';
 import { parseUnits } from '../lib/units';
-import { walletEpoch } from '../lib/wallet-epoch';
-import { PLAN_TTL_SEC, POLICY_VERSION, nowSec, openConfirm, sourceKey, withPendingSlot } from './plans';
+import { walletEpoch, walletContext, type WalletContext } from '../lib/wallet-epoch';
+import { PLAN_TTL_SEC, POLICY_VERSION, nowSec, stagePlan, openConfirm, sourceKey, withPendingSlot } from './plans';
 import { signer, signerStatus } from './signer-host';
 import { maybeNarrate } from './ai';
 
@@ -33,12 +36,17 @@ export async function btcConfig(): Promise<BtcConfig> {
   return (await kvGet<BtcConfig>(KV.btcConfig)) ?? { network: 'bitcoin', esploraUrl: DEFAULT_ESPLORA.bitcoin };
 }
 
-export async function setBtcConfig(c: Record<string, unknown>): Promise<BtcConfig> {
+export function parseBtcConfig(c: Record<string, unknown>): BtcConfig {
   const network = ['bitcoin', 'testnet', 'signet', 'regtest'].includes(c.network as string) ? (c.network as BtcNetworkName) : null;
   if (!network) throw new Error('BTC_NETWORK');
   const esploraUrl = String(c.esploraUrl || DEFAULT_ESPLORA[network]).replace(/\/+$/, '');
   if (!rpcUrlAllowed(esploraUrl)) throw new Error('RPC_URL_NOT_ALLOWED');
-  const cfg = { network, esploraUrl };
+  return { network, esploraUrl };
+}
+
+export async function setBtcConfig(c: Record<string, unknown>): Promise<BtcConfig> {
+  const cfg = parseBtcConfig(c);
+  const { network, esploraUrl } = cfg;
   await kvSet(KV.btcConfig, cfg);
   await audit('wallet-ui', 'setBtcConfig', `${network} ${esploraUrl}`);
   return cfg;
@@ -98,42 +106,43 @@ async function book(): Promise<AddrBook> {
 }
 
 /** 确保某条链（receive/change）已派生到足够的地址（最后一个已用地址之后至少 GAP_LIMIT 个）。需要解锁。 */
-async function ensureDerived(n: BtcNetworkName, account: number, kind: BtcKind, change: number): Promise<AddrEntry[]> {
+async function ensureDerived(ctx: WalletContext, n: BtcNetworkName, account: number, kind: BtcKind, change: number): Promise<AddrEntry[]> {
+  ctx.check();
   const b = await book();
+  ctx.check();
   const k = bookKey(n, account, kind, change);
   const list = b[k] ?? [];
   const lastUsed = list.reduce((m, e) => (e.used ? Math.max(m, e.index) : m), -1);
   const want = lastUsed + 1 + GAP_LIMIT;
   if (list.length < want) {
     const st = await signerStatus().catch(() => ({ unlocked: false }));
+    ctx.check();
     if (!st.unlocked) {
       if (list.length > 0) return list;
       throw new Error('LOCKED');
     }
-    const born = walletEpoch();
     const r = await signer<{ addresses: { index: number; address: string }[] }>({ op: 'btcAddresses', network: n, account, kind, change, start: list.length, count: want - list.length });
-    if (born !== walletEpoch()) throw new Error('WALLET_CHANGED');
+    ctx.check();
     list.push(...r.addresses.map((a) => ({ index: a.index, address: a.address })));
     // 不覆盖其他账户/地址类型的并发派生，也不抹掉扫描刚写入的使用状态。
     const merged = await update<AddrBook>(STORES.kv, KV.btcAddresses, (cur) => {
-      if (born !== walletEpoch()) return cur ?? {}; // 钱包已重置：不把旧钱包的地址写回去
       const existing = cur?.[k] ?? [];
       return { ...cur, [k]: list.map((e) => existing.find((x) => x.index === e.index) ?? e).concat(existing.filter((e) => e.index >= list.length)) };
-    });
-    if (born !== walletEpoch()) throw new Error('WALLET_CHANGED');
+    }, ctx.born);
+    ctx.check();
     return merged[k]!;
   }
   return list;
 }
 
 /** 查询一条地址链的使用情况与余额，直到连续 GAP_LIMIT 个未用。 */
-async function scanChain(cfg: BtcConfig, account: number, kind: BtcKind, change: number): Promise<AddrEntry[]> {
-  const born = walletEpoch();
+async function scanChain(ctx: WalletContext, cfg: BtcConfig, account: number, kind: BtcKind, change: number): Promise<AddrEntry[]> {
   for (let round = 0; round < 10; round++) {
-    const list = await ensureDerived(cfg.network, account, kind, change);
+    const list = await ensureDerived(ctx, cfg.network, account, kind, change);
     const stats: AddrStats[] = [];
     // 公共索引服务限制并发；不要一次轰出整条地址链。
     for (let i = 0; i < list.length; i += 4) {
+      ctx.check();
       stats.push(...await Promise.all(list.slice(i, i + 4).map((e) => esplora<AddrStats>(cfg, `/address/${e.address}`))));
     }
     let changed = false;
@@ -147,8 +156,8 @@ async function scanChain(cfg: BtcConfig, account: number, kind: BtcKind, change:
     });
     // 写回本轮查到的状态；同时保留别处刚派生出来、本轮还没查到的更靠后的地址
     const key = bookKey(cfg.network, account, kind, change);
-    await update<AddrBook>(STORES.kv, KV.btcAddresses, (cur) => (born !== walletEpoch() ? cur ?? {} : { ...cur, [key]: list.concat((cur?.[key] ?? []).filter((e) => e.index >= list.length)) }));
-    if (born !== walletEpoch()) throw new Error('WALLET_CHANGED');
+    await update<AddrBook>(STORES.kv, KV.btcAddresses, (cur) => ({ ...cur, [key]: list.concat((cur?.[key] ?? []).filter((e) => e.index >= list.length)) }), ctx.born);
+    ctx.check();
     const lastUsed = list.reduce((m, e) => (e.used ? Math.max(m, e.index) : m), -1);
     if (!changed || list.length >= lastUsed + 1 + GAP_LIMIT) return list;
   }
@@ -157,12 +166,14 @@ async function scanChain(cfg: BtcConfig, account: number, kind: BtcKind, change:
 
 /** 不依赖索引服务的收款地址：本机推导，取本机记录中第一个未用过的地址（索引不可用时可能已被用过，界面需提示）。 */
 export async function btcReceiveOffline(account = 0) {
+  const ctx = walletContext();
   const cfg = await btcConfig();
   const out: Record<string, string | null> = {};
   for (const kind of KINDS) {
-    const list = await ensureDerived(cfg.network, account, kind, 0);
+    const list = await ensureDerived(ctx, cfg.network, account, kind, 0);
     out[kind] = list.find((e) => !e.used)?.address ?? null;
   }
+  ctx.check();
   return out;
 }
 
@@ -174,17 +185,18 @@ const recent = new Map<string, { at: number; epoch: number; value: Awaited<Retur
 export function clearBtcOverviewCache(): void {
   recent.clear();
 }
-export async function btcOverview(account = 0, config?: BtcConfig, opts: { fresh?: boolean } = {}) {
+export async function btcOverview(account = 0, config?: BtcConfig, opts: { fresh?: boolean } = {}, ctx = walletContext()) {
   const cfg = config ?? await btcConfig();
-  const born = walletEpoch();
+  ctx.check();
+  const { born } = ctx;
   // 钱包重置后换了种子：旧钱包的结果（缓存的、还在途中的）都不能给新钱包用
   const key = `${born}/${cfg.network}/${cfg.esploraUrl}/${account}`;
   const hit = recent.get(key);
   if (!opts.fresh && hit && hit.epoch === born && Date.now() - hit.at < OVERVIEW_TTL_MS) return hit.value;
   let pending = overviews.get(key);
   if (!pending) {
-    pending = scanOverview(account, cfg).then((value) => {
-      if (born !== walletEpoch()) throw new Error('WALLET_CHANGED');
+    pending = scanOverview(ctx, account, cfg).then((value) => {
+      ctx.check();
       recent.set(key, { at: Date.now(), epoch: born, value });
       return value;
     }).finally(() => overviews.delete(key));
@@ -193,12 +205,12 @@ export async function btcOverview(account = 0, config?: BtcConfig, opts: { fresh
   return pending;
 }
 
-async function scanOverview(account: number, cfg: BtcConfig) {
+async function scanOverview(ctx: WalletContext, account: number, cfg: BtcConfig) {
   const chains: Record<string, AddrEntry[]> = {};
   let total = 0n;
   for (const kind of KINDS)
     for (const change of [0, 1]) {
-      const list = await scanChain(cfg, account, kind, change);
+      const list = await scanChain(ctx, cfg, account, kind, change);
       chains[`${kind}/${change}`] = list;
       for (const e of list) total += BigInt(e.balance ?? '0');
     }
@@ -258,7 +270,7 @@ export function selectCoins(
   throw new Error('INSUFFICIENT_FUNDS');
 }
 
-async function buildBtcPlanJson(p: BtcProposal): Promise<{ btc: BtcPlanJson; feeRate: number }> {
+async function buildBtcPlanJson(p: BtcProposal, ctx = walletContext()): Promise<{ btc: BtcPlanJson; feeRate: number }> {
   const core = await loadCore();
   const cfg = await btcConfig();
   const to = String(p.to).trim();
@@ -274,17 +286,19 @@ async function buildBtcPlanJson(p: BtcProposal): Promise<{ btc: BtcPlanJson; fee
   const feeRate = p.feeRate && p.feeRate >= 1 && p.feeRate <= MAX_FEE_RATE ? Math.ceil(p.feeRate) : fees.normal;
 
   // 收集已确认 UTXO（未确认的找零也可花，但首版只用已确认，避免依赖未确认链）
-  await btcOverview(p.accountIndex, cfg, { fresh: true });
+  await btcOverview(p.accountIndex, cfg, { fresh: true }, ctx);
+  ctx.check();
   const b = await book();
   const coins: { txid: string; vout: number; value: bigint; kind: BtcKind; change: number; index: number }[] = [];
   for (const kind of KINDS)
     for (const change of [0, 1])
       for (const e of b[bookKey(cfg.network, p.accountIndex, kind, change)] ?? []) {
         if (!e.used || e.balance === '0') continue;
+        ctx.check();
         const us = await esplora<Utxo[]>(cfg, `/address/${e.address}/utxo`);
         for (const u of us) if (u.status?.confirmed && isTxid(u.txid) && Number.isInteger(u.vout) && Number.isSafeInteger(u.value) && u.value > 0) coins.push({ txid: u.txid, vout: u.vout, value: BigInt(u.value), kind, change, index: e.index });
       }
-  const changeList = await ensureDerived(cfg.network, p.accountIndex, 'p2wpkh', 1);
+  const changeList = await ensureDerived(ctx, cfg.network, p.accountIndex, 'p2wpkh', 1);
   const changeAddr = changeList.find((e) => !e.used)!;
   const changeScriptLen = 22;
   const vsize = (kinds: BtcKind[], withChange: boolean) =>
@@ -309,7 +323,7 @@ async function buildBtcPlanJson(p: BtcProposal): Promise<{ btc: BtcPlanJson; fee
 }
 
 /** 保存计划并打开确认窗口。 */
-async function storeBtcPlan(btc: BtcPlanJson, source: RequestSource, feeRate: number, note?: string, psbt?: BtcPlan['psbt']): Promise<{ planId: string; done: Promise<string> }> {
+async function storeBtcPlan(born: number, btc: BtcPlanJson, source: RequestSource, feeRate: number, note?: string, psbt?: BtcPlan['psbt']): Promise<{ planId: string; done: Promise<string> }> {
   const core = await loadCore();
   const { planId, expiresAt } = btc;
   const digest = core.btc_plan_digest(JSON.stringify(btc)) as `0x${string}`;
@@ -332,15 +346,16 @@ async function storeBtcPlan(btc: BtcPlanJson, source: RequestSource, feeRate: nu
     feeRate,
     psbt,
   };
-  await put(STORES.plans, plan);
+  await stagePlan(plan, born);
   await audit(sourceKey(source), psbt ? 'importPsbt' : 'proposeBtc', `${planId} to=${btc.outputs.filter((o) => !o.changeKind).map((o) => o.address).join(',')}`);
-  return { planId, done: (await openConfirm(planId)).done };
+  return { planId, done: (await openConfirm(plan, born)).done };
 }
 
 export function proposeBtc(p: BtcProposal): Promise<{ planId: string; done: Promise<string> }> {
+  const born = walletEpoch();
   return withPendingSlot(p.source, async () => {
-    const { btc, feeRate } = await buildBtcPlanJson(p);
-    return storeBtcPlan(btc, p.source, feeRate, p.note);
+    const { btc, feeRate } = await buildBtcPlanJson(p, walletContext(born));
+    return storeBtcPlan(born, btc, p.source, feeRate, p.note);
   });
 }
 
@@ -350,9 +365,12 @@ export function proposeBtc(p: BtcProposal): Promise<{ planId: string; done: Prom
 
 /** 按发送参数生成未签 PSBT（不签名、不保存计划），供外部钱包查看或协作。需要解锁。 */
 export async function btcExportPsbt(p: BtcProposal): Promise<{ psbt: string }> {
-  const { btc } = await buildBtcPlanJson(p);
+  const ctx = await requireSession();
+  const { btc } = await buildBtcPlanJson(p, ctx);
+  ctx.check();
   const r = await signer<{ psbt: string }>({ op: 'btcPlanPsbt', plan: btc });
   await audit(sourceKey(p.source), 'exportPsbt', btc.planId);
+  ctx.check();
   return { psbt: r.psbt };
 }
 
@@ -369,6 +387,7 @@ export function btcImportPsbt(o: { psbt: string; broadcast: boolean; source: Req
 }
 
 async function importPsbt(o: { psbt: string; broadcast: boolean; source: RequestSource }): Promise<{ planId: string; done: Promise<string> }> {
+  const born = walletEpoch();
   const text = String(o.psbt ?? '').trim();
   if (!text || text.length > 2_000_000) throw new Error('PSBT_BASE64');
   const core = await loadCore();
@@ -386,7 +405,7 @@ async function importPsbt(o: { psbt: string; broadcast: boolean; source: Request
   const btc: BtcPlanJson = { planId: crypto.randomUUID(), revision: 1, network: cfg.network, accountIndex: imp.accountIndex, inputs: imp.inputs, outputs: imp.outputs, lockTime: imp.lockTime, expiresAt: nowSec() + PLAN_TTL_SEC, policyVersion: POLICY_VERSION };
   const d = JSON.parse(core.btc_describe_plan(JSON.stringify(btc)));
   const feeRate = Math.ceil(Number(d.fee) / d.vsize);
-  return storeBtcPlan(btc, o.source, feeRate, undefined, { original: text, broadcast: !!o.broadcast });
+  return storeBtcPlan(born, btc, o.source, feeRate, undefined, { original: text, broadcast: !!o.broadcast });
 }
 
 async function protectHold(e: Execution) {
@@ -422,14 +441,25 @@ export async function btcReadSigned(planId: string) {
 
 /** 广播此前只签名未广播（导入 PSBT 时选择）的交易。 */
 export async function btcBroadcast(planId: string): Promise<void> {
-  const e = await get<Execution>(STORES.executions, planId);
-  if (!e || e.chain !== 'btc' || e.status !== 'signed') throw new Error('NOT_BROADCASTABLE');
-  const epoch = walletEpoch();
-  const signed = await openHold(e);
-  if (epoch !== walletEpoch()) throw new Error('LOCKED');
-  await save(e, { ...signed, sealedHold: undefined, hold: false });
-  await audit('wallet-ui', 'btcBroadcast', planId);
-  await submitBtc(planId);
+  const ctx = walletContext();
+  await navigator.locks.request(`btc-broadcast:${planId}`, async () => {
+    ctx.check();
+    const e = await get<Execution>(STORES.executions, planId);
+    if (!e || e.chain !== 'btc' || e.status !== 'signed' || !e.hold) throw new Error('NOT_BROADCASTABLE');
+    const cfg = await btcConfig();
+    if (`btc:${cfg.network}` !== e.networkId) throw new Error('BTC_NETWORK_CHANGED');
+    const signed = await openHold(e);
+    const current = await btcConfig();
+    ctx.check();
+    if (cfg.network !== current.network || cfg.esploraUrl !== current.esploraUrl) throw new Error('BTC_NETWORK_CHANGED');
+    // 只有节点确认收到了对应交易才解除 hold，失败时仍须用户明确重试。
+    const txid = await esplora<string>(cfg, '/tx', { method: 'POST', body: signed.raw.slice(2), headers: { 'content-type': 'text/plain' } });
+    if (String(txid).trim() !== e.txHash) throw new Error('BTC_TXID_MISMATCH');
+    if (!await save(e, { ...signed, sealedHold: undefined, hold: false, status: 'submitted', attempts: e.attempts + 1 })) return;
+    clearBtcOverviewCache();
+    followBtc(planId, 0, ctx);
+    await audit('wallet-ui', 'btcBroadcast', planId).catch(() => {});
+  });
 }
 
 export async function approveBtc(p: BtcPlan, proof: object): Promise<{ txid: string }> {
@@ -464,7 +494,7 @@ export async function approveBtc(p: BtcPlan, proof: object): Promise<{ txid: str
     ex.hold = !p.psbt.broadcast;
     if (ex.hold) await protectHold(ex);
   }
-  await put(STORES.executions, ex); // 广播前持久化（架构 §9）
+  await finishPlan(p, 'approved', { execution: ex }); // 广播前持久化（架构 §9）
   if (!ex.hold) void submitBtc(p.planId);
   return { txid: r.txid };
 }
@@ -473,44 +503,33 @@ export async function approveBtc(p: BtcPlan, proof: object): Promise<{ txid: str
 // 广播与状态
 // ---------------------------------------------------------------------------
 
-function notify(planId: string) {
-  chrome.runtime.sendMessage({ type: 'event', event: 'execution', planId }).catch(() => {});
-}
-
-async function save(e: Execution, patch: Partial<Execution>) {
-  Object.assign(e, patch, { updatedAt: Date.now() });
-  if (!e.hold && ['finalized', 'failed', 'dropped'].includes(e.status)) {
-    e.raw = '0x';
-    delete e.signedPsbt;
-  }
-  await put(STORES.executions, e);
-  notify(e.planId);
-}
-
 export async function submitBtc(planId: string): Promise<void> {
+  const ctx = walletContext();
   const e = await get<Execution>(STORES.executions, planId);
   if (!e || e.chain !== 'btc' || e.hold || e.sealedHold || !['signed', 'unknown'].includes(e.status)) return;
   const cfg = await btcConfig();
   if (`btc:${cfg.network}` !== e.networkId) return;
   try {
+    ctx.check();
     const txid = await esplora<string>(cfg, '/tx', { method: 'POST', body: e.raw.slice(2), headers: { 'content-type': 'text/plain' } });
     if (String(txid).trim() !== e.txHash) await audit('executor', 'btcTxidMismatch', `${planId} ${String(txid).slice(0, 70)}`);
     await save(e, { status: 'submitted', attempts: e.attempts + 1, lastError: undefined });
     clearBtcOverviewCache();
-    followBtc(planId);
+    followBtc(planId, 0, ctx);
   } catch (err) {
     const msg = String((err as Error).message);
     // 已在内存池或已上链：查状态确认
     if (/already|txn-mempool-conflict|known/i.test(msg)) {
       await save(e, { status: 'submitted', attempts: e.attempts + 1, lastError: msg.slice(0, 200) });
-      await pollBtc(e);
+      await pollBtc(e, ctx);
     } else await save(e, { status: 'unknown', attempts: e.attempts + 1, lastError: msg.slice(0, 200) });
   }
 }
 
 const CONFIRMATIONS = 3;
 
-export async function pollBtc(e: Execution): Promise<void> {
+export async function pollBtc(e: Execution, ctx: WalletContext = walletContext()): Promise<void> {
+  ctx.check();
   const cfg = await btcConfig();
   if (`btc:${cfg.network}` !== e.networkId) return;
   let st: { confirmed: boolean; block_height?: number };
@@ -523,6 +542,7 @@ export async function pollBtc(e: Execution): Promise<void> {
     }
     return;
   }
+  ctx.check();
   if (!st.confirmed) return;
   const tip = Number(await esplora<string | number>(cfg, '/blocks/tip/height'));
   const conf = tip - (st.block_height ?? tip) + 1;
@@ -533,7 +553,8 @@ export async function pollBtc(e: Execution): Promise<void> {
     const fee = BigInt(e.btcFee ?? '0');
     // 交易后余额来自索引服务（含未确认），交易前 = 交易后 + 付款 + 手续费
     const account = Number(e.from.split(':')[2] ?? 0);
-    const after = BigInt((await btcOverview(account, undefined, { fresh: true }).catch(() => null))?.balance ?? '0');
+    ctx.check();
+    const after = BigInt((await btcOverview(account, cfg, { fresh: true }, ctx).catch(() => null))?.balance ?? '0');
     patch.report = {
       planId: e.planId,
       txHash: e.txHash,
@@ -547,29 +568,31 @@ export async function pollBtc(e: Execution): Promise<void> {
       generatedAt: Date.now(),
     };
   } else patch.report = { ...e.report, status };
-  if (patch.report && !e.report) patch.report = await maybeNarrate(patch.report);
+  if (patch.report && !e.report) patch.report = await maybeNarrate(patch.report, ctx);
   if (status !== e.status || !e.report) await save(e, patch);
 }
 
 const following = new Set<string>();
-function followBtc(planId: string, n = 0) {
+function followBtc(planId: string, n: number, ctx: WalletContext) {
   if (n === 0) {
     if (following.has(planId)) return;
     following.add(planId);
   }
   if (n >= 60) return void following.delete(planId);
   setTimeout(async () => {
+    if (ctx.signal.aborted) return void following.delete(planId);
     const e = await get<Execution>(STORES.executions, planId);
     if (!e || e.status === 'finalized') return void following.delete(planId);
-    await pollBtc(e).catch(() => {});
-    followBtc(planId, n + 1);
+    await pollBtc(e, ctx).catch(() => {});
+    followBtc(planId, n + 1, ctx);
   }, 3000);
 }
 
 export async function pollBtcExecutions(): Promise<void> {
+  const ctx = walletContext();
   for (const e of await getAll<Execution>(STORES.executions)) {
     if (e.chain !== 'btc') continue;
     if (e.status === 'signed') await submitBtc(e.planId);
-    else if (['submitted', 'unknown', 'included'].includes(e.status)) await pollBtc(e).catch(() => {});
+    else if (['submitted', 'unknown', 'included'].includes(e.status)) await pollBtc(e, ctx).catch(() => {});
   }
 }

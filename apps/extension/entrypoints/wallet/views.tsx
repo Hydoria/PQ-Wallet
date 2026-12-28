@@ -1,3 +1,4 @@
+import { businessLabel, broadcastLabel } from '@/lib/business-label';
 import { Fragment, useState } from 'react';
 import { call } from '@/lib/client';
 import type { Account, DappConnection, Execution, Recipient } from '@/lib/types';
@@ -239,16 +240,20 @@ export function History({ state, chain, networkId, address }: { state: WalletSta
             <button className="list-row" data-testid="history-row" data-status={e.status} onClick={() => e.report && setOpen(open === e.planId ? undefined : e.planId)}>
               <span className={`ic-circle ${cls.includes('bad') ? 'bad' : cls.includes('ok') ? 'ok' : 'accent'}`}><Icon name={ic} size={17} /></span>
               <div className="meta">
-                <div className="title">{tr('发送')}{e.counterparty ? tr(' 至 {0}', { 0: short(e.counterparty) }) : ''}</div>
+                <div className="title">{tr('发送')}{(e.paymentRecipient || e.counterparty) ? tr(' 至 {0}', { 0: short(e.paymentRecipient || e.counterparty!) }) : ''}</div>
                 <div className="sub">{fmtTime(e.createdAt)} · {e.chain === 'btc' ? tr('比特币 {0}', { 0: e.networkId.slice(4) }) : net?.name}{e.lastError ? ` · ${e.lastError}` : ''}</div>
               </div>
               <div className="end">
                 {nat && <div className="title mono">{formatUnits(BigInt(nat.delta), nat.decimals, 6)} {nat.symbol}</div>}
                 {e.chain === 'btc' && e.btcAmount && !nat && <div className="title mono">-{formatUnits(BigInt(e.btcAmount), 8, 8)} BTC</div>}
-                <span className={`status ${cls}`}>{label}</span>
+                <span className={`status ${cls}`}>{businessLabel(e.business) ?? broadcastLabel(e.status, e.broadcast?.phase) ?? label}</span>
               </div>
               {e.report && <span className="chev" data-testid="show-report"><Icon name={open === e.planId ? 'chevronDown' : 'chevronRight'} size={16} /></span>}
             </button>
+            {e.receiptConflict && <div className="small">
+              {tr('回执冲突，请核对交易哈希并配置独立节点。')} <span className="mono">{e.txHash}</span>
+              <button className="small" onClick={() => call('reviewConflict', { planId: e.planId }).then(reload, reload)}>{tr('重新核对回执')}</button>
+            </div>}
             {open === e.planId && e.report && <div className="list-detail"><Report e={e} explorer={net?.explorerUrl} /></div>}
           </Fragment>
         );

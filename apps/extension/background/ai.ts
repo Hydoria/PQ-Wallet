@@ -1,4 +1,5 @@
-import { walletEpoch } from '../lib/wallet-epoch';
+import { requireSession } from './session';
+import { walletEpoch, walletContext, currentSessionId, type WalletContext } from '../lib/wallet-epoch';
 // AI 网关（架构 §10.1、§10.2、§10.7）。
 // - 模型是不可信外部方：只接收最小必要数据；返回的工具调用逐个经 Schema 校验；文本只作为数据渲染。
 // - API 密钥由签名 Worker 用种子派生的密钥加密保存，只在后台调用模型时解密，不暴露给任何页面。
@@ -192,6 +193,7 @@ async function endpointId(cfg: Endpoint) {
 }
 
 export async function setAiConfig(c: Record<string, unknown>): Promise<AiConfig> {
+  const born = walletEpoch();
   const provider = c.provider === 'anthropic' ? 'anthropic' : 'openai';
   const input = String(c.baseUrl ?? '');
   if (!rpcUrlAllowed(input)) throw new Error('AI_URL_NOT_ALLOWED');
@@ -203,7 +205,6 @@ export async function setAiConfig(c: Record<string, unknown>): Promise<AiConfig>
   if (c.disclosureAccepted !== true) throw new Error('AI_DISCLOSURE_REQUIRED');
   const cfg: AiConfig = { provider, baseUrl, model, disclosureAccepted: true, hasKey: false };
   const context = await endpointId(cfg);
-  const born = walletEpoch();
   let next: StoredKey | undefined;
   if (!c.clearKey && typeof c.apiKey === 'string' && c.apiKey) {
     if (c.apiKey.length > 512) throw new Error('AI_KEY_TOO_LONG');
@@ -231,7 +232,7 @@ export async function setAiConfig(c: Record<string, unknown>): Promise<AiConfig>
   return cfg;
 }
 
-async function apiKey(cfg: AiConfig): Promise<string | null> {
+async function apiKey(cfg: AiConfig, ctx: WalletContext): Promise<string | null> {
   if (!cfg.hasKey) return null;
   const context = await endpointId(cfg);
   const saved = await kvGet<StoredKey | string>(KV.aiKey);
@@ -251,7 +252,7 @@ async function apiKey(cfg: AiConfig): Promise<string | null> {
     const current = kv.get(KV.aiConfig);
     const key = kv.get(KV.aiKey);
     key.onsuccess = () => {
-      if (key.result !== saved || current.result?.provider !== cfg.provider || current.result?.baseUrl !== cfg.baseUrl) return tx.abort();
+      if (ctx.signal.aborted || key.result !== saved || current.result?.provider !== cfg.provider || current.result?.baseUrl !== cfg.baseUrl) return tx.abort();
       kv.put({ context, sealed }, KV.aiKey);
     };
     tx.oncomplete = () => resolve();
@@ -336,16 +337,21 @@ async function loadConv(id: string): Promise<Conversation | null> {
   return row ? unseal(row) : null;
 }
 
-async function saveConv(c: Conversation) {
+async function saveConv(c: Conversation, ctx: WalletContext) {
+  ctx.check();
   c.messages = c.messages.slice(-MAX_MESSAGES);
   // 序列化后若超过封装上限，丢弃最早的消息
   const size = () => new TextEncoder().encode(JSON.stringify(c)).length;
   while (size() > 8000 && c.messages.length > 1) c.messages.shift();
   if (size() > 8000) c.messages = [];
-  await put(STORES.conversations, { id: c.id, sealed: await seal(c), updatedAt: c.updatedAt });
+  const sealed = await seal(c);
+  ctx.check();
+  await put(STORES.conversations, { id: c.id, sealed, updatedAt: c.updatedAt }, undefined, ctx.born, ctx.signal);
+  ctx.check();
 }
 
 export async function chatList() {
+  const ctx = await requireSession();
   const rows = await getAll<{ id: string; sealed: string; updatedAt: number }>(STORES.conversations);
   const out = [];
   for (const r of rows.sort((a, b) => b.updatedAt - a.updatedAt)) {
@@ -357,14 +363,18 @@ export async function chatList() {
       /* 无法解密（例如钱包已重置）：跳过 */
     }
   }
+  ctx.check();
   return out;
 }
 
 export async function chatGet(id: unknown) {
+  const ctx = await requireSession();
   if (typeof id !== 'string') throw new Error('UNKNOWN_CONVERSATION');
   const c = await loadConv(id);
   if (!c) throw new Error('UNKNOWN_CONVERSATION');
-  return { ...c, scopeInfo: c.scope ? await describeScope(c.scope) : null };
+  const scopeInfo = c.scope ? await describeScope(c.scope) : null;
+  ctx.check();
+  return { ...c, scopeInfo };
 }
 
 export async function chatDelete(id: unknown) {
@@ -492,8 +502,11 @@ interface ModelTurn {
   toolCalls: { id: string; name: string; args: unknown; argsInvalid?: boolean }[];
 }
 
-async function callModel(cfg: AiConfig, msgs: ChatMsg[], system = systemPrompt(), tools: ReadonlySet<string> | null = CHAT_TOOLS): Promise<ModelTurn> {
-  const key = await apiKey(cfg);
+async function callModel(cfg: AiConfig, msgs: ChatMsg[], system = systemPrompt(), tools: ReadonlySet<string> | null = CHAT_TOOLS, ctx = walletContext()): Promise<ModelTurn> {
+  ctx.check();
+  const { signal } = ctx;
+  const key = await apiKey(cfg, ctx);
+  ctx.check();
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
@@ -508,7 +521,7 @@ async function callModel(cfg: AiConfig, msgs: ChatMsg[], system = systemPrompt()
           ...(key ? { 'x-api-key': key } : {}),
         },
         body: JSON.stringify({ model: cfg.model, max_tokens: 2048, system, messages: toProviderMessages('anthropic', msgs), tools: tools ? toolSpecs('anthropic', tools) : undefined }),
-        signal: ctl.signal,
+        signal: AbortSignal.any([signal, ctl.signal]),
         redirect: 'error',
         credentials: 'omit',
         referrerPolicy: 'no-referrer',
@@ -520,7 +533,7 @@ async function callModel(cfg: AiConfig, msgs: ChatMsg[], system = systemPrompt()
         method: 'POST',
         headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
         body: JSON.stringify({ model: cfg.model, messages: m, tools: tools ? toolSpecs('openai', tools) : undefined }),
-        signal: ctl.signal,
+        signal: AbortSignal.any([signal, ctl.signal]),
         redirect: 'error',
         credentials: 'omit',
         referrerPolicy: 'no-referrer',
@@ -528,8 +541,10 @@ async function callModel(cfg: AiConfig, msgs: ChatMsg[], system = systemPrompt()
     }
     if (!res.ok) throw new Error(`AI_HTTP_${res.status}`);
     const body = await res.json();
+    ctx.check();
     return parseTurn(cfg.provider, body);
   } catch (e) {
+    ctx.check();
     if ((e as Error).name === 'AbortError') throw new Error('AI_TIMEOUT');
     throw e;
   } finally {
@@ -591,18 +606,19 @@ function noteWebHost(conv: Conversation, host: string) {
 }
 
 /** 执行模型的一次联网请求：免询问的直接发，其余先挂起等用户在对话里决定。 */
-async function execFetch(conv: Conversation, tc: { id: string; name: string; args: unknown }) {
+async function execFetch(conv: Conversation, ctx: WalletContext, tc: { id: string; name: string; args: unknown }) {
   const base = { role: 'tool' as const, toolCallId: tc.id, name: tc.name };
   try {
     const e = validate(toolByName('fetchUrl')!.parameters, tc.args);
     if (e) throw new ToolError(`AI_OUTPUT_INVALID: ${e.path} ${e.message}`);
     const p = await prepare(tc.args);
+    ctx.check();
     // 模型在本对话里拿到过完整地址：之后每次联网都先问用户，信任的网站也不例外（地址可以拆开或变形后夹带，检查不出来）
     if (p.ask || conv.fullAddr) {
       conv.messages.push({ ...base, result: null, web: { status: 'pending', at: Date.now(), req: p.req, assessment: p.assessment } });
       return;
     }
-    const r = await doFetch(p.req);
+    const r = await doFetch(p.req, ctx.signal);
     noteWebHost(conv, p.req.host);
     conv.messages.push({ ...base, result: r, web: { status: 'done', req: p.req, assessment: p.assessment } });
   } catch (e) {
@@ -611,20 +627,24 @@ async function execFetch(conv: Conversation, tc: { id: string; name: string; arg
 }
 
 /** 运行有限轮“模型 → 工具”。遇到需要用户决定的联网请求就停下，等 chatWebDecision 继续。 */
-async function runRounds(conv: Conversation, cfg: AiConfig, scope: AiScope) {
+async function runRounds(conv: Conversation, cfg: AiConfig, scope: AiScope, ctx: WalletContext) {
+  ctx.check();
   const allowed = await allowedFor(scope);
   const system = `${systemFor(scope, allowed.has('fetchUrl'))}\n\n${await scopePrompt(scope)}`;
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const turn = await callModel(cfg, conv.messages, system, allowed);
+    ctx.check();
+    const turn = await callModel(cfg, conv.messages, system, allowed, ctx);
+    ctx.check();
     conv.messages.push({ role: 'assistant', text: turn.text, toolCalls: turn.toolCalls.map(({ id, name, args }) => ({ id, name, args })) });
     if (turn.toolCalls.length === 0) break;
     for (const tc of turn.toolCalls) {
+      ctx.check();
       if (tc.argsInvalid) {
         conv.messages.push({ role: 'tool', toolCallId: tc.id, name: tc.name, result: null, error: 'AI_OUTPUT_INVALID' });
         continue;
       }
       if (tc.name === 'fetchUrl' && allowed.has('fetchUrl')) {
-        await execFetch(conv, tc);
+        await execFetch(conv, ctx, tc);
         continue;
       }
       // 完整地址：用户在本对话里点过允许才给；没点过就停下来等
@@ -647,8 +667,9 @@ async function runRounds(conv: Conversation, cfg: AiConfig, scope: AiScope) {
       try {
         // 读过网页的对话：来源里带上读过的网站，确认窗口据此提示；收款地址不是用户亲手写的另外标出
         const web = conv.webHosts?.length ? { web: conv.webHosts, webUnverifiedTo: !addressTypedByUser(conv, tc.args) || undefined } : {};
-        const source = { kind: 'chat' as const, origin: 'chat', ...web };
-        const r = await runTool(tc.name, tc.args, source, allowed, scope);
+        const source = { kind: 'chat' as const, origin: 'chat', chatSession: currentSessionId(), ...web };
+        const r = await runTool(tc.name, tc.args, source, allowed, scope, undefined, ctx);
+        ctx.check();
         let page: unknown;
         let error: string | undefined;
         if (r.page !== undefined) {
@@ -668,6 +689,7 @@ async function runRounds(conv: Conversation, cfg: AiConfig, scope: AiScope) {
 
 /** 发送一条用户消息，运行有限轮工具调用，返回本轮新增的消息。 */
 export async function chatSend(conversationId: unknown, text: unknown, scopeIn?: unknown): Promise<{ conversationId: string; messages: ChatMsg[]; scope: ScopeInfo }> {
+  const ctx = await requireSession();
   const cfg = await getAiConfig();
   if (!cfg) throw new Error('AI_NOT_CONFIGURED');
   if (typeof text !== 'string' || !text.trim() || text.length > 4000) throw new Error('BAD_MESSAGE');
@@ -692,11 +714,13 @@ export async function chatSend(conversationId: unknown, text: unknown, scopeIn?:
   }
   const start = conv.messages.length;
   conv.messages.push({ role: 'user', text: sanitizeText(text, 4000) });
-  await runRounds(conv, cfg, scope);
+  await runRounds(conv, cfg, scope, ctx);
   conv.updatedAt = Date.now();
   const messages = conv.messages.slice(start);
-  await saveConv(conv);
-  return { conversationId: conv.id, messages, scope: await describeScope(scope) };
+  await saveConv(conv, ctx);
+  const info = await describeScope(scope);
+  ctx.check();
+  return { conversationId: conv.id, messages, scope: info };
 }
 
 /**
@@ -721,7 +745,9 @@ export async function chatWebDecision(conversationId: unknown, toolCallId: unkno
 }
 
 async function decideWeb(conversationId: string, toolCallId: string, decision: 'once' | 'trust' | 'deny'): Promise<{ conversationId: string; messages: ChatMsg[] }> {
+  const ctx = await requireSession();
   const conv = await loadConv(conversationId);
+  ctx.check();
   if (!conv?.scope) throw new Error('UNKNOWN_CONVERSATION');
   const m = conv.messages.find((x) => x.role === 'tool' && x.toolCallId === toolCallId && webPending(x)) as Extract<ChatMsg, { role: 'tool' }> | undefined;
   if (!m?.web) throw new Error('WEB_NO_PENDING');
@@ -739,12 +765,14 @@ async function decideWeb(conversationId: string, toolCallId: string, decision: '
       const cur = await webSettings();
       const key = trustKey(card.req.url);
       if (!cur.trusted.includes(key)) {
-        await setSettings({ web: { ...cur, trusted: [...cur.trusted, key] } });
+        ctx.check();
+        await setSettings({ web: { ...cur, trusted: [...cur.trusted, key] } }, ctx);
         await audit('chat', 'webTrust', card.req.host);
       }
     }
     try {
-      m.result = await doFetch(card.req);
+      ctx.check();
+      m.result = await doFetch(card.req, ctx.signal);
       card.status = 'done';
       noteWebHost(conv, card.req.host);
     } catch (e) {
@@ -758,19 +786,20 @@ async function decideWeb(conversationId: string, toolCallId: string, decision: '
     }
   }
   conv.updatedAt = Date.now();
-  await saveConv(conv);
-  await resume(conv);
+  await saveConv(conv, ctx);
+  await resume(conv, ctx);
   return { conversationId: conv.id, messages: conv.messages };
 }
 
 /** 用户的决定都做完了：让模型接着往下 */
-async function resume(conv: Conversation) {
+async function resume(conv: Conversation, ctx: WalletContext) {
+  ctx.check();
   if (!conv.scope || conv.messages.some(awaitingUser)) return;
   const cfg = await getAiConfig();
   if (!cfg) return;
-  await runRounds(conv, cfg, conv.scope);
+  await runRounds(conv, cfg, conv.scope, ctx);
   conv.updatedAt = Date.now();
-  await saveConv(conv);
+  await saveConv(conv, ctx);
 }
 
 /**
@@ -778,6 +807,7 @@ async function resume(conv: Conversation) {
  * 决定只来自对话页面里用户的点击；模型无法调用这里。
  */
 export async function chatConsentDecision(conversationId: unknown, toolCallId: unknown, decision: unknown): Promise<{ conversationId: string; messages: ChatMsg[] }> {
+  const ctx = await requireSession();
   if (typeof conversationId !== 'string' || typeof toolCallId !== 'string') throw new Error('BAD_MESSAGE');
   if (decision !== 'allow' && decision !== 'deny') throw new Error('BAD_MESSAGE');
   const key = `${conversationId}|${toolCallId}`;
@@ -785,6 +815,7 @@ export async function chatConsentDecision(conversationId: unknown, toolCallId: u
   decidingNow.add(key);
   try {
     const conv = await loadConv(conversationId);
+    ctx.check();
     if (!conv?.scope) throw new Error('UNKNOWN_CONVERSATION');
     const m = conv.messages.find((x) => x.role === 'tool' && x.toolCallId === toolCallId && consentPending(x)) as Extract<ChatMsg, { role: 'tool' }> | undefined;
     if (!m?.consent) throw new Error('CONSENT_NO_PENDING');
@@ -804,8 +835,8 @@ export async function chatConsentDecision(conversationId: unknown, toolCallId: u
       m.error = m.consent.kind === 'all-wallets' ? 'ALL_WALLETS_DENIED' : 'ADDRESS_DENIED';
     }
     conv.updatedAt = Date.now();
-    await saveConv(conv);
-    await resume(conv);
+    await saveConv(conv, ctx);
+    await resume(conv, ctx);
     return { conversationId: conv.id, messages: conv.messages };
   } finally {
     decidingNow.delete(key);
@@ -835,9 +866,10 @@ export function narrativeAllowed(text: string, r: PostTradeReport): boolean {
   return nums.every((n) => allowed.has(n) || allowed.has(n.replace(/\.?0+$/, '')));
 }
 
-export async function narrate(r: PostTradeReport): Promise<string | undefined> {
+async function narrate(r: PostTradeReport, ctx: WalletContext): Promise<string | undefined> {
   const cfg = await getAiConfig();
   if (!cfg) return undefined;
+  ctx.check();
   const facts = {
     status: r.status,
     feeNative: `${formatUnits(BigInt(r.feeWei), r.feeDecimals ?? 18)} ${r.nativeSymbol}`,
@@ -845,19 +877,24 @@ export async function narrate(r: PostTradeReport): Promise<string | undefined> {
     allowanceChanges: r.allowanceChanges,
   };
   const sys = '你为钱包用户写交易后总结。只能使用给出的数字，不能计算或引入新数字；两三句话说明影响与风险（例如是否留下授权）；不提供投资建议。' + replyLang();
-  const turn = await callModel(cfg, [{ role: 'user', text: untrustedBlock('post-trade-report', facts) }], sys, null);
+  const turn = await callModel(cfg, [{ role: 'user', text: untrustedBlock('post-trade-report', facts) }], sys, null, ctx);
   const t = turn.text.trim().slice(0, 600);
   return t && narrativeAllowed(t, r) ? t : undefined;
 }
 
 /** 按设置为交易后总结附加 AI 叙述；任何失败（未配置、已锁定、超时、含新数字）都只是不附加。 */
-export async function maybeNarrate(r: PostTradeReport): Promise<PostTradeReport> {
+export async function maybeNarrate(r: PostTradeReport, ctx: WalletContext): Promise<PostTradeReport> {
+  ctx.check();
   try {
     const { getSettings } = await import('./settings');
     if (!(await getSettings()).aiNarrative) return r;
-    const n = await narrate(r);
+    ctx.check();
+    const active = await requireSession(ctx);
+    const n = await narrate(r, active);
+    active.check();
     return n ? { ...r, narrative: n } : r;
   } catch {
+    ctx.check();
     return r;
   }
 }

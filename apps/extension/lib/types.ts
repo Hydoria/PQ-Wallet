@@ -31,6 +31,9 @@ export interface Token {
 
 /** 请求来源：由宿主判定，不取请求自报值（TM-01）。 */
 export interface RequestSource {
+  chatSession?: string;
+  grantId?: string;
+  connectedAt?: number;
   kind: 'wallet-ui' | 'chat' | 'custom-page' | 'dapp';
   origin?: string;
   /** 例如页面标题或 DApp 名称，只作展示，不可信 */
@@ -59,6 +62,8 @@ export interface Simulation {
 }
 
 export interface PlanBase {
+  endReason?: string;
+  endedAt?: number;
   planId: string;
   revision: number;
   networkId: string;
@@ -77,6 +82,7 @@ export interface PlanBase {
 }
 
 export interface TxPlan extends PlanBase {
+  safeProposalId?: Hex;
   kind: 'evm-tx';
   unsignedTx: Hex;
   /** 资产元数据（代币转账时显示单位），来自用户已添加的代币表 */
@@ -163,6 +169,8 @@ export interface HydoriaPlan extends PlanBase {
 
 /** 已提交的 Hydoria 原生请求（保存在 KV.hydoriaActions，保留所有待处理记录及最近 200 条终态记录）。 */
 export interface HydoriaAction {
+  nextCheckAt?: number;
+  retryCount?: number;
   operation?: import('./hydoria').HydoriaOp;
   refusalCode?: string;
   lane?: 'spot' | 'perp';
@@ -236,7 +244,15 @@ export interface SafeProposal {
   note?: string;
   createdAt: number;
   requestedBy: RequestSource;
+  unverified?: boolean;
+  rebroadcastHeld?: string;
+  nonceConflict?: { height: number; hash: string };
   execTxHash?: Hex;
+  execPlanId?: string;
+  execBlockNumber?: number;
+  execBlockHash?: string;
+  execPayment?: PaymentEvidence;
+  paymentRetryAt?: number;
   /** 与 Safe 交易服务的同步状态（只在有官方服务的网络上） */
   service?: { synced: boolean; at: number; error?: string };
   /** 换成员提案：执行后用新成员替换旧适配器 */
@@ -252,7 +268,50 @@ export type ExecStatus =
   | 'failed' // 上链但执行失败
   | 'dropped'; // nonce 已被其他交易占用
 
+export interface BusinessOutcome {
+  outerStatus: ExecStatus;
+  businessStatus: 'pending' | 'executed' | 'failed';
+}
+
+export type EvidenceVersion = 2;
+
+export interface BroadcastAttempt {
+  phase: 'prepared' | 'sending' | 'unknown' | 'accepted' | 'blocked' | 'superseded';
+  sequence: number;
+  at: number;
+}
+
+export interface PaymentEvidence {
+  version?: EvidenceVersion;
+  asset: 'native' | 'erc20';
+  token?: string;
+  amount?: string;
+  blockHash?: string;
+  chainId: number;
+  payer: string;
+  recipient: string;
+  txHash: Hex;
+}
+
+export type HistoryVersion = string;
+
 export interface Execution {
+  /** 仅终态复核使用，不把交易退回可广播状态。 */
+  reviewedAt?: number;
+  replacementHash?: string;
+  replacementBlockNumber?: number;
+  replacementBlockHash?: string;
+  terminalAt?: number;
+  historyVersion?: HistoryVersion;
+  receiptConflict?: boolean;
+  finalityCheck?: 'conflict' | 'checked';
+  paymentEvidence?: PaymentEvidence;
+  broadcast?: BroadcastAttempt;
+  safeProposalId?: Hex;
+  /** 仅供展示。执行器始终读取原始外层状态。 */
+  business?: BusinessOutcome;
+  /** 仅用于本地对账，不能随业务状态直接发送给 AI。 */
+  paymentRecipient?: string;
   planId: string;
   digest: Hex;
   networkId: string;
@@ -267,6 +326,8 @@ export interface Execution {
   createdAt: number;
   updatedAt: number;
   blockNumber?: number;
+  blockHash?: string;
+  receiptStatus?: '0x0' | '0x1';
   gasUsed?: string;
   effectiveGasPrice?: string;
   report?: PostTradeReport;
@@ -314,6 +375,7 @@ export interface DappConnection {
   origin: string;
   accounts: string[];
   networkId: string;
+  grantId?: string;
   connectedAt: number;
 }
 

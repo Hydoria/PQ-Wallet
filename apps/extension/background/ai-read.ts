@@ -1,3 +1,6 @@
+import { decodeSignedEip1559 } from '../lib/signed-evm';
+import { paymentHistory } from './business-outcome';
+import { businessLabel, broadcastLabel } from '@/lib/business-label';
 // AI 与自定义页面的只读查询：授权一览、转账前模拟、单笔交易详情、代币信息、地址核对。
 // 这里的函数都不创建计划、不打开确认窗口、不写钱包数据；账户地址和收款人地址只给短标签。
 import { SEL, decodeAbiString, decodeCall, encodeAllowance, encodeBalanceOf, encodeTransfer } from '../lib/abi';
@@ -26,56 +29,6 @@ async function account(index: number) {
   const acc = (await accounts()).find((a) => a.index === index);
   if (!acc) throw new Error('UNKNOWN_ACCOUNT');
   return acc;
-}
-
-/** 读已签的 EIP-1559 交易（0x02 开头）里的 to、value、data。格式不对就返回 null，不猜。 */
-export function decodeSignedEip1559(raw: string): { to: string | null; value: bigint; data: string } | null {
-  if (!/^0x02([0-9a-fA-F]{2})+$/.test(raw)) return null;
-  const b = raw.slice(4);
-  let pos = 0;
-  const byte = () => {
-    if (pos + 2 > b.length) throw new Error('RLP');
-    const v = parseInt(b.slice(pos, pos + 2), 16);
-    pos += 2;
-    return v;
-  };
-  const len = (n: number) => {
-    if (n > 4) throw new Error('RLP');
-    let v = 0;
-    for (let i = 0; i < n; i++) v = v * 256 + byte();
-    return v;
-  };
-  /** 读一项的头：返回内容长度和是否列表 */
-  const head = () => {
-    const p = byte();
-    if (p < 0x80) {
-      pos -= 2;
-      return { list: false, size: 1 };
-    }
-    if (p < 0xb8) return { list: false, size: p - 0x80 };
-    if (p < 0xc0) return { list: false, size: len(p - 0xb7) };
-    if (p < 0xf8) return { list: true, size: p - 0xc0 };
-    return { list: true, size: len(p - 0xf7) };
-  };
-  const str = () => {
-    const h = head();
-    if (h.list || pos + h.size * 2 > b.length) throw new Error('RLP');
-    const v = b.slice(pos, pos + h.size * 2);
-    pos += h.size * 2;
-    return v;
-  };
-  try {
-    const outer = head();
-    if (!outer.list || pos + outer.size * 2 !== b.length) return null;
-    for (let i = 0; i < 5; i++) str(); // chainId、nonce、优先费、最高费、gas
-    const to = str();
-    const value = str();
-    const data = str();
-    if (to.length !== 0 && to.length !== 40) return null;
-    return { to: to ? `0x${to}` : null, value: value ? BigInt(`0x${value}`) : 0n, data: `0x${data}`.toLowerCase() };
-  } catch {
-    return null;
-  }
 }
 
 /** 已签交易里的调用内容（从已签字节解码，不信任任何描述）。 */
@@ -320,10 +273,10 @@ export async function describeAddress(address: string, net: Network, accountInde
   const recs = await recipients().catch(() => []);
   const saved = recs.find((r) => sameAddress(r.address, address));
   const me = accountIndex === undefined ? undefined : accs.find((a) => a.index === accountIndex);
-  const hist = (await history()).filter((e) => e.chain !== 'btc' && (!me || sameAddress(e.from, me.address)));
-  const paidBefore = hist.filter((e) => e.counterparty && sameAddress(e.counterparty, address) && (e.status === 'included' || e.status === 'finalized')).length;
+  const hist = me ? paymentHistory(await history(Infinity), net.chainId, me.address) : [];
+  const paidBefore = hist.filter(a => sameAddress(a, address)).length;
   // 地址投毒：与熟悉的地址首尾相同但不是同一个
-  const familiar = [...recs.map((r) => ({ a: r.address, name: r.label })), ...accs.map((a) => ({ a: a.address, name: a.label })), ...hist.filter((e) => e.counterparty).map((e) => ({ a: e.counterparty!, name: tr('以前的付款对象') }))];
+  const familiar = [...recs.map((r) => ({ a: r.address, name: r.label })), ...accs.map((a) => ({ a: a.address, name: a.label })), ...hist.map(a => ({ a, name: tr('以前的付款对象') }))];
   const twin = saved || own ? undefined : familiar.find((x) => !sameAddress(x.a, address) && lookalike(x.a, address));
   let isContract: boolean | null = null;
   try {
@@ -369,7 +322,8 @@ export async function txDetail(id: string | undefined, keep: (e: Execution) => b
     id: txId(e),
     time: new Date(e.createdAt).toISOString(),
     status: e.status,
-    statusText: STATUS_TEXT[e.status]?.() ?? e.status,
+    business: e.business,
+    statusText: businessLabel(e.business) ?? broadcastLabel(e.status, e.broadcast?.phase) ?? STATUS_TEXT[e.status]?.() ?? e.status,
     pending: e.status === 'signed' || e.status === 'submitted' || e.status === 'unknown',
     lastError: e.lastError ? sanitizeText(e.lastError, 160) : null,
   };
@@ -413,7 +367,7 @@ export async function txDetail(id: string | undefined, keep: (e: Execution) => b
     network: net?.name ?? e.networkId,
     kind,
     amount,
-    to: e.counterparty ? short(e.counterparty) : c?.to ? short(c.to) : null,
+    to: e.paymentRecipient ? short(e.paymentRecipient) : e.counterparty ? short(e.counterparty) : c?.to ? short(c.to) : null,
     token: c?.call?.kind && c.call.kind !== 'none' && c.to ? c.to : null,
     spender: c?.call?.kind === 'erc20-approve' ? c.call.spender : null,
     nonce: e.nonce,

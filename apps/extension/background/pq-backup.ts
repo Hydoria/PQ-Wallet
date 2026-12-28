@@ -1,4 +1,7 @@
+import { walletEpoch, lockTicket } from '../lib/wallet-epoch';
 // 后量子凭证（ADR-009 首发：生成、备份、导出公钥）与备份文件 v1（架构 §8）。
+import { parseHydoriaNetwork, type HydoriaNetwork } from '../lib/hydoria';
+import { parseBtcConfig, type BtcConfig } from './btc';
 import { BUILTIN_NETWORKS, rpcUrlAllowed } from '../lib/networks';
 import { isEvmAddress } from '../lib/address-safety';
 import { loadCore } from '../lib/core';
@@ -8,7 +11,7 @@ import { sanitizeText } from '../lib/text-safety';
 import type { Vault, Account, Network, Recipient, Token } from '../lib/types';
 import { DEFAULT_SETTINGS, getSettings, settingsWithPatch, type Settings } from './settings';
 import { signer } from './signer-host';
-import { hasWallet, lock } from './wallet';
+import { hasWallet, lock, unlockHost } from './wallet';
 import { tr } from '@/lib/i18n';
 
 /** 抗量子套件目录（ADR-010），由 Rust 核心给出；界面与校验都以它为准，不在前端写死。 */
@@ -78,13 +81,14 @@ export async function pqCredentials(): Promise<PqCredential[]> {
 const MAX_PQ_CREDENTIALS = 200;
 
 export async function createPqCredential(suite: unknown): Promise<PqCredential> {
+  const born = walletEpoch();
   if (typeof suite !== 'string' || !(await credentialSuites()).includes(suite)) throw new Error('UNSUPPORTED_SUITE');
   const list = await pqCredentials();
   const account = list.filter((c) => c.suite === suite).length;
   if (account >= 10) throw new Error('TOO_MANY_CREDENTIALS');
   const r = await signer<{ publicKey: string }>({ op: 'pqPublicKey', suite, account });
   const c: PqCredential = { id: crypto.randomUUID(), suite, account, publicKey: r.publicKey, fingerprint: await pkFingerprint(r.publicKey), createdAt: Date.now() };
-  await kvSet(KV.pqCredentials, [...list, c]);
+  await kvSet(KV.pqCredentials, [...list, c], born);
   await audit('wallet-ui', 'createPqCredential', `${suite}#${account}`);
   return c;
 }
@@ -108,6 +112,8 @@ export interface BackupV1 {
   networks: Network[];
   tokens: Token[];
   settings: Partial<Settings>;
+  bitcoin?: BtcConfig;
+  hydoria?: { networks: HydoriaNetwork[]; selected?: string };
   /** 保险箱备份文本（只含公开信息）；旧备份没有这一项 */
   safeVaults?: string[];
   offlineRecovery?: boolean;
@@ -203,7 +209,9 @@ async function backupSnapshot() {
   const labels = get<Account[]>(KV.accounts), pq = get<PqCredential[]>(KV.pqCredentials);
   const networks = get<Network[]>(KV.networks), tokens = get<Token[]>(KV.tokens);
   const btc = get<Record<string, unknown[]>>(KV.btcAddresses);
-  const hydoria = get<import('../lib/hydoria').HydoriaNetwork[]>(KV.hydoriaNetworks);
+  const bitcoin = get<BtcConfig>(KV.btcConfig);
+  const hydoria = get<HydoriaNetwork[]>(KV.hydoriaNetworks);
+  const selected = get<string>(KV.hydoriaSelected);
   const safes = get<Vault[]>('safeVaults'), archive = get<string>(KV.recoveryArchive);
   const keysOnly = get<boolean>(KV.keysOnlyOrigin);
   const recipients = tx.objectStore(STORES.recipients).getAll() as IDBRequest<Recipient[]>;
@@ -224,7 +232,16 @@ async function backupSnapshot() {
     recipients: recipients.result.map(({address,label}) => ({address,label})),
     networks: networks.result ?? [],
     tokens: tokens.result ?? [],
-    settings: { networkId: prefs.networkId, idleMinutes: prefs.idleMinutes, showTestnets: prefs.showTestnets },
+    settings: {
+      networkId: prefs.networkId, idleMinutes: prefs.idleMinutes, showTestnets: prefs.showTestnets,
+      safeServiceSync: prefs.safeServiceSync, language: prefs.language, theme: prefs.theme,
+      aiNarrative: prefs.aiNarrative, web: prefs.web,
+    },
+    bitcoin: bitcoin.result ?? parseBtcConfig({ network: 'bitcoin' }),
+    hydoria: {
+      networks: hydoria.result ?? [],
+      selected: hydoria.result?.find(n => n.id === selected.result)?.id ?? hydoria.result?.[0]?.id,
+    },
     safeVaults: saved.map(vaultBackupText),
     quarantine: archive.result ? quarantined : undefined,
     paths: mergePaths([
@@ -261,10 +278,11 @@ export async function exportBackup(): Promise<BackupV3> {
 /** 恢复：只在本机没有钱包时允许；校验完整性；用密码解锁后重新派生地址并与备份核对。 */
 export async function importBackup(text: unknown, password: unknown): Promise<{ accounts: number; pqCredentials: number; warnings: string[] }> {
   // 创建、助记词导入与备份恢复共用签名会话，不能并发切换种子。
-  return navigator.locks.request('wallet-initialization', () => restoreBackup(text, password));
+  const ticket = lockTicket();
+  return navigator.locks.request('wallet-initialization', () => restoreBackup(text, password, ticket));
 }
 
-async function restoreBackup(text: unknown, password: unknown): Promise<{ accounts: number; pqCredentials: number; warnings: string[] }> {
+async function restoreBackup(text: unknown, password: unknown, ticket: number): Promise<{ accounts: number; pqCredentials: number; warnings: string[] }> {
   if (await hasWallet()) throw new Error('WALLET_EXISTS');
   if (typeof text !== 'string' || text.length > MAX_BACKUP_BYTES || new Blob([text]).size > MAX_BACKUP_BYTES) throw new Error('BACKUP_FORMAT');
   let b: BackupV1 | BackupV3;
@@ -278,7 +296,7 @@ async function restoreBackup(text: unknown, password: unknown): Promise<{ accoun
   const legacy = b.formatVersion === 1;
   if (!encrypted && !legacy && b.formatVersion !== 2) throw new Error('BACKUP_VERSION_UNSUPPORTED');
   if (typeof b.vault !== 'string' || !b.vault || b.vault.length > 16384) throw new Error('BACKUP_FORMAT');
-  const unlock = () => signer({ op: 'unlock', vault: b.vault, password: String(password ?? ''), idleMs });
+  const unlock = () => unlockHost({ vault: b.vault, password: String(password ?? ''), idleMs }, ticket);
   const idleMs = (await getSettings()).idleMinutes * 60_000;
   const warnings: string[] = [];
   const creds: PqCredential[] = [];
@@ -362,8 +380,36 @@ async function restoreBackup(text: unknown, password: unknown): Promise<{ accoun
       typeof x.symbol === 'string' && Number.isInteger(x.decimals) && x.decimals >= 0 && x.decimals <= 255);
     if (recipients.length !== (b.recipients ?? []).length || networks.length !== (b.networks ?? []).length ||
         tokens.length !== (b.tokens ?? []).length || new Set(recipients.map(r => r.address.toLowerCase())).size !== recipients.length) throw new Error('BACKUP_FORMAT');
-    const settings = settingsWithPatch(await getSettings(), b.settings ?? {}, [...BUILTIN_NETWORKS, ...networks]);
+    // 旧版没有记录同步偏好。恢复时不能把缺失的同意当作开启。
+    const settings = settingsWithPatch({ ...await getSettings(), safeServiceSync: false }, b.settings ?? {}, [...BUILTIN_NETWORKS, ...networks]);
+    if (typeof b.settings?.safeServiceSync !== 'boolean') warnings.push(tr('备份未记录保险箱同步偏好，已关闭外部同步。'));
+    if (!encrypted || !b.bitcoin || !b.hydoria) warnings.push(tr('备份缺少部分网络配置，请核对 Bitcoin 和 Hydoria 网络后再使用。'));
+    const extra: [string, unknown][] = [];
+    if (encrypted && b.bitcoin) {
+      if (!b.bitcoin.esploraUrl || typeof b.bitcoin.esploraUrl !== 'string') throw new Error('BACKUP_FORMAT');
+      extra.push([KV.btcConfig, parseBtcConfig({ ...b.bitcoin })]);
+    }
+    if (encrypted && b.hydoria) {
+      if (!Array.isArray(b.hydoria.networks)) throw new Error('BACKUP_FORMAT');
+      const restoredNetworks = b.hydoria.networks.map(raw => {
+        const n = parseHydoriaNetwork(raw);
+        if (raw.id !== n.id) throw new Error('BACKUP_FORMAT');
+        if (n.evmRpc) n.evmNetworkId = `eip155:${n.evmChainId}`;
+        return n;
+      });
+      const ids = new Set(restoredNetworks.map(n => n.id));
+      if (ids.size !== restoredNetworks.length) throw new Error('BACKUP_FORMAT');
+      extra.push([KV.hydoriaNetworks, restoredNetworks]);
+      if (b.hydoria.selected !== undefined) {
+        if (!ids.has(b.hydoria.selected)) throw new Error('BACKUP_FORMAT');
+        extra.push([KV.hydoriaSelected, b.hydoria.selected]);
+      }
+    }
+    if (settings.idleMinutes * 60_000 !== idleMs) {
+      await signer({ op: 'setIdle', idleMs: settings.idleMinutes * 60_000 });
+    }
     const entries: [string, unknown][] = [
+      ...extra,
       [KV.vault, b.vault], [KV.accounts, restored], [KV.backupConfirmed, true], [KV.pqCredentials, creds],
       [KV.networks, networks], [KV.tokens, tokens], [KV.settings, settings],
     ];

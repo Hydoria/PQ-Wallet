@@ -5,6 +5,12 @@
 import { EN_SAFETY } from './en-safety';
 
 const GENERAL: Record<string, string> = {
+  '执行结果待核实，暂未取得匹配的保险箱执行事件。': 'Execution unverified. No matching vault execution event yet.',
+  '请切回签名时的比特币网络后重新广播。': 'Switch back to the Bitcoin network used for signing before broadcasting again.',
+  '节点返回的交易编号不匹配，请核对链上状态。': 'The node returned a different transaction ID. Check the on-chain status.',
+  'Keystore 已导入。自动解锁失败，请使用导入文件的密码解锁。': 'Keystore imported. Automatic unlock failed. Use the imported file’s password to unlock.',
+  '备份未记录保险箱同步偏好，已关闭外部同步。': 'This backup has no vault sync preference. External sync is off.',
+  '备份缺少部分网络配置，请核对 Bitcoin 和 Hydoria 网络后再使用。': 'Some network settings are missing. Check Bitcoin and Hydoria settings before use.',
   '更换服务地址会清除旧密钥，请重新输入。': 'Changing the service URL clears the saved key. Enter it again.',
   '旧版文件可能包含明文配置。v1 仅恢复密钥和派生账户。': 'Older files may contain unencrypted settings. Version 1 restores only keys and derived accounts.',
   '文件过大，请检查文件类型。': 'File too large. Check the file type.',
@@ -29,6 +35,9 @@ const GENERAL: Record<string, string> = {
   '操作没成功：{msg}': 'That did not work: {msg}',
   '没切换成功：{err}': 'Could not switch: {err}',
   '切换到暗色': 'Switch to dark theme',
+  '无法确认钱包已锁定。请完全退出浏览器后重试。': 'Could not confirm that the wallet is locked. Quit the browser completely and try again.',
+  '网站授权已变更，请重新发起请求。': 'Site permissions changed. Start a new request.',
+  '认证器登记失败，请重新解锁后重试。': 'Authenticator registration failed. Unlock the wallet and try again.',
   '钱包已重置，这次查询已作废，请重试': 'The wallet was reset, so this query was discarded. Try again',
   '比特币索引服务拒绝了请求（{0}）': 'The Bitcoin indexer rejected the request ({0})',
   // ---- 弹窗 AI 页签、全部钱包概况 ----
@@ -135,7 +144,6 @@ const GENERAL: Record<string, string> = {
   '已作废': 'Voided',
   '核对中': 'Checking',
   '请在确认窗口核对后批准或拒绝。': 'Review it in the confirmation window, then approve or reject.',
-  '你已拒绝这笔交易（或关闭了确认窗口），没有发出。': 'You rejected this transaction (or closed the confirmation window). Nothing was sent.',
   '确认窗口已过期，没有发出。可以重新发起。': 'The confirmation window expired. Nothing was sent. You can start again.',
   '你已批准：': 'You approved: ',
   '· 交易': '· tx',

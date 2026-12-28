@@ -1,3 +1,4 @@
+import { walletEpoch, checkWallet } from '../lib/wallet-epoch';
 // 余额、代币、收款人、网络管理与钱包页转账。
 import { SEL, decodeAbiString, encodeBalanceOf, encodeTransfer } from '../lib/abi';
 import { isEvmAddress, sameAddress } from '../lib/address-safety';
@@ -37,6 +38,7 @@ export async function balances(accountIndex: number, networkId?: string) {
 }
 
 export async function addToken(address: unknown): Promise<Token> {
+  const born = walletEpoch();
   if (!isEvmAddress(address)) throw new Error('BAD_ADDRESS');
   const core = await loadCore();
   const addr = core.evm_checksum_address(address);
@@ -53,16 +55,18 @@ export async function addToken(address: unknown): Promise<Token> {
   const all = (await kvGet<Token[]>(KV.tokens)) ?? [];
   if (all.some((t) => t.networkId === net.id && sameAddress(t.address, addr))) throw new Error('TOKEN_EXISTS');
   const t: Token = { networkId: net.id, address: addr, symbol, decimals, addedAt: Date.now() };
-  await kvSet(KV.tokens, [...all, t]);
+  await kvSet(KV.tokens, [...all, t], born);
   return t;
 }
 
 export async function removeToken(networkId: unknown, address: unknown) {
+  const born = walletEpoch();
   const all = (await kvGet<Token[]>(KV.tokens)) ?? [];
-  await kvSet(KV.tokens, all.filter((t) => !(t.networkId === networkId && typeof address === 'string' && sameAddress(t.address, address))));
+  await kvSet(KV.tokens, all.filter((t) => !(t.networkId === networkId && typeof address === 'string' && sameAddress(t.address, address))), born);
 }
 
 export async function addNetwork(n: unknown): Promise<Network> {
+  const born = walletEpoch();
   const o = (n ?? {}) as Record<string, unknown>;
   const rpcUrl = String(o.rpcUrl ?? '');
   if (!rpcUrlAllowed(rpcUrl)) throw new Error('RPC_URL_NOT_ALLOWED');
@@ -84,13 +88,14 @@ export async function addNetwork(n: unknown): Promise<Network> {
   const builtin = BUILTIN_NETWORKS.find((n) => n.id === id);
   const net: Network = { ...builtin, id, chainId, name, rpcUrls, nativeSymbol: o.nativeSymbol ? symbol : builtin?.nativeSymbol ?? symbol, testnet: builtin?.testnet ?? !!o.testnet, custom: true };
   const custom = (await customNetworks()).filter((x) => x.id !== id);
-  await kvSet(KV.networks, [...custom, net]);
+  await kvSet(KV.networks, [...custom, net], born);
   await audit('wallet-ui', 'addNetwork', `${id} ${rpcUrls.join(' ')}`);
   return net;
 }
 
 export async function removeNetwork(id: unknown) {
-  await kvSet(KV.networks, (await customNetworks()).filter((x) => x.id !== id));
+  const born = walletEpoch();
+  await kvSet(KV.networks, (await customNetworks()).filter((x) => x.id !== id), born);
 }
 
 export async function listNetworks() {
@@ -102,10 +107,11 @@ export async function recipients(): Promise<Recipient[]> {
 }
 
 export async function addRecipient(address: unknown, label: unknown): Promise<void> {
+  const born = walletEpoch();
   if (!isEvmAddress(address)) throw new Error('BAD_ADDRESS');
   const core = await loadCore();
   const addr = core.evm_checksum_address(address);
-  await put(STORES.recipients, { address: addr, label: sanitizeText(label, 40) || addr.slice(0, 10), addedAt: Date.now(), uses: 0 } satisfies Recipient);
+  await put(STORES.recipients, { address: addr, label: sanitizeText(label, 40) || addr.slice(0, 10), addedAt: Date.now(), uses: 0 } satisfies Recipient, undefined, born);
 }
 
 export async function removeRecipient(address: unknown) {
@@ -114,6 +120,7 @@ export async function removeRecipient(address: unknown) {
 
 /** 钱包页（或对话、页面意图）发起的转账：金额以十进制字符串给出，由确定性代码换算为最小单位。 */
 export async function proposeTransfer(m: { accountIndex: unknown; to: unknown; amount: unknown; token?: unknown; note?: unknown; networkId?: string }, source: RequestSource) {
+  const born = walletEpoch();
   const net = m.networkId ? await networkById(m.networkId) : await currentNetwork();
   if (!isEvmAddress(m.to)) throw new Error('BAD_ADDRESS');
   if (typeof m.amount !== 'string') throw new Error('AMOUNT_FORMAT');
@@ -123,6 +130,7 @@ export async function proposeTransfer(m: { accountIndex: unknown; to: unknown; a
     if (!t) throw new Error('UNKNOWN_TOKEN');
     const amt = parseUnits(m.amount, t.decimals);
     if (amt <= 0n) throw new Error('AMOUNT_ZERO');
+    checkWallet(born);
     return proposeTx({
       networkId: net.id, accountIndex: idx, to: t.address, value: 0n, data: encodeTransfer(m.to, amt), source,
       note: typeof m.note === 'string' ? m.note : undefined, tokenHint: { address: t.address, symbol: t.symbol, decimals: t.decimals },
@@ -130,6 +138,7 @@ export async function proposeTransfer(m: { accountIndex: unknown; to: unknown; a
   }
   const v = parseUnits(m.amount, 18);
   if (v <= 0n) throw new Error('AMOUNT_ZERO');
+  checkWallet(born);
   return proposeTx({ networkId: net.id, accountIndex: idx, to: m.to, value: v, data: '0x', source, note: typeof m.note === 'string' ? m.note : undefined });
 }
 

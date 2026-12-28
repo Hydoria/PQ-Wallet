@@ -1,16 +1,21 @@
+import { reconcileOutcome } from './business-outcome';
+import type { BusinessOutcome, SafeProposal } from '../lib/types';
+import { finishPlan } from './plan-state';
+import { walletEpoch, checkWallet, walletSignal, currentSessionId, lockTicket, checkTicket } from '../lib/wallet-epoch';
 // 计划构建、确认窗口与批准（架构 §9、§10.3）。
 // 计划在后台构建并持久化；确认窗口独立解码待签字节、重新计算摘要与风险；签名由签名 Worker 在核验批准后完成。
 import { loadCore } from '../lib/core';
-import { KV, STORES, audit, get, getAll, getAllByIndex, kvGet, kvSet, put } from '../lib/db';
+import { broadcastResult, executionState, reservesNonce } from '../lib/execution-state';
+import { KV, STORES, audit, get, getAll, kvGet, kvSet, put } from '../lib/db';
 import { decodeCall } from '../lib/abi';
 import { isHex, utf8ToHex, type Hex } from '../lib/hex';
 import * as rpc from '../lib/rpc';
-import type { Execution, MessagePlan, Plan, RequestSource, Simulation, TxPlan } from '../lib/types';
+import type { DappConnection, Execution, MessagePlan, Plan, RequestSource, Simulation, TxPlan } from '../lib/types';
 import { accounts, getNetwork } from './settings';
 import { signer } from './signer-host';
 import { submitExecution } from './executor';
 import { approveBtc } from './btc';
-import { approveSafe } from './safe';
+import { approveSafe, validateSafePayment } from './safe';
 import { actionByPlan, approveHydoria } from './hydoria';
 
 export const PLAN_TTL_SEC = 10 * 60;
@@ -34,11 +39,13 @@ const inflightBySource = new Map<string, number>();
  * 先同步占位再查询存储，避免并发请求在异步查询期间同时通过检查。
  */
 export async function withPendingSlot<T>(source: RequestSource, fn: () => Promise<T>): Promise<T> {
+  const born = walletEpoch();
   const k = sourceKey(source);
   const n = (inflightBySource.get(k) ?? 0) + 1;
   inflightBySource.set(k, n);
   try {
     if ((await pendingFrom(source)) + n > MAX_PENDING_PER_SOURCE) throw new Error('TOO_MANY_PENDING');
+    checkWallet(born);
     return await fn();
   } finally {
     const left = (inflightBySource.get(k) ?? 1) - 1;
@@ -53,8 +60,8 @@ export async function pendingFrom(source: RequestSource): Promise<number> {
 }
 
 async function activeNonces(from: string, chainId: number): Promise<number[]> {
-  const ex = await getAllByIndex<Execution>(STORES.executions, 'from', from);
-  return ex.filter((e) => e.chainId === chainId && ['signed', 'submitted', 'unknown', 'included'].includes(e.status)).map((e) => e.nonce);
+  const ex = await getAll<Execution>(STORES.executions);
+  return ex.filter(e => reservesNonce(e, chainId, from)).map(e => e.nonce);
 }
 
 export interface TxProposal {
@@ -66,6 +73,7 @@ export interface TxProposal {
   source: RequestSource;
   note?: string;
   tokenHint?: TxPlan['tokenHint'];
+  safeProposalId?: Hex;
   /** DApp 提供的 gas（仅作参考，钱包会重新估算并取较大值，最高 30M） */
   gasHint?: bigint;
 }
@@ -75,6 +83,7 @@ export function proposeTx(p: TxProposal): Promise<{ planId: string; done: Promis
 }
 
 async function buildTx(p: TxProposal): Promise<{ planId: string; done: Promise<string> }> {
+  const born = walletEpoch();
   const core = await loadCore();
   const net = await getNetwork(p.networkId);
   if (!net) throw new Error('UNKNOWN_NETWORK');
@@ -141,10 +150,11 @@ async function buildTx(p: TxProposal): Promise<{ planId: string; done: Promise<s
     simulation: sim,
     unsignedTx,
     tokenHint: p.tokenHint,
+    safeProposalId: p.safeProposalId,
   };
-  await put(STORES.plans, plan);
+  await stagePlan(plan, born);
   await audit(sourceKey(p.source), 'proposeTx', `${planId} to=${p.to}`);
-  return { planId, done: (await openConfirm(planId)).done };
+  return { planId, done: (await openConfirm(plan, born)).done };
 }
 
 export interface MessageProposal {
@@ -161,6 +171,7 @@ export function proposeMessage(p: MessageProposal): Promise<{ planId: string; do
 }
 
 async function buildMessage(p: MessageProposal): Promise<{ planId: string; done: Promise<string> }> {
+  const born = walletEpoch();
   const core = await loadCore();
   const net = await getNetwork(p.networkId);
   if (!net) throw new Error('UNKNOWN_NETWORK');
@@ -197,23 +208,80 @@ async function buildMessage(p: MessageProposal): Promise<{ planId: string; done:
     messageKind: p.messageKind,
     payload,
   };
-  await put(STORES.plans, plan);
+  await stagePlan(plan, born);
   await audit(sourceKey(p.source), 'proposeMessage', `${planId} ${p.messageKind}`);
-  return { planId, done: (await openConfirm(planId)).done };
+  return { planId, done: (await openConfirm(plan, born)).done };
+}
+
+export async function checkSource(source: RequestSource, from: string, network: string | null) {
+  if (source.kind === 'chat' && source.chatSession !== currentSessionId()) throw new Error('LOCKED');
+  if (source.kind !== 'dapp') return;
+  const conn = source.origin && await get<DappConnection>(STORES.connections, source.origin);
+  if (!conn || conn.grantId !== source.grantId || source.connectedAt === undefined || conn.connectedAt !== source.connectedAt ||
+      !conn.accounts.some(a => a.toLowerCase() === from.toLowerCase()) ||
+      (network !== null && conn.networkId !== network)) {
+    throw new Error('CONNECTION_CHANGED');
+  }
+}
+
+function checkConnection(plan: Plan) {
+  return checkSource(plan.requestedBy, plan.from, plan.kind === 'hydoria-native' ? null : plan.networkId);
+}
+
+export async function stagePlan(plan: Plan, born: number) {
+  checkWallet(born);
+  await checkConnection(plan);
+  await put(STORES.plans, plan, undefined, born);
 }
 
 /** 打开确认窗口。返回包装对象：直接返回 Promise 会被 async 展开，导致调用方一直等到用户批准。 */
-export async function openConfirm(planId: string): Promise<{ done: Promise<string> }> {
-  const done = new Promise<string>((resolve, reject) => waiters.set(planId, { resolve, reject }));
-  done.catch(() => {}); // 调用方可能不等待结果（AI、自定义页面），避免未处理的拒绝
-  const w = await chrome.windows.create({
-    url: chrome.runtime.getURL(`/confirm.html?plan=${planId}`),
-    type: 'popup',
-    width: 460,
-    height: 720,
-    focused: true,
-  });
-  if (w?.id !== undefined) windows.set(w.id, planId);
+export async function openConfirm(plan: Plan, born: number): Promise<{ done: Promise<string> }> {
+  const { planId } = plan;
+  checkWallet(born);
+  const signal = walletSignal(born);
+  let done!: Promise<string>;
+  try {
+    await navigator.locks.request('wallet-initialization', async () => {
+      await checkConnection(plan);
+      checkWallet(born);
+      done = new Promise<string>((resolve, reject) => waiters.set(planId, { resolve, reject }));
+      void done.catch(() => {});
+    });
+  } catch (error) {
+    await reject(planId, (error as Error).message === 'LOCKED' ? 'LOCKED' : 'CONNECTION_CHANGED').catch(() => {});
+    throw error;
+  }
+  const cancel = () => {
+    waiters.get(planId)?.reject(new Error('WALLET_CHANGED'));
+    waiters.delete(planId);
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  const timer = setTimeout(() => {
+    void expirePlan(planId).catch(() => {}); // 闹钟也会复核，覆盖休眠和计时器延迟。
+  }, Math.max(0, plan.expiresAt * 1000 - Date.now()));
+  const cleanup = () => {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', cancel);
+  };
+  void done.then(cleanup, cleanup);
+  if (signal.aborted) cancel();
+  try {
+    checkWallet(born);
+    if (!waiters.has(planId)) throw new Error('CONNECTION_CHANGED');
+    const w = await chrome.windows.create({
+      url: chrome.runtime.getURL(`/confirm.html?plan=${planId}`),
+      type: 'popup',
+      width: 460,
+      height: 720,
+      focused: true,
+    });
+    checkWallet(born);
+    if (w?.id !== undefined) windows.set(w.id, planId);
+  } catch (error) {
+    cancel();
+    await reject(planId, 'WINDOW_CLOSED').catch(() => {});
+    throw error;
+  }
   return { done };
 }
 
@@ -222,9 +290,7 @@ export function onWindowRemoved(windowId: number) {
   const planId = windows.get(windowId);
   if (!planId) return;
   windows.delete(windowId);
-  void get<Plan>(STORES.plans, planId).then(async (p) => {
-    if (p && p.status === 'awaiting') await reject(planId, 'WINDOW_CLOSED');
-  });
+  void reject(planId, 'WINDOW_CLOSED').catch(() => {});
 }
 
 export async function getPlan(planId: unknown): Promise<Plan> {
@@ -235,12 +301,52 @@ export async function getPlan(planId: unknown): Promise<Plan> {
 }
 
 export async function reject(planId: string, reason = 'USER_REJECTED'): Promise<void> {
-  const p = await getPlan(planId);
-  if (p.status !== 'awaiting') return;
-  p.status = 'rejected';
-  await put(STORES.plans, p);
-  await audit(sourceKey(p.requestedBy), 'reject', `${planId} ${reason}`);
+  const born = walletEpoch();
+  await navigator.locks.request('wallet-initialization', async () => {
+    checkWallet(born);
+    const p = await getPlan(planId);
+    if (p.status === 'awaiting') await cancelPlan(p, reason);
+  });
+}
+
+async function cancelPlan(p: Plan, reason: string) {
+  const { planId } = p;
+  await finishPlan(p, reason === 'PLAN_EXPIRED' ? 'expired' : 'rejected', undefined, reason);
   waiters.get(planId)?.reject(new Error(reason));
+  waiters.delete(planId);
+  void chrome.runtime.sendMessage({ type: 'event', event: 'planClosed', planId, reason }).catch(() => {});
+  await audit(sourceKey(p.requestedBy), 'reject', planId + ' ' + reason).catch(() => {});
+}
+
+async function expirePlan(planId: string) {
+  await navigator.locks.request('wallet-initialization', async () => {
+    const row = await get<Plan>(STORES.plans, planId);
+    if (row?.status === 'awaiting' && nowSec() >= row.expiresAt) await cancelPlan(row, 'PLAN_EXPIRED');
+  });
+}
+
+// 入口在首次消息处理前等待启动扫描。上一后台的 Promise 与窗口关联无法恢复，
+// 只终止未批准的计划。已提交的执行由原有执行跟踪器恢复。
+export async function sweepPlans(restarted = false) {
+  await navigator.locks.request('wallet-initialization', async () => {
+    for (const row of await getAll<Plan>(STORES.plans)) {
+      if (row.status !== 'awaiting') continue;
+      if (nowSec() >= row.expiresAt) await cancelPlan(row, 'PLAN_EXPIRED');
+      else if (restarted) await cancelPlan(row, 'BACKGROUND_RESTARTED');
+    }
+  });
+}
+
+export async function currentPlan(id: unknown): Promise<Plan> {
+  const plan = await getPlan(id);
+  if (plan.status !== 'awaiting' || nowSec() < plan.expiresAt) return plan;
+  await expirePlan(plan.planId);
+  return getPlan(id);
+}
+
+export function cancelWaiter(planId: string) {
+  void chrome.runtime.sendMessage({ type: 'event', event: 'planClosed', planId, reason: 'CONNECTION_CHANGED' }).catch(() => {});
+  waiters.get(planId)?.reject(new Error('CONNECTION_CHANGED'));
   waiters.delete(planId);
 }
 
@@ -253,23 +359,49 @@ function planJson(p: TxPlan | MessagePlan) {
  * 批准：确认窗口提交自己计算的摘要与批准证明。摘要不一致直接拒绝（TM-26/TM-29）。
  * 签名 Worker 再次独立核验摘要、有效期、链 ID、费用上限与用户验证。
  */
-export async function approve(planId: unknown, planDigest: unknown, proof: unknown): Promise<{ txHash?: string; signature?: string }> {
-  const p = await getPlan(planId);
-  if (p.kind === 'evm-tx') {
-    // 锁覆盖冲突检查、签名和持久化；Worker 重启时自动释放，已保存的执行仍保留 nonce。
-    return navigator.locks.request(`evm-approval:${p.chainId}:${p.from.toLowerCase()}`, () => approvePlan(planId, planDigest, proof));
+export async function approve(planId: unknown, planDigest: unknown, proof: unknown): Promise<{ txHash?: string; signature?: string; execStatus?: string; broadcastPhase?: import('../lib/types').BroadcastAttempt['phase'] }> {
+  // 首次写入已签记录与重置、替换互斥。网络广播不占用此锁。
+  const ticket = lockTicket();
+  const born = walletEpoch();
+  const result = await navigator.locks.request('wallet-initialization', () => {
+    checkTicket(ticket);
+    return approvePlan(planId, planDigest, proof);
+  });
+  if (!result.executionId || !result.txHash) return result;
+  const id = result.executionId;
+  try {
+    checkWallet(born);
+    await submitExecution(id);
+    const row = await get<Execution>(STORES.executions, id);
+    checkWallet(born);
+    if (!row || row.txHash !== result.txHash) throw new Error('EXECUTION_MISMATCH');
+    const outcome = broadcastResult(row);
+    if (row.requestedBy.kind === 'dapp' && outcome !== 'accepted') {
+      waiters.get(id)?.reject(new Error(outcome === 'blocked' ? 'BROADCAST_BLOCKED' : 'BROADCAST_UNKNOWN:' + row.txHash));
+    } else waiters.get(id)?.resolve(row.txHash);
+    return { txHash: row.txHash, execStatus: row.status, broadcastPhase: row.broadcast?.phase };
+  } catch (error) {
+    waiters.get(id)?.reject(error as Error);
+    throw error;
+  } finally {
+    waiters.delete(id);
   }
-  return approvePlan(planId, planDigest, proof);
 }
 
-async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown): Promise<{ txHash?: string; signature?: string }> {
+async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown): Promise<{ txHash?: string; signature?: string; executionId?: string }> {
   const core = await loadCore();
   const p = await getPlan(planId);
   if (p.status !== 'awaiting') throw new Error('PLAN_NOT_AWAITING');
   if (nowSec() >= p.expiresAt) {
-    p.status = 'expired';
-    await put(STORES.plans, p);
+    await cancelPlan(p, 'PLAN_EXPIRED');
     throw new Error('PLAN_EXPIRED');
+  }
+  try {
+    await checkConnection(p);
+  } catch (error) {
+    const reason = (error as Error).message;
+    if (reason === 'CONNECTION_CHANGED' || reason === 'LOCKED') await cancelPlan(p, reason);
+    throw error;
   }
   if (planDigest !== p.digest) throw new Error('DIGEST_MISMATCH');
   if (!proof || typeof proof !== 'object') throw new Error('PROOF_REQUIRED');
@@ -284,27 +416,21 @@ async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown)
 
   if (p.kind === 'btc-tx') {
     const r = await approveBtc(p, proofJson);
-    p.status = 'approved';
-    await put(STORES.plans, p);
-    await audit(sourceKey(p.requestedBy), 'approve', `${p.planId} btc=${r.txid}`);
+    await audit(sourceKey(p.requestedBy), 'approve', `${p.planId} btc=${r.txid}`).catch(() => {});
     waiters.get(p.planId)?.resolve(r.txid);
     waiters.delete(p.planId);
     return { txHash: r.txid };
   }
   if (p.kind === 'safe-owner') {
     const r = await approveSafe(p, proofJson);
-    p.status = 'approved';
-    await put(STORES.plans, p);
-    await audit(sourceKey(p.requestedBy), 'approveSafe', `${p.planId} ${p.safe} ${p.safeTxHash}`);
+    await audit(sourceKey(p.requestedBy), 'approveSafe', `${p.planId} ${p.safe} ${p.safeTxHash}`).catch(() => {});
     waiters.get(p.planId)?.resolve(r.signature);
     waiters.delete(p.planId);
     return { signature: r.signature };
   }
   if (p.kind === 'hydoria-native') {
     const r = await approveHydoria(p, proofJson);
-    p.status = 'approved';
-    await put(STORES.plans, p);
-    await audit(sourceKey(p.requestedBy), 'approve', `${p.planId} hydoria=${r.actionId}`);
+    await audit(sourceKey(p.requestedBy), 'approve', `${p.planId} hydoria=${r.actionId}`).catch(() => {});
     waiters.get(p.planId)?.resolve(r.result ?? r.actionId);
     waiters.delete(p.planId);
     return { txHash: r.actionId };
@@ -314,12 +440,13 @@ async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown)
     // nonce 冲突：期间另一笔交易已占用同一 nonce
     const local = await activeNonces(p.from, p.chainId);
     if (local.includes(decoded.nonce)) throw new Error('NONCE_CONFLICT');
+    if (p.safeProposalId) await validateSafePayment(p.safeProposalId, decoded.to, p.chainId, decoded.data);
     const approval = { planId: p.planId, planRevision: p.revision, planDigest: p.digest, chainId: p.chainId, maxFeeWei: decoded.maxFeeWei, expiresAt: p.expiresAt, proof: proofJson };
     const r = await signer<{ raw: Hex; authRecord: string }>({ op: 'signTx', plan: planJson(p), approval, now: nowSec() });
     if (r.authRecord) await kvSet(KV.authenticator, r.authRecord);
     const signed = JSON.parse(core.evm_decode_signed(r.raw));
     const call = decoded.to ? decodeCall(decoded.data) : null;
-    const counterparty = call?.kind === 'erc20-transfer' ? call.to : call?.kind === 'none' ? decoded.to : undefined;
+    const counterparty = call?.kind === 'erc20-transfer' && call.amount > 0n ? call.to : call?.kind === 'none' && BigInt(decoded.value ?? 0) > 0n ? decoded.to : undefined;
     const ex: Execution = {
       planId: p.planId,
       digest: p.digest,
@@ -331,27 +458,23 @@ async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown)
       txHash: signed.txHash,
       status: 'signed',
       attempts: 0,
+      broadcast: { phase: 'prepared', sequence: 0, at: Date.now() },
       createdAt: Date.now(),
       updatedAt: Date.now(),
       requestedBy: p.requestedBy,
-      counterparty: counterparty ?? undefined,
+      safeProposalId: p.safeProposalId,
+      counterparty: p.safeProposalId ? decoded.to : counterparty ?? undefined,
     };
     // 广播前持久化已签交易（架构 §9）
-    await put(STORES.executions, ex);
-    p.status = 'approved';
-    await put(STORES.plans, p);
-    await audit(sourceKey(p.requestedBy), 'approve', `${p.planId} tx=${signed.txHash}`);
-    waiters.get(p.planId)?.resolve(signed.txHash);
-    waiters.delete(p.planId);
-    void submitExecution(p.planId);
-    return { txHash: signed.txHash };
+    await finishPlan(p, 'approved', { execution: ex });
+    await audit(sourceKey(p.requestedBy), 'approve', `${p.planId} tx=${signed.txHash}`).catch(() => {});
+    return { txHash: signed.txHash, executionId: p.planId };
   }
   const approval = { planId: p.planId, planRevision: p.revision, planDigest: p.digest, chainId: p.chainId, maxFeeWei: '0', expiresAt: p.expiresAt, proof: proofJson };
   const r = await signer<{ signature: string; authRecord: string }>({ op: 'signMessage', plan: planJson(p), approval, now: nowSec() });
   if (r.authRecord) await kvSet(KV.authenticator, r.authRecord);
-  p.status = 'approved';
-  await put(STORES.plans, p);
-  await audit(sourceKey(p.requestedBy), 'approveMessage', p.planId);
+  await finishPlan(p, 'approved');
+  await audit(sourceKey(p.requestedBy), 'approveMessage', p.planId).catch(() => {});
   waiters.get(p.planId)?.resolve(r.signature);
   waiters.delete(p.planId);
   return { signature: r.signature };
@@ -362,15 +485,23 @@ export async function authenticatorOptions() {
 }
 
 /** 计划的结果（供 AI 对话显示）：只返回状态与交易哈希，不含计划内容。 */
-export async function planOutcome(planId: unknown): Promise<{ status: string; txHash?: string; execStatus?: string }> {
+export async function planOutcome(planId: unknown): Promise<{ status: string; txHash?: string; execStatus?: string; broadcastPhase?: import('../lib/types').BroadcastAttempt['phase']; business?: BusinessOutcome; endReason?: string; endedAt?: number }> {
   if (typeof planId !== 'string') throw new Error('UNKNOWN_PLAN');
-  const p = await get<Plan>(STORES.plans, planId);
+  let p = await get<Plan>(STORES.plans, planId);
   if (!p) return { status: 'unknown' };
+  if (p.status === 'awaiting' && nowSec() >= p.expiresAt) p = await currentPlan(planId);
+  if (p.status === 'rejected' || p.status === 'expired') {
+    return { status: p.status, endReason: p.endReason, endedAt: p.endedAt };
+  }
   if (p.kind === 'hydoria-native') {
     const a = await actionByPlan(planId);
     const map: Record<string, string> = { pending: 'submitted', accepted: 'submitted', certified: 'submitted', ordered: 'included', executed: a?.rejected ? 'failed' : 'finalized', expired: 'dropped', refused: 'failed' };
     return { status: p.status, txHash: a?.actionId, execStatus: a ? map[a.state] : undefined };
   }
-  const e = await get<{ txHash?: string; status?: string }>(STORES.executions, planId);
-  return { status: p.status, txHash: e?.txHash, execStatus: e?.status };
+  const e = await get<Execution>(STORES.executions, planId);
+  if (e && p.kind === 'evm-tx' && (p.safeProposalId || executionState(e).status !== e.status)) {
+    const view = reconcileOutcome(e, await kvGet<SafeProposal[]>('safeProposals') ?? [], p.safeProposalId);
+    return { status: p.status, txHash: view.txHash, execStatus: view.status, broadcastPhase: e.broadcast?.phase, business: view.business };
+  }
+  return { status: p.status, txHash: e?.txHash, execStatus: e?.status, broadcastPhase: e?.broadcast?.phase };
 }

@@ -7,9 +7,9 @@ import { KV, audit, kvGet } from '../lib/db';
 import { accounts } from './settings';
 import { signer } from './signer-host';
 import { canonical, sameHex } from './pq-backup';
-import { bumpWalletEpoch } from '../lib/wallet-epoch';
+import { replaceWallet } from '../lib/wallet-epoch';
 import { tr } from '../lib/i18n';
-import { commitVault, lock, unlock } from './wallet';
+import { commitVault, lock, lockBeforeReplacement, lockRequests, unlock } from './wallet';
 import { newPasswordProblem, validExistingPassword } from '../lib/password';
 
 export const KEYSTORE_FORMAT = 'pqw-keystore';
@@ -90,6 +90,7 @@ export interface KeystoreImportResult {
   address: string;
   /** 本机原有钱包与 keystore 是同一个钱包：只换了密钥库（密码），其它数据保留 */
   sameWallet: boolean;
+  needsUnlock?: boolean;
   /** 本机原有其它钱包的数据已清除 */
   replaced: boolean;
   /** keystore 的密码达不到新密码规则（例如旧版本导出的 8 位密码）：界面建议立即改密码 */
@@ -101,10 +102,11 @@ export interface KeystoreImportResult {
  * 本机已有钱包时，还要先核对当前钱包密码；如果是另一个钱包，本机原有数据会被清除（界面需要用户二次确认）。
  */
 export async function importKeystore(text: unknown, password: unknown, currentPassword: unknown): Promise<KeystoreImportResult> {
-  return navigator.locks.request('wallet-initialization', () => doImport(text, password, currentPassword));
+  const locks = lockRequests();
+  return navigator.locks.request('wallet-initialization', () => doImport(text, password, currentPassword, locks));
 }
 
-async function doImport(text: unknown, password: unknown, currentPassword: unknown): Promise<KeystoreImportResult> {
+async function doImport(text: unknown, password: unknown, currentPassword: unknown, locks: number): Promise<KeystoreImportResult> {
   const k = parse(text);
   if (!validExistingPassword(password)) throw new Error('WRONG_PASSWORD');
   const current = await kvGet<string>(KV.vault);
@@ -121,11 +123,7 @@ async function doImport(text: unknown, password: unknown, currentPassword: unkno
   const before = exists ? (await accounts())[0]?.address : undefined;
   const sameWallet = !!before && before.toLowerCase() === r.address.toLowerCase();
   const replace = exists && !sameWallet;
-  if (replace) {
-    await lock();
-    bumpWalletEpoch();
-  }
-  await commitVault(current, {
+  const persist = () => commitVault(current, {
     [KV.vault]: k.vault,
     ...(!sameWallet && {
       [KV.accounts]: [{ index: 0, address: r.address, label: tr('账户 {0}', { 0: 1 }) }],
@@ -133,11 +131,20 @@ async function doImport(text: unknown, password: unknown, currentPassword: unkno
       [KV.keysOnlyOrigin]: true,
     }),
   }, replace);
+  if (replace) await replaceWallet(async () => { await lockBeforeReplacement(); await persist(); });
+  else await persist();
+  // 落盘已完成，自动解锁失败只能要求重新解锁，不能把导入报为失败。
+  let needsUnlock = false;
   try {
+    if (locks !== lockRequests()) throw new Error('LOCKED');
     await unlock(password);
-  } finally {
-    if (replace) await globalThis.chrome?.runtime?.sendMessage({ type: 'event', event: 'walletReplaced' }).catch(() => {});
+  } catch {
+    needsUnlock = true;
+    await lock();
+  }
+  if (replace || needsUnlock) {
+    await globalThis.chrome?.runtime?.sendMessage({ type: 'event', event: 'walletReplaced', needsUnlock }).catch(() => {});
   }
   await audit('wallet-ui', 'importKeystore', r.address).catch(() => {});
-  return { address: r.address, sameWallet, replaced: exists && !sameWallet, weakPassword: !!newPasswordProblem(password) };
+  return { ...(needsUnlock && { needsUnlock }), address: r.address, sameWallet, replaced: exists && !sameWallet, weakPassword: !!newPasswordProblem(password) };
 }
