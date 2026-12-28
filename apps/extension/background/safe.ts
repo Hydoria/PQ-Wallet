@@ -84,6 +84,8 @@ async function saveProposal(p: SafeProposal, born: number, create = false, expec
     if (current && (current.status === 'executed' || current.status === 'failed')) return all;
     if (current && p.nonceConflict && (current.status !== (p.execTxHash ? 'executing' : 'collecting') ||
         current.execPlanId !== p.execPlanId || current.tx.nonce !== p.tx.nonce || current.unverified)) throw new Error('STALE_PROPOSAL');
+    if (p.status === 'executing') p.rebroadcastHeld = current?.rebroadcastHeld;
+    else delete p.rebroadcastHeld;
     return [...all.filter(x => x.id !== p.id), p];
   }, born);
   if (p.execPlanId && (p.status === 'executed' || p.status === 'failed')) notifyExecution(p.execPlanId);
@@ -602,6 +604,22 @@ export async function resumeSafeExecutions() {
   }
 }
 
+// 放行只撤销本次人工暂停，实际广播仍需完整的链与签名授权。
+export async function resumeBroadcast(id: unknown, hash: unknown, hold: unknown) {
+  const born = walletEpoch();
+  const p = (await proposals()).find(x => x.id === id);
+  if (!p?.execPlanId || !hold || p.rebroadcastHeld !== hold || p.execTxHash !== hash) throw new Error('STALE_PROPOSAL');
+  const e = await get<Execution>(STORES.executions, p.execPlanId);
+  if (!e || e.txHash !== hash || !attemptFor(e, p) || !executionState(e).canBroadcast) throw new Error('STALE_PROPOSAL');
+  await update<SafeProposal[]>(STORES.kv, PROPOSALS, (rows = []) => {
+    const row = rows.find(x => x.id === id);
+    if (!row || row.status !== 'executing' || row.unverified || row.nonceConflict || row.rebroadcastHeld !== hold ||
+        row.execPlanId !== e.planId || row.execTxHash !== hash || row.tx.nonce !== p.tx.nonce) throw new Error('STALE_PROPOSAL');
+    delete row.rebroadcastHeld;
+    return rows;
+  }, born);
+}
+
 // 旧隔离记录可能没有 nonce 锚点。人工复查只读取回执，不授予重播权限。
 export async function reviewReceipt(id: unknown) {
   const born = walletEpoch();
@@ -611,6 +629,15 @@ export async function reviewReceipt(id: unknown) {
   const net = await netOf(v);
   if (net.chainId !== p.chainId) throw new Error('CHAIN_ID_MISMATCH');
   checkWallet(born);
+  if (p.unverified && p.nonceConflict && p.execPlanId) {
+    await update<SafeProposal[]>(STORES.kv, PROPOSALS, (rows = []) => {
+      const row = rows.find(x => x.id === id);
+      if (!row || row.status !== 'executing' || row.execPlanId !== p.execPlanId ||
+          row.execTxHash !== p.execTxHash) throw new Error('STALE_PROPOSAL');
+      row.rebroadcastHeld = crypto.randomUUID();
+      return rows;
+    }, born);
+  }
   if (p.unverified) await refreshProposals(v, net, undefined, born, p.swap ? undefined : p.id);
   const current = (await evidenceViews()).find(row => row.id === id);
   checkWallet(born);
@@ -747,6 +774,17 @@ async function reviewSafePayment(p: SafeProposal, net: Network, born: number) {
   let payment: SafeProposal['execPayment'];
   try {
     const snapshot = await chainSnapshot(net);
+    if (p.execBlockNumber !== undefined && p.execBlockHash && BigInt(p.execBlockNumber) <= snapshot.head &&
+        await snapshotRead(snapshot, () => canonicalHash(snapshot.net, BigInt(p.execBlockNumber!))) !== p.execBlockHash.toLowerCase()) {
+      await verifySnapshot(snapshot);
+      checkWallet(born);
+      const outer = p.execPlanId && await get<Execution>(STORES.executions, p.execPlanId);
+      checkWallet(born);
+      if (outer && matchesExecution(p, outer)) {
+        await saveExecution(outer, { finalityCheck: 'conflict', report: undefined, paymentEvidence: undefined });
+      }
+      throw new Error('CHAIN_REORG');
+    }
     const receipt = await snapshotRead(snapshot, () => rpc.getReceipt(snapshot.net, p.execTxHash!));
     if (receipt) {
       const state = await receiptState(receipt, p.execTxHash!, snapshot);
@@ -1329,7 +1367,7 @@ async function safeAuthorization(p: SafeProposal, v: Vault, born: number, curren
 export async function validateSafePayment(id: Hex, to: string, chainId: number, data: Hex, current?: Execution) {
   const born = walletEpoch();
   const p = (await proposals()).find(x => x.id === id && x.chainId === chainId && sameAddress(x.vault, to));
-  if (!p || (current ? p.status !== 'executing' || p.unverified || p.execPlanId !== current.planId ||
+  if (!p || (current ? p.status !== 'executing' || p.rebroadcastHeld || p.unverified || p.execPlanId !== current.planId ||
       p.execTxHash !== current.txHash : p.status !== 'collecting')) throw new Error('PROPOSAL_NOT_OPEN');
   const v = await findVault(to, chainId);
   const auth = await safeAuthorization(p, v, born, current?.planId);

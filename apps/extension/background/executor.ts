@@ -54,8 +54,8 @@ async function reserveBroadcast(e: Execution, ctx: WalletContext, error?: string
         (p.status === 'executed' || (p.status === 'failed' && failure?.planId === winner.planId &&
           failure.txHash === winner.txHash && failure.blockHash === winner.blockHash));
       if (authorized && !checkpointAllows(checkpoint?.result, authorized)) error = 'CHAIN_REORG';
-      const blocked = error || all.some(a => a.planId !== e.planId && a.nonce === e.nonce && reservesNonce(a, e.chainId, e.from)) ||
-        (e.safeProposalId && (!p || p.unverified || p.status !== 'executing' || p.execPlanId !== e.planId ||
+      const blocked = error || !authorized || all.some(a => a.planId !== e.planId && a.nonce === e.nonce && reservesNonce(a, e.chainId, e.from)) ||
+        (e.safeProposalId && (!p || p.unverified || p.rebroadcastHeld || p.status !== 'executing' || p.execPlanId !== e.planId ||
           p.execTxHash !== e.txHash || all.some(a => a.planId !== e.planId && attemptFor(a, p) && blocksRetry(a))));
       const now = Date.now();
       const sequence = current.attempts + (blocked ? 0 : 1);
@@ -74,7 +74,7 @@ async function reserveBroadcast(e: Execution, ctx: WalletContext, error?: string
   });
 }
 
-export async function submitExecution(planId: string): Promise<void> {
+export async function submitExecution(planId: string, checked?: ChainSnapshot): Promise<void> {
   const ctx = walletContext();
   if (inflight.has(planId)) return;
   inflight.add(planId);
@@ -89,15 +89,13 @@ export async function submitExecution(planId: string): Promise<void> {
     let authorized: ChainSnapshot | undefined;
     let url: string | undefined;
     let error: string | undefined;
-    let reached = false;
     try {
       ctx.check();
-      if (!e.safeProposalId) for (let offset = 0; offset < net.rpcUrls.length; offset++) {
-        const candidate = net.rpcUrls[(e.attempts + offset) % net.rpcUrls.length]!;
-        const chain = await rpc.getChainId(candidate).catch(() => undefined);
-        ctx.check();
-        reached ||= chain !== undefined;
-        if (chain === e.chainId) { url = candidate; break; }
+      if (!e.safeProposalId) {
+        const start = e.attempts % net.rpcUrls.length;
+        const rpcUrls = [...net.rpcUrls.slice(start), ...net.rpcUrls.slice(0, start)];
+        authorized = await chainSnapshot({ ...net, rpcUrls }, 'broadcast');
+        url = authorized.net.rpcUrls[0];
       }
       if (e.safeProposalId) {
         const tx = decodeSignedEip1559(e.raw);
@@ -106,7 +104,10 @@ export async function submitExecution(planId: string): Promise<void> {
         url = authorized.net.rpcUrls[0];
         if (!url || !net.rpcUrls.includes(url)) throw new Error('STALE_PROPOSAL');
       }
-      if (!url) throw new Error(reached ? 'CHAIN_ID_MISMATCH' : 'RPC_NETWORK');
+      if (!url || !authorized) throw new Error('RPC_NETWORK');
+      if (checked && (checked.context.generation !== authorized.context.generation ||
+          checked.net.chainId !== authorized.net.chainId)) throw new Error('CHAIN_REORG');
+      await verifySnapshot(authorized);
     } catch (err) {
       error = String((err as Error)?.message || 'BROADCAST_BLOCKED').slice(0, 200);
     }
@@ -205,7 +206,7 @@ async function pollOne(e: Execution, ctx: WalletContext, prior?: ChainSnapshot):
   if (prior) return; // 复核节点落后时不重播
   await verifySnapshot(snapshot);
   ctx.check();
-  await submitExecution(e.planId);
+  await submitExecution(e.planId, snapshot);
 }
 
 const TERMINAL = new Set(['finalized', 'failed', 'dropped']);
@@ -258,10 +259,14 @@ async function checkReplacement(e: Execution, network: Network, s: ChainSnapshot
     await verifySnapshot(snap);
   }
   ctx.check();
-  await save(e, { status: 'dropped', replacementHash: replacement.txHash, finalityCheck: undefined,
+  await save(e, { status: 'dropped', replacementHash: replacement.txHash, finalityCheck: undefined, receiptConflict: undefined,
     replacementBlockNumber: Number(replacement.height), replacementBlockHash: replacement.blockHash,
     blockHash: undefined, blockNumber: undefined, receiptStatus: undefined, gasUsed: undefined,
     effectiveGasPrice: undefined, paymentEvidence: undefined, lastError: 'NONCE_USED_BY_OTHER_TX' });
+}
+
+function receiptLogKey(receipt: rpc.Receipt) {
+  return JSON.stringify((receipt.logs ?? []).map(log => [log.address, log.topics, log.data])).toLowerCase();
 }
 
 // 终态复核没有广播权限。缺失回执不能证明交易失败，更不能重放。
@@ -286,7 +291,7 @@ async function reviewTerminal(e: Execution, ctx: WalletContext) {
       } catch (error) {
         if (!['INVALID_RECEIPT', 'CHAIN_REORG'].includes((error as Error).message)) throw error;
         ctx.check();
-        await save(e, { finalityCheck: 'conflict', report: undefined, paymentEvidence: undefined });
+        await save(e, { finalityCheck: 'conflict', receiptConflict: true, report: undefined, paymentEvidence: undefined });
         return;
       }
       const proof = e.raw === '0x' ? recoverPayment(e, await get<Plan>(STORES.plans, e.planId), receipt) : paymentEvidence(e, receipt);
@@ -306,12 +311,22 @@ async function reviewTerminal(e: Execution, ctx: WalletContext) {
   const status = await snapshotRead(s, () => receiptState(r, e.txHash, s));
   if (status === 'included') return;
   if (replaced && recorded && canonical === recorded) return;
-  if (canonical === recorded && !replaced && (r.blockHash?.toLowerCase() !== canonical || status !== e.status ||
-      quantity(r.blockNumber) !== previous)) { coolDown(s); return; }
+  if (canonical === recorded && !replaced && (e.receiptConflict || status !== e.status ||
+      r.blockHash?.toLowerCase() !== canonical || quantity(r.blockNumber) !== previous)) {
+    if (!e.receiptConflict && !await save(e, { receiptConflict: true })) return;
+    const others = network.rpcUrls.filter(url => new URL(url).origin !== new URL(s.net.rpcUrls[0]!).origin);
+    if (!others.length || r.blockHash?.toLowerCase() !== canonical || quantity(r.blockNumber) !== previous) return;
+    const witness = await chainSnapshot({ ...network, rpcUrls: others }, 'receipt', previous, s.context);
+    const other = await snapshotRead(witness, () => rpc.getReceipt(witness.net, e.txHash));
+    if (!other || await receiptState(other, e.txHash, witness) !== status ||
+        other.blockHash?.toLowerCase() !== canonical || quantity(other.blockNumber) !== previous ||
+        receiptLogKey(other) !== receiptLogKey(r)) { coolDown(s); return; }
+    await verifySnapshot(s);
+  }
   const next: Execution = { ...e, status, finalityCheck: undefined, blockHash: r.blockHash };
   const proof = e.raw === '0x' ? recoverPayment(next, await get<Plan>(STORES.plans, e.planId), r) : paymentEvidence(next, r);
   ctx.check();
-  await save(e, { status, finalityCheck: undefined,
+  await save(e, { status, finalityCheck: undefined, receiptConflict: undefined,
     replacementHash: undefined, replacementBlockNumber: undefined, replacementBlockHash: undefined,
     paymentEvidence: proof, blockNumber: Number(quantity(r.blockNumber)),
     blockHash: r.blockHash, receiptStatus: r.status, lastError: undefined, report: undefined,
@@ -325,7 +340,9 @@ export async function pollExecutions(): Promise<void> {
   const all = await getAll<Execution>(STORES.executions);
   await pollBtcExecutions().catch(() => {});
   // 优先处理未决交易。限制每轮历史复核数量，避免旧钱包首次升级阻塞付款。
-  const reviews = all.filter(needsReview).sort((a, b) => (a.reviewedAt ?? 0) - (b.reviewedAt ?? 0)).slice(0, 8);
+  const reviews = all.filter(e => needsReview(e) &&
+    (!e.receiptConflict || Date.now() - (e.reviewedAt ?? 0) >= finalityPolicy(e.chainId).cooldownMs))
+    .sort((a, b) => (a.reviewedAt ?? 0) - (b.reviewedAt ?? 0)).slice(0, 8);
   for (const e of [...all.filter(row => !TERMINAL.has(row.status)), ...reviews]) {
     if (e.chain === 'btc') continue;
     ctx.check();
@@ -340,6 +357,14 @@ export async function pollExecutions(): Promise<void> {
       await save(e, { lastError: String((err as Error).message).slice(0, 200) });
     }
   }
+}
+
+export async function reviewConflict(planId: unknown) {
+  const ctx = walletContext();
+  if (typeof planId !== 'string') throw new Error('UNKNOWN_PLAN');
+  const e = await get<Execution>(STORES.executions, planId);
+  ctx.check();
+  if (e?.receiptConflict && e.finalityCheck === 'conflict' && needsReview(e)) await reviewTerminal(e, ctx);
 }
 
 export async function history(limit = 200): Promise<Execution[]> {

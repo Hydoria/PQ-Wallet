@@ -9,7 +9,7 @@ export async function saveExecution(e: Execution, patch: Partial<Execution>): Pr
         current.chainId !== e.chainId || current.networkId !== e.networkId || current.safeProposalId !== e.safeProposalId ||
         current.blockNumber !== e.blockNumber || current.replacementBlockNumber !== e.replacementBlockNumber ||
         current.attempts !== e.attempts || current.broadcast?.phase !== e.broadcast?.phase || current.updatedAt !== e.updatedAt || current.hold !== e.hold || current.blockHash !== e.blockHash ||
-        current.finalityCheck !== e.finalityCheck || current.reviewedAt !== e.reviewedAt ||
+        current.finalityCheck !== e.finalityCheck || current.receiptConflict !== e.receiptConflict || current.reviewedAt !== e.reviewedAt ||
         current.replacementHash !== e.replacementHash || current.replacementBlockHash !== e.replacementBlockHash) return undefined;
     const reviewOnly = patch.reviewedAt !== undefined || patch.finalityCheck === 'checked';
     const row = { ...current, ...patch, updatedAt: reviewOnly ? current.updatedAt : Date.now() };
