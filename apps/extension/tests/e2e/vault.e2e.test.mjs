@@ -361,7 +361,8 @@ test('A 导入 B 的签名并执行：链上转账 1.2 ETH', async () => {
   assert.equal((await balance(ACC1)) - before1, 1_200_000_000_000_000_000n);
   await waitFor(async () => {
     const tx = (await send(A, { type: 'history' })).result.find(e => e.txHash === hashFrom(r));
-    return tx?.status === 'finalized' && tx.business?.outerStatus === 'finalized' && tx.business.businessStatus === 'executed';
+    return tx?.status === 'finalized' && tx.business?.outerStatus === 'finalized' && tx.business.businessStatus === 'executed' &&
+      tx.paymentRecipient?.toLowerCase() === ACC1.toLowerCase();
   }, '外层付款和保险箱执行均已确认');
 });
 

@@ -227,7 +227,7 @@ export function summarizeExecution(e: Execution) {
     time: new Date(e.createdAt).toISOString(),
     status: e.status,
     business: e.business,
-    counterparty: e.counterparty ? short(e.counterparty) : null,
+    counterparty: e.paymentRecipient ? short(e.paymentRecipient) : e.counterparty ? short(e.counterparty) : null,
     report: e.report
       ? {
           feeNative: formatUnits(BigInt(e.report.feeWei), e.report.feeDecimals ?? 18),

@@ -3,7 +3,8 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeCall, encodeApprove, encodePermit2Approve, encodeSetApprovalForAll, encodeTransfer } from '../../lib/abi';
 import type { Execution } from '../../lib/types';
-import { decodeSignedEip1559, describeAddress, listApprovals, simulateTransfer, tokenInfo, txDetail } from '../../background/ai-read';
+import { decodeSignedEip1559 } from '../../lib/signed-evm';
+import { describeAddress, listApprovals, simulateTransfer, tokenInfo, txDetail } from '../../background/ai-read';
 import { runTool } from '../../background/tools';
 import { validatePage } from '../../lib/page-dsl';
 import { SCOPE_TOOLS } from '../../lib/ai-scope';
@@ -213,7 +214,10 @@ describe('地址核对', () => {
     expect(t.warning).toMatch(/小王.*仿冒/);
   });
   it('统计以前成功付过几次；合约地址标出', async () => {
-    m.history = [exec({ counterparty: SPENDER }), exec({ planId: 'x2', counterparty: SPENDER, status: 'failed' }), exec({ planId: 'x3', counterparty: SPENDER, from: OTHER })];
+    const paid = { counterparty: SPENDER, raw: signed(SPENDER, '01', '') };
+    m.history = [exec(paid), exec({ ...paid, status: 'failed' }), exec({ ...paid, from: OTHER }),
+      exec({ ...paid, chainId: 56 }), exec({ ...paid, status: 'included' }),
+      exec({ ...paid, raw: signed(SPENDER, '', '') }), exec({ ...paid, raw: signed(TOKEN, '', encodeApprove(SPENDER, 1n)) })];
     m.rpc.getCode.mockResolvedValue('0x6000');
     expect(await describeAddress(SPENDER, net, 0)).toMatchObject({ paidBefore: 1, isContract: true });
   });

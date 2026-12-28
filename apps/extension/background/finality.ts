@@ -2,11 +2,32 @@ import { isHex, quantity, toQuantity } from '../lib/hex';
 import * as rpc from '../lib/rpc';
 import type { Network } from '../lib/types';
 
-export interface FinalityPolicy { readonly depth: bigint }
-const defaultPolicy: FinalityPolicy = { depth: 2n };
+export interface FinalityPolicy { readonly depth: bigint; readonly cooldownMs: number }
+const defaultPolicy: FinalityPolicy = { depth: 2n, cooldownMs: 60_000 };
 const policies: Partial<Record<number, FinalityPolicy>> = {};
 
+type Capability = 'receipt' | 'history';
+const failures = new Map<string, number>();
+const key = (net: Network, url: string, capability: Capability) => JSON.stringify([net.chainId, url, capability]);
+
+// 失败只影响当前网络、节点和读取能力。下一轮从完整快照重新开始。
+export function coolDown(snapshot: ChainSnapshot) {
+  const { net, capability } = snapshot;
+  const policy = policies[net.chainId] ?? defaultPolicy;
+  failures.set(key(net, net.rpcUrls[0]!, capability), Date.now() + policy.cooldownMs);
+}
+
+export async function snapshotRead<T>(snapshot: ChainSnapshot, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (err) {
+    coolDown(snapshot);
+    throw err;
+  }
+}
+
 export interface ChainSnapshot {
+  readonly capability: Capability;
   readonly net: Network;
   readonly head: bigint;
   readonly height: bigint;
@@ -20,17 +41,20 @@ async function canonicalHash(net: Network, height: bigint) {
 }
 
 // 选择可用节点后固定整轮读取。中途失败不能用另一个节点拼接证据。
-export async function chainSnapshot(network: Network): Promise<ChainSnapshot> {
+export async function chainSnapshot(network: Network, capability: Capability = 'history'): Promise<ChainSnapshot> {
   const policy = policies[network.chainId] ?? defaultPolicy;
   let last: unknown;
-  for (const url of network.rpcUrls) {
+  const now = Date.now();
+  for (const [id, until] of failures) if (until <= now) failures.delete(id);
+  const until = (url: string) => failures.get(key(network, url, capability)) ?? 0;
+  for (const url of [...network.rpcUrls].sort((a, b) => until(a) - until(b))) {
     try {
       if (await rpc.getChainId(url) !== network.chainId) throw new Error('CHAIN_ID_MISMATCH');
       const net = { ...network, rpcUrls: [url] };
       const head = await rpc.blockNumber(net);
       if (head < policy.depth) throw new Error('INSUFFICIENT_CONFIRMATIONS');
       const height = head - policy.depth;
-      return { net, head, height, hash: await canonicalHash(net, height) };
+      return { net, capability, head, height, hash: await canonicalHash(net, height) };
     } catch (error) {
       last = error;
     }
@@ -39,15 +63,20 @@ export async function chainSnapshot(network: Network): Promise<ChainSnapshot> {
 }
 
 export async function verifySnapshot(snapshot: ChainSnapshot) {
-  const [head, hash] = await Promise.all([rpc.blockNumber(snapshot.net), canonicalHash(snapshot.net, snapshot.height)]);
-  if (head < snapshot.head || hash !== snapshot.hash) throw new Error('CHAIN_REORG');
+  const [head, hash] = await snapshotRead(snapshot, () => Promise.all([
+    rpc.blockNumber(snapshot.net), canonicalHash(snapshot.net, snapshot.height),
+  ]));
+  if (head < snapshot.head || hash !== snapshot.hash) {
+    coolDown(snapshot);
+    throw new Error('CHAIN_REORG');
+  }
 }
 
 export async function receiptState(receipt: rpc.Receipt, hash: string, snapshot: ChainSnapshot) {
   if (receipt.transactionHash?.toLowerCase() !== hash.toLowerCase() ||
       !['0x1', '0x0'].includes(receipt.status) || !isHex(receipt.blockHash, 32)) throw new Error('INVALID_RECEIPT');
   const height = quantity(receipt.blockNumber);
-  if (height > snapshot.head || receipt.blockHash.toLowerCase() !== await canonicalHash(snapshot.net, height)) {
+  if (height > snapshot.head || receipt.blockHash.toLowerCase() !== await snapshotRead(snapshot, () => canonicalHash(snapshot.net, height))) {
     throw new Error('CHAIN_REORG');
   }
   await verifySnapshot(snapshot);
