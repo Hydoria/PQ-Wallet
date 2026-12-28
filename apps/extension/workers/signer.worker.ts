@@ -26,9 +26,18 @@ function lock(notify = true) {
   if (notify && hadSession) (self as unknown as Worker).postMessage({ event: 'locked' });
 }
 
-function touch() {
+let lastActivity = 0;
+
+function scheduleLock() {
   if (idleTimer) clearTimeout(idleTimer);
-  idleTimer = setTimeout(lock, idleMs);
+  const remaining = idleMs - (Date.now() - lastActivity);
+  if (remaining <= 0) lock();
+  else idleTimer = setTimeout(lock, remaining);
+}
+
+function touch() {
+  lastActivity = Date.now();
+  scheduleLock();
 }
 
 function rand(n: number): Uint8Array {
@@ -72,6 +81,11 @@ async function handle(m: any): Promise<object> {
       touch();
       return { unlocked: true, hasAuthenticator: session.has_authenticator() };
     }
+    case 'setIdle':
+      if (!Number.isInteger(m.idleMs) || m.idleMs < 60_000 || m.idleMs > 4 * 3600_000) throw new Error('BAD_IDLE');
+      idleMs = m.idleMs;
+      if (session) scheduleLock();
+      return { unlocked: !!session };
     case 'lock':
       lock();
       return { unlocked: false };

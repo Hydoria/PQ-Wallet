@@ -61,3 +61,18 @@ it('主动锁定和空闲超时均通知所有页面清除明文', async () => {
     }
   } finally { vi.useRealTimers(); }
 });
+
+it('缩短超时保留已经空闲的时间，超过新期限则立即锁定', async () => {
+  vi.useFakeTimers();
+  try {
+    for (const elapsed of [45000, 90000]) {
+      await send('unlock', { vault, password: PW, idleMs: 900000 });
+      vi.advanceTimersByTime(elapsed);
+      const changed = await send('setIdle', { idleMs: 60000 });
+      expect(changed.unlocked).toBe(elapsed < 60000);
+      vi.advanceTimersByTime(15001);
+      expect((await send('status')).unlocked).toBe(false);
+    }
+    expect((await send('setIdle', { idleMs: 120000 })).unlocked).toBe(false);
+  } finally { vi.useRealTimers(); }
+});

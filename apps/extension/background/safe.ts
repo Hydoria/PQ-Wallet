@@ -1,3 +1,4 @@
+import { walletEpoch, checkWallet } from '../lib/wallet-epoch';
 // 抗量子保险箱（ADR-006 修订 2）：Safe v1.4.1 + 三个 PQ 所有者适配器（2-of-3）。
 // - 创建：本机成员 A、第二台设备导出的成员 B、新生成恢复助记词的成员 C；部署由普通账户付 gas；
 // - 提案：本机以成员身份签 safeTxHash（确认窗口 + 签名器），签名包以文本/文件与其他成员交换；
@@ -51,20 +52,28 @@ export async function vaults(): Promise<Vault[]> {
   return (await kvGet<Vault[]>(VAULTS)) ?? [];
 }
 
-async function saveVault(v: Vault) {
-  const all = (await vaults()).filter((x) => !(sameAddress(x.address, v.address) && x.chainId === v.chainId));
-  all.push(v);
-  await kvSet(VAULTS, all);
+async function saveVault(v: Vault, born: number, create = false) {
+  await update<Vault[]>(STORES.kv, VAULTS, (all = []) => {
+    const rest = all.filter(x => !(sameAddress(x.address, v.address) && x.chainId === v.chainId));
+    if (!create && rest.length === all.length) throw new Error('UNKNOWN_VAULT');
+    return [...rest, v];
+  }, born);
 }
 
 async function proposals(): Promise<SafeProposal[]> {
   return (await kvGet<SafeProposal[]>(PROPOSALS)) ?? [];
 }
 
-async function saveProposal(p: SafeProposal) {
-  const all = (await proposals()).filter((x) => x.id !== p.id);
-  all.push(p);
-  await kvSet(PROPOSALS, all);
+async function saveProposal(p: SafeProposal, born: number, create = false, expectedTx?: Hex) {
+  await update<SafeProposal[]>(STORES.kv, PROPOSALS, (all = []) => {
+    const current = all.find(x => x.id === p.id);
+    if (!current && !create) throw new Error('UNKNOWN_PROPOSAL');
+    if (current && create) throw new Error('DUPLICATE_PROPOSAL');
+    if (expectedTx && current?.execTxHash !== expectedTx) throw new Error('STALE_PROPOSAL');
+    if (!expectedTx && current?.status === 'executing' && p.status !== 'executing') throw new Error('STALE_PROPOSAL');
+    if (current && (current.status === 'executed' || current.status === 'failed')) return all;
+    return [...all.filter(x => x.id !== p.id), p];
+  }, born);
 }
 
 export async function findVault(address: unknown, chainId?: number): Promise<Vault> {
@@ -220,6 +229,7 @@ export function validThreshold(t: unknown, members: number): number {
 }
 
 export async function prepareVault(m: PrepareInput): Promise<Vault> {
+  const born = walletEpoch();
   const core = await loadCore();
   const net = await getNetwork(typeof m.networkId === 'string' ? m.networkId : '');
   if (!net) throw new Error('UNKNOWN_NETWORK');
@@ -259,7 +269,7 @@ export async function prepareVault(m: PrepareInput): Promise<Vault> {
     saltNonce,
     createdAt: Date.now(),
   };
-  await saveVault(v);
+  await saveVault(v, born, true);
   await audit('wallet-ui', 'safePrepare', `${address} ${threshold}/${members.length} ${members.map((x) => `${x.role}=${x.fingerprint}`).join(' ')}`);
   return v;
 }
@@ -412,6 +422,7 @@ async function vaultToken(v: Vault, token: unknown): Promise<VaultToken> {
 
 /** 保险箱状态：部署进度、余额、nonce、自检。 */
 export async function vaultStatus(address: unknown) {
+  const born = walletEpoch();
   const v = await findVault(address);
   const net = await netOf(v);
   deploymentFor(v.chainId);
@@ -421,11 +432,11 @@ export async function vaultStatus(address: unknown) {
   const key = `${v.chainId}:${v.address}`;
   if (!safe) return { vault: v, deployed: { adapters, safe }, deploying: deploying.has(key), balance, needsBackup: vaultNeedsBackup(v), service: await serviceInfo(v) };
   const nonce = wordAt(await call(net, v.address, SAFE_SEL.nonce as Hex), 0).toString();
-  await syncThreshold(v, net);
+  await syncThreshold(v, net, born);
   const check = await selfCheck(v, net);
   const tokenBalances = await vaultTokenBalances(v, net);
-  await refreshProposals(v, net, BigInt(nonce));
-  await syncService(v, BigInt(nonce));
+  await refreshProposals(v, net, BigInt(nonce), born);
+  await syncService(v, BigInt(nonce), born);
   const owners = await chainOwners(v);
   const membersStale = owners.length !== v.members.length || owners.some((o) => !v.members.some((m) => sameAddress(m.adapter, o)));
   return { vault: v, deployed: { adapters, safe }, deploying: false, balance, tokenBalances, nonce, check, checkOk: check.every((c) => c.ok), membersStale, needsBackup: vaultNeedsBackup(v), service: await serviceInfo(v), policy: { pureAllowed: isTestNetwork(net), thresholds: ALLOWED_THRESHOLDS[v.members.length] ?? [] } };
@@ -449,44 +460,70 @@ async function vaultTokenBalances(v: Vault, net: Network) {
  * 门限只能经现有门限的成员签名修改，因此以链上为准更新本机记录（其他成员执行了“修改门限”提案时）。
  * 不在允许范围内的门限也照实同步，由自检标红。
  */
-async function syncThreshold(v: Vault, net: Network) {
+async function syncThreshold(v: Vault, net: Network, born: number) {
   const t = Number(wordAt(await call(net, v.address, SAFE_SEL.getThreshold as Hex), 0));
   if (t === v.threshold || t < 1 || t > v.members.length) return;
   await audit('wallet-ui', 'safeThresholdSynced', `${v.address} ${v.threshold} → ${t}`);
   v.threshold = t;
-  await saveVault(v);
+  await saveVault(v, born);
 }
 
-/** 执行中的提案：nonce 已过即已执行（或被同 nonce 的其他提案取代）。 */
-export async function refreshProposals(v: Vault, net: Network, nonce: bigint) {
+// Safe v1.4.1 ExecutionSuccess(bytes32,uint256) / ExecutionFailure(bytes32,uint256)。
+// 只认本保险箱、本次外层交易、同一 safeTxHash 的日志。
+const SUCCESS = '0x442e715f626346e8c54381002da614f62bee8d27386535b2521ec8540898556e';
+const FAILURE = '0x23428b18acfb3ea64b08dc0c1d296ea9c09702c09083ca5272e64d115b687d23';
+
+function safeOutcome(p: SafeProposal, receipt: rpc.Receipt | null) {
+  if (!p.execTxHash || !receipt || receipt.transactionHash?.toLowerCase() !== p.execTxHash.toLowerCase()) return;
+  if (receipt.status === '0x0') return 'failed';
+  if (receipt.status !== '0x1') return;
+  for (const log of receipt.logs ?? []) {
+    if (!sameAddress(log.address, p.vault)) continue;
+    const hash = log.topics[1] ?? log.data.slice(0, 66);
+    if (hash.toLowerCase() !== p.id.toLowerCase()) continue;
+    if (log.topics[0]?.toLowerCase() === SUCCESS) return 'executed';
+    if (log.topics[0]?.toLowerCase() === FAILURE) return 'failed';
+  }
+}
+
+export async function refreshProposals(v: Vault, net: Network, nonce: bigint, born = walletEpoch()) {
+  checkWallet(born);
   for (const p of (await proposals()).filter((x) => sameAddress(x.vault, v.address) && x.chainId === v.chainId)) {
     if (p.status === 'executed' || p.status === 'failed') continue;
+    const expectedTx = p.execTxHash;
     const receipt = p.execTxHash ? await rpc.getReceipt(net, p.execTxHash).catch(() => null) : null;
+    if (born !== walletEpoch()) return;
     if (BigInt(p.tx.nonce) < nonce) {
-      const executed = receipt ? receipt.status === '0x1' : p.status === 'executing';
-      p.status = executed ? 'executed' : 'failed';
-      await saveProposal(p);
-      if (executed) await applyMemberChange(v, p);
+      const result = safeOutcome(p, receipt);
+      if (!result && p.status === 'executing') {
+        if (!p.unverified) await saveProposal({ ...p, unverified: true }, born, false, expectedTx);
+        continue;
+      }
+      p.status = result ?? 'failed';
+      delete p.unverified;
+      await saveProposal(p, born, false, expectedTx);
+      if (result === 'executed') await applyMemberChange(v, p, born);
     } else if (p.status === 'executing' && p.execTxHash) {
       const executions = await getAll<Execution>(STORES.executions);
       const outer = executions.find((e) => e.chainId === p.chainId && e.txHash === p.execTxHash);
       if (receipt?.status === '0x0' || (!receipt && outer && ['failed', 'dropped'].includes(outer.status))) {
         p.status = 'collecting';
+        delete p.unverified;
         p.execTxHash = undefined;
-        await saveProposal(p);
+        await saveProposal(p, born, false, expectedTx);
       }
     }
   }
 }
 
 /** 执行了换成员的提案后更新本地成员表（以链上所有者为准）。 */
-async function applyMemberChange(v: Vault, p: SafeProposal) {
+async function applyMemberChange(v: Vault, p: SafeProposal, born: number) {
   if (!p.swap) return;
   const net = await netOf(v);
   const owners = addressArray(await call(net, v.address, SAFE_SEL.getOwners as Hex));
   if (!owners.some((o) => sameAddress(o, p.swap!.member.adapter))) return;
   v.members = v.members.map((m) => (sameAddress(m.adapter, p.swap!.old) ? p.swap!.member : m));
-  await saveVault(v);
+  await saveVault(v, born);
   await audit('wallet-ui', 'safeMemberChanged', `${v.address} ${p.swap.old} → ${p.swap.member.adapter}`);
 }
 
@@ -522,6 +559,7 @@ export interface ProposeInput {
 
 /** 创建提案，并请本机成员签名（打开确认窗口）。返回提案 ID 与签名结果的 Promise。 */
 export async function propose(m: ProposeInput, source: RequestSource, extra?: Partial<SafeProposal>, nonce?: bigint): Promise<{ id: Hex; done: Promise<string> }> {
+  const born = walletEpoch();
   const core = await loadCore();
   const v = await findVault(m.vault);
   const net = await netOf(v);
@@ -534,7 +572,7 @@ export async function propose(m: ProposeInput, source: RequestSource, extra?: Pa
   const id = core.safe_tx_hash(BigInt(v.chainId), v.address, JSON.stringify(tx)) as Hex;
   if ((await proposals()).some((x) => x.id === id)) throw new Error('DUPLICATE_PROPOSAL');
   const p: SafeProposal = { id, vault: v.address, networkId: v.networkId, chainId: v.chainId, tx, signatures: [], status: 'collecting', note: typeof m.note === 'string' ? m.note.slice(0, 500) : undefined, createdAt: Date.now(), requestedBy: source, ...extra };
-  await saveProposal(p);
+  await saveProposal(p, born, true);
   await audit(sourceKey(source), 'safePropose', `${v.address} ${id} to=${tx.to} value=${tx.value}`);
   const { done } = await signProposal(id, source);
   return { id, done };
@@ -543,6 +581,7 @@ export async function propose(m: ProposeInput, source: RequestSource, extra?: Pa
 /** 本机成员对提案签名：生成成员签名计划并打开确认窗口。 */
 /** 保险箱付款提案：原生币或代币（十进制金额，由确定性代码换算）。 */
 export async function proposePayment(m: { vault: unknown; to: unknown; amount: unknown; token?: unknown; note?: unknown }, source: RequestSource): Promise<{ id: Hex; done: Promise<string>; token: VaultToken }> {
+  const born = walletEpoch();
   const v = await findVault(m.vault);
   if (!isEvmAddress(m.to)) throw new Error('BAD_ADDRESS');
   if (typeof m.amount !== 'string') throw new Error('AMOUNT_FORMAT');
@@ -550,6 +589,7 @@ export async function proposePayment(m: { vault: unknown; to: unknown; amount: u
   const amt = parseUnits(m.amount, t.decimals);
   if (amt <= 0n) throw new Error('AMOUNT_ZERO');
   const note = typeof m.note === 'string' ? m.note : undefined;
+  checkWallet(born);
   const r = t.native
     ? await propose({ vault: v.address, to: m.to, value: amt.toString(), data: '0x', note }, source)
     : await propose({ vault: v.address, to: t.address, value: '0', data: encodeTransfer(m.to, amt), note }, source);
@@ -557,6 +597,7 @@ export async function proposePayment(m: { vault: unknown; to: unknown; amount: u
 }
 
 export async function signProposal(id: unknown, source: RequestSource = { kind: 'wallet-ui', origin: 'extension' }): Promise<{ planId: string; done: Promise<string> }> {
+  const born = walletEpoch();
   const p = (await proposals()).find((x) => x.id === id);
   if (!p) throw new Error('UNKNOWN_PROPOSAL');
   if (p.status !== 'collecting') throw new Error('PROPOSAL_NOT_OPEN');
@@ -594,7 +635,7 @@ export async function signProposal(id: unknown, source: RequestSource = { kind: 
       safeTxHash: p.id,
       proposalId: p.id,
     };
-    await put(STORES.plans, plan);
+    await put(STORES.plans, plan, undefined, born);
     const { done } = await openConfirm(planId);
     return { planId, done };
   });
@@ -614,6 +655,7 @@ export async function approveSafe(p: SafeOwnerPlan, proof: object): Promise<{ si
 }
 
 async function addSignature(id: Hex, owner: string, signature: Hex) {
+  const born = walletEpoch();
   const p = (await proposals()).find((x) => x.id === id);
   if (!p) throw new Error('UNKNOWN_PROPOSAL');
   const v = await findVault(p.vault, p.chainId);
@@ -626,8 +668,9 @@ async function addSignature(id: Hex, owner: string, signature: Hex) {
     p.signatures.push({ owner: adapter, signature });
     if (p.service) p.service.synced = false;
   }
-  await saveProposal(p);
-  void pushToService(v, p.id);
+  await saveProposal(p, born);
+  checkWallet(born);
+  void pushToService(v, p.id).catch(() => {});
 }
 
 // ---------------------------------------------------------------------------
@@ -640,11 +683,13 @@ async function serviceOn(v: Vault): Promise<boolean> {
 
 /** 推送一笔提案（失败只记录原因，不影响本机流程；下次刷新时重试）。 */
 async function pushToService(v: Vault, id: Hex) {
+  const born = walletEpoch();
   if (!(await serviceOn(v))) return;
   const p = (await proposals()).find((x) => x.id === id);
   if (!p || p.status !== 'collecting' || p.signatures.length === 0) return;
   let service: SafeProposal['service'];
   try {
+    checkWallet(born);
     await pushProposal(v, p);
     service = { synced: true, at: Date.now() };
   } catch (e) {
@@ -653,16 +698,17 @@ async function pushToService(v: Vault, id: Hex) {
   const cur = (await proposals()).find((x) => x.id === id);
   if (cur) {
     cur.service = service;
-    await saveProposal(cur);
+    await saveProposal(cur, born);
   }
 }
 
 const lastPull = new Map<string, number>();
 
 /** 拉取服务端的待签交易与签名：本机重新计算哈希核对，签名逐个链上验证后合并；再推送本机未同步的提案。 */
-async function syncService(v: Vault, nonce: bigint) {
+async function syncService(v: Vault, nonce: bigint, born: number) {
+  checkWallet(born);
   if (!(await serviceOn(v))) return;
-  const key = `${v.chainId}:${v.address.toLowerCase()}`;
+  const key = `${born}:${v.chainId}:${v.address.toLowerCase()}`;
   if (Date.now() - (lastPull.get(key) ?? 0) < 8_000) return;
   lastPull.set(key, Date.now());
   const core = await loadCore();
@@ -673,34 +719,38 @@ async function syncService(v: Vault, nonce: bigint) {
     return; // 服务不可用：本机流程照常
   }
   for (const r of remote) {
+    checkWallet(born);
     const id = core.safe_tx_hash(BigInt(v.chainId), v.address, JSON.stringify(r.tx)) as Hex;
     if (id.toLowerCase() !== r.safeTxHash.toLowerCase()) continue; // 服务返回的哈希与内容不符：丢弃
     let p = (await proposals()).find((x) => x.id === id);
     if (!p) {
       p = { id, vault: v.address, networkId: v.networkId, chainId: v.chainId, tx: { ...r.tx, to: core.evm_checksum_address(r.tx.to) }, signatures: [], status: 'collecting', note: r.note, createdAt: Date.now(), requestedBy: { kind: 'wallet-ui', origin: 'safe-service', label: tr('Safe 交易服务') }, service: { synced: true, at: Date.now() } };
-      await saveProposal(p);
+      await saveProposal(p, born, true);
       await audit('wallet-ui', 'safeServicePull', `${v.address} ${id} nonce=${r.tx.nonce}`);
     }
     for (const s of r.signatures) {
       if (p.signatures.some((x) => sameAddress(x.owner, s.owner))) continue;
       if (!v.members.some((m) => sameAddress(m.adapter, s.owner)) && !(await chainOwners(v)).some((o) => sameAddress(o, s.owner))) continue;
+      checkWallet(born);
       await addSignature(id, s.owner, s.signature).catch(() => undefined); // 链上验证不过的签名直接丢弃
       p = (await proposals()).find((x) => x.id === id)!;
     }
   }
   for (const p of await proposals()) {
+    checkWallet(born);
     if (sameAddress(p.vault, v.address) && p.chainId === v.chainId && p.status === 'collecting' && p.signatures.length > 0 && !p.service?.synced) await pushToService(v, p.id);
   }
 }
 
 /** 手动立即同步（界面“同步”按钮）。 */
 export async function serviceSync(address: unknown) {
+  const born = walletEpoch();
   const v = await findVault(address);
   if (!hasService(v.chainId)) throw new Error('SAFE_SERVICE_UNSUPPORTED');
   const net = await netOf(v);
   lastPull.delete(`${v.chainId}:${v.address.toLowerCase()}`);
   const nonce = wordAt(await call(net, v.address, SAFE_SEL.nonce as Hex), 0);
-  await syncService(v, nonce);
+  await syncService(v, nonce, born);
   return { indexed: await isIndexed(v).catch(() => false) };
 }
 
@@ -747,6 +797,7 @@ export async function exportProposal(id: unknown): Promise<{ text: string }> {
  * 提案哈希由本机重新计算，每个签名都在链上验证后才合并。
  */
 export async function importProposal(text: unknown): Promise<{ id: Hex | null; vault: string; signatures: number; mine: boolean }> {
+  const born = walletEpoch();
   if (typeof text !== 'string' || text.length > 200_000) throw new Error('PACKAGE_FORMAT');
   let o: any;
   try {
@@ -797,7 +848,7 @@ export async function importProposal(text: unknown): Promise<{ id: Hex | null; v
     };
     // 用备份文件登记的保险箱：用户手里已经有这份文件，不再要求备份；经待签包加入或成员变更后的同步仍要求备份
     if (o.tx === null) v.backup = { at: Date.now(), key: vaultBackupKey(v) };
-    await saveVault(v);
+    await saveVault(v, born, true);
     await audit('wallet-ui', resync ? 'safeResyncMembers' : 'safeImportVault', `${v.address} member=${members.find((m) => m.ownerIndex !== undefined)?.role ?? 'none'}`);
   }
   // 只有保险箱信息（没有交易）：登记完即可
@@ -809,11 +860,12 @@ export async function importProposal(text: unknown): Promise<{ id: Hex | null; v
   let p = (await proposals()).find((x) => x.id === id);
   if (!p) {
     p = { id, vault: v.address, networkId: v.networkId, chainId: v.chainId, tx, signatures: [], status: 'collecting', note: typeof o.note === 'string' ? o.note.slice(0, 500) : undefined, createdAt: Date.now(), requestedBy: { kind: 'wallet-ui', origin: 'import', label: tr('导入的待签包') } };
-    await saveProposal(p);
+    await saveProposal(p, born, true);
   }
   for (const s of o.signatures.slice(0, 5)) {
     if (!isEvmAddress(s?.owner) || !isHex(s?.signature)) throw new Error('PACKAGE_FORMAT');
     if (p.signatures.some((x) => sameAddress(x.owner, s.owner))) continue;
+    checkWallet(born);
     await addSignature(id, s.owner, s.signature);
   }
   const fresh = (await proposals()).find((x) => x.id === id)!;
@@ -823,6 +875,7 @@ export async function importProposal(text: unknown): Promise<{ id: Hex | null; v
 
 /** 凑齐门限后由普通账户发出 execTransaction。 */
 export async function executeProposal(id: unknown, payerIndex: unknown): Promise<{ planId: string }> {
+  const born = walletEpoch();
   const core = await loadCore();
   const p = (await proposals()).find((x) => x.id === id);
   if (!p) throw new Error('UNKNOWN_PROPOSAL');
@@ -848,8 +901,8 @@ export async function executeProposal(id: unknown, payerIndex: unknown): Promise
     if (!cur) return;
     cur.status = 'executing';
     cur.execTxHash = txHash as Hex;
-    await saveProposal(cur);
-  }, () => {});
+    await saveProposal(cur, born);
+  }).catch(() => {});
   return { planId };
 }
 
@@ -858,6 +911,7 @@ export async function executeProposal(id: unknown, payerIndex: unknown): Promise
 // ---------------------------------------------------------------------------
 
 export async function manage(m: { vault: unknown; kind: unknown; member?: unknown; old?: unknown; payerIndex?: unknown; threshold?: unknown }): Promise<{ id: Hex }> {
+  const born = walletEpoch();
   // 用户决定（2026-12-08）：验签合约审计前，主网不开放“升级为纯 ML-DSA”（混合期多一层 ECDSA 兜住验签合约的缺陷）
   const core = await loadCore();
   const v = await findVault(m.vault);
@@ -865,6 +919,7 @@ export async function manage(m: { vault: unknown; kind: unknown; member?: unknow
   const net = await netOf(v);
   const src: RequestSource = { kind: 'wallet-ui', origin: 'extension', label: v.label };
   const go = async (to: string, data: Hex, note: string, extra?: Partial<SafeProposal>) => {
+    checkWallet(born);
     const { id, done } = await propose({ vault: v.address, to, value: '0', data, note }, src, extra);
     done.catch(() => {});
     return { id };
@@ -916,6 +971,7 @@ export async function manage(m: { vault: unknown; kind: unknown; member?: unknow
  * 原提案的序号被占用、再也不能执行，后面的提案也不再被它卡住。这是 Safe 的标准做法。
  */
 export async function rejectProposal(id: unknown): Promise<{ id: Hex; done: Promise<string> }> {
+  const born = walletEpoch();
   const p = (await proposals()).find((x) => x.id === id);
   if (!p) throw new Error('UNKNOWN_PROPOSAL');
   if (p.status !== 'collecting') throw new Error('PROPOSAL_NOT_PENDING');
@@ -924,6 +980,7 @@ export async function rejectProposal(id: unknown): Promise<{ id: Hex; done: Prom
   const net = await netOf(v);
   const chain = wordAt(await call(net, v.address, SAFE_SEL.nonce as Hex), 0);
   if (BigInt(p.tx.nonce) < chain) throw new Error('SAFE_NONCE_MISMATCH');
+  checkWallet(born);
   return propose({ vault: v.address, to: v.address, value: '0', data: '0x', note: tr('作废序号 {nonce} 的提案（空交易）', { nonce: p.tx.nonce }) }, { kind: 'wallet-ui', origin: 'extension', label: v.label }, undefined, BigInt(p.tx.nonce));
 }
 
@@ -969,6 +1026,7 @@ function backupRevision(v: Vault) {
 }
 
 export async function markBackedUp(address: unknown, revision: unknown): Promise<{ ok: true }> {
+  const born = walletEpoch();
   const v = await findVault(address);
   if (revision !== backupRevision(v)) throw new Error('BACKUP_CHANGED');
   let marked = false;
@@ -976,7 +1034,7 @@ export async function markBackedUp(address: unknown, revision: unknown): Promise
     if (revision !== backupRevision(current)) return current;
     marked = true;
     return { ...current, backup: { at: Date.now(), key: vaultBackupKey(current) } };
-  }));
+  }), born);
   if (!marked) throw new Error('BACKUP_CHANGED');
   await audit('wallet-ui', 'safeBackupDone', v.address).catch(() => {});
   return { ok: true };
@@ -984,8 +1042,10 @@ export async function markBackedUp(address: unknown, revision: unknown): Promise
 
 /** 从本机移除保险箱记录（不影响链上资产；可再通过导入待签包恢复）。 */
 export async function forgetVault(address: unknown): Promise<{ ok: true }> {
+  const born = walletEpoch();
   const v = await findVault(address);
-  await kvSet(VAULTS, (await vaults()).filter((x) => !(sameAddress(x.address, v.address) && x.chainId === v.chainId)));
+  await update<Vault[]>(STORES.kv, VAULTS, (all = []) =>
+    all.filter(x => !(sameAddress(x.address, v.address) && x.chainId === v.chainId)), born);
   await audit('wallet-ui', 'safeForget', v.address);
   return { ok: true };
 }

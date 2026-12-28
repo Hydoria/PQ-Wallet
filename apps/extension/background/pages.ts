@@ -1,3 +1,4 @@
+import { walletEpoch } from '../lib/wallet-epoch';
 // 自定义页面（架构 §10.4、§10.2）：页面定义是经校验的数据；保存时绑定能力范围与定义摘要；
 // 读取数据走与 AI 相同的只读工具；动作只能产生意图，每次都进入可信确认窗口。
 import { PAGE_READ_TOOLS, fillTemplate, validatePage, type PageDefinition, type SavedPage } from '../lib/page-dsl';
@@ -29,6 +30,7 @@ export async function pageDigest(def: PageDefinition): Promise<string> {
 }
 
 export async function pageSave(definition: unknown, accountIds: unknown): Promise<SavedPage> {
+  const born = walletEpoch();
   const v = validatePage(definition);
   if (!v.ok) throw new Error(`PAGE_INVALID: ${v.error}`);
   const accs = await accounts();
@@ -47,7 +49,7 @@ export async function pageSave(definition: unknown, accountIds: unknown): Promis
     },
     savedAt: Date.now(),
   };
-  await put(STORES.pages, page);
+  await put(STORES.pages, page, undefined, born);
   await audit('chat', 'pageSave', `${sanitizeText(v.page.title, 60)} ${page.digest.slice(0, 16)}`);
   return page;
 }

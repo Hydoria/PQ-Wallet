@@ -7,7 +7,7 @@ import { KV, audit, kvGet } from '../lib/db';
 import { accounts } from './settings';
 import { signer } from './signer-host';
 import { canonical, sameHex } from './pq-backup';
-import { bumpWalletEpoch } from '../lib/wallet-epoch';
+import { replaceWallet } from '../lib/wallet-epoch';
 import { tr } from '../lib/i18n';
 import { commitVault, lock, unlock } from './wallet';
 import { newPasswordProblem, validExistingPassword } from '../lib/password';
@@ -122,17 +122,15 @@ async function doImport(text: unknown, password: unknown, currentPassword: unkno
   const before = exists ? (await accounts())[0]?.address : undefined;
   const sameWallet = !!before && before.toLowerCase() === r.address.toLowerCase();
   const replace = exists && !sameWallet;
-  if (replace) {
-    await lock();
-    bumpWalletEpoch();
-  }
-  await commitVault(current, {
+  const persist = () => commitVault(current, {
     [KV.vault]: k.vault,
     ...(!sameWallet && {
       [KV.accounts]: [{ index: 0, address: r.address, label: tr('账户 {0}', { 0: 1 }) }],
       [KV.backupConfirmed]: false,
     }),
   }, replace);
+  if (replace) await replaceWallet(async () => { await lock(); await persist(); });
+  else await persist();
   // 落盘已完成，自动解锁失败只能要求重新解锁，不能把导入报为失败。
   let needsUnlock = false;
   try {

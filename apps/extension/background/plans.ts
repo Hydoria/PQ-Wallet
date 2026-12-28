@@ -1,3 +1,4 @@
+import { walletEpoch, checkWallet, walletSignal } from '../lib/wallet-epoch';
 // 计划构建、确认窗口与批准（架构 §9、§10.3）。
 // 计划在后台构建并持久化；确认窗口独立解码待签字节、重新计算摘要与风险；签名由签名 Worker 在核验批准后完成。
 import { loadCore } from '../lib/core';
@@ -34,11 +35,13 @@ const inflightBySource = new Map<string, number>();
  * 先同步占位再查询存储，避免并发请求在异步查询期间同时通过检查。
  */
 export async function withPendingSlot<T>(source: RequestSource, fn: () => Promise<T>): Promise<T> {
+  const born = walletEpoch();
   const k = sourceKey(source);
   const n = (inflightBySource.get(k) ?? 0) + 1;
   inflightBySource.set(k, n);
   try {
     if ((await pendingFrom(source)) + n > MAX_PENDING_PER_SOURCE) throw new Error('TOO_MANY_PENDING');
+    checkWallet(born);
     return await fn();
   } finally {
     const left = (inflightBySource.get(k) ?? 1) - 1;
@@ -75,6 +78,7 @@ export function proposeTx(p: TxProposal): Promise<{ planId: string; done: Promis
 }
 
 async function buildTx(p: TxProposal): Promise<{ planId: string; done: Promise<string> }> {
+  const born = walletEpoch();
   const core = await loadCore();
   const net = await getNetwork(p.networkId);
   if (!net) throw new Error('UNKNOWN_NETWORK');
@@ -142,7 +146,7 @@ async function buildTx(p: TxProposal): Promise<{ planId: string; done: Promise<s
     unsignedTx,
     tokenHint: p.tokenHint,
   };
-  await put(STORES.plans, plan);
+  await put(STORES.plans, plan, undefined, born);
   await audit(sourceKey(p.source), 'proposeTx', `${planId} to=${p.to}`);
   return { planId, done: (await openConfirm(planId)).done };
 }
@@ -161,6 +165,7 @@ export function proposeMessage(p: MessageProposal): Promise<{ planId: string; do
 }
 
 async function buildMessage(p: MessageProposal): Promise<{ planId: string; done: Promise<string> }> {
+  const born = walletEpoch();
   const core = await loadCore();
   const net = await getNetwork(p.networkId);
   if (!net) throw new Error('UNKNOWN_NETWORK');
@@ -197,14 +202,22 @@ async function buildMessage(p: MessageProposal): Promise<{ planId: string; done:
     messageKind: p.messageKind,
     payload,
   };
-  await put(STORES.plans, plan);
+  await put(STORES.plans, plan, undefined, born);
   await audit(sourceKey(p.source), 'proposeMessage', `${planId} ${p.messageKind}`);
   return { planId, done: (await openConfirm(planId)).done };
 }
 
 /** 打开确认窗口。返回包装对象：直接返回 Promise 会被 async 展开，导致调用方一直等到用户批准。 */
 export async function openConfirm(planId: string): Promise<{ done: Promise<string> }> {
+  const signal = walletSignal(walletEpoch());
   const done = new Promise<string>((resolve, reject) => waiters.set(planId, { resolve, reject }));
+  const cancel = () => {
+    waiters.get(planId)?.reject(new Error('WALLET_CHANGED'));
+    waiters.delete(planId);
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  const cleanup = () => signal.removeEventListener('abort', cancel);
+  void done.then(cleanup, cleanup);
   done.catch(() => {}); // 调用方可能不等待结果（AI、自定义页面），避免未处理的拒绝
   const w = await chrome.windows.create({
     url: chrome.runtime.getURL(`/confirm.html?plan=${planId}`),
@@ -235,10 +248,11 @@ export async function getPlan(planId: unknown): Promise<Plan> {
 }
 
 export async function reject(planId: string, reason = 'USER_REJECTED'): Promise<void> {
+  const born = walletEpoch();
   const p = await getPlan(planId);
   if (p.status !== 'awaiting') return;
   p.status = 'rejected';
-  await put(STORES.plans, p);
+  await put(STORES.plans, p, undefined, born);
   await audit(sourceKey(p.requestedBy), 'reject', `${planId} ${reason}`);
   waiters.get(planId)?.reject(new Error(reason));
   waiters.delete(planId);

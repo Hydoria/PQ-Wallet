@@ -81,7 +81,7 @@ export interface WebResult {
 }
 
 /** 发出请求并抽取文字。调用前必须已经通过 prepare，并且用户已同意（或属于免询问的情况）。 */
-export async function doFetch(req: WebRequest): Promise<WebResult> {
+export async function doFetch(req: WebRequest, signal?: AbortSignal): Promise<WebResult> {
   // 发出前再校验一次：req 存在对话记录里，不能假设没被改过
   const again = parseWebUrl(req.url);
   if ('error' in again) throw new Error(again.error);
@@ -102,7 +102,7 @@ export async function doFetch(req: WebRequest): Promise<WebResult> {
         cache: 'no-store',
         // 提交内容时不跟随跳转（避免内容被转交给别的网站）
         redirect: req.method === 'POST' ? 'error' : 'follow',
-        signal: ctl.signal,
+        signal: signal ? AbortSignal.any([signal, ctl.signal]) : ctl.signal,
       });
     } catch (e) {
       if ((e as Error).name === 'AbortError') throw new Error('WEB_TIMEOUT');

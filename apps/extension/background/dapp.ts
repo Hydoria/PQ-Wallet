@@ -1,3 +1,4 @@
+import { walletEpoch, checkWallet, walletSignal } from '../lib/wallet-epoch';
 // DApp 接入（架构 §10.8，ADR-009 首发：EIP-1193、EIP-6963、EIP-155、EIP-712）。
 // - 来源取浏览器给出的 sender.origin（TM-01）；只接受顶层框架（TM-06）；
 // - 连接（读取地址）与签名分别授权；DApp 只能提议，批准只在可信确认窗口；
@@ -28,6 +29,7 @@ const READ_METHODS = new Set([
 
 // 待用户批准的连接请求
 interface ConnectRequest {
+  born: number;
   id: string;
   origin: string;
   resolve: (accounts: string[]) => void;
@@ -63,6 +65,7 @@ export async function revokeConnection(origin: unknown): Promise<void> {
 
 /** 在钱包页把已连接网站换成另一个账户或保险箱地址（用户在可信钱包页操作），并通知网站 accountsChanged。 */
 export async function switchConnection(origin: unknown, accountIndex: unknown, vault?: unknown): Promise<DappConnection> {
+  const born = walletEpoch();
   if (typeof origin !== 'string') throw new Error('UNKNOWN_CONNECTION');
   const c = await connection(origin);
   if (!c) throw new Error('UNKNOWN_CONNECTION');
@@ -76,7 +79,7 @@ export async function switchConnection(origin: unknown, accountIndex: unknown, v
     address = acc.address;
   }
   const next: DappConnection = { ...c, accounts: [address] };
-  await put(STORES.connections, next);
+  await put(STORES.connections, next, undefined, born);
   await audit('wallet-ui', 'switchConnection', `${origin} ${address}`);
   await emit(origin, 'accountsChanged', next.accounts);
   return next;
@@ -92,27 +95,34 @@ export function getConnectRequest(id: unknown) {
 export async function answerConnect(id: unknown, approve: boolean, accountIndex: unknown, vault?: unknown): Promise<void> {
   const r = typeof id === 'string' ? connectRequests.get(id) : undefined;
   if (!r) throw new Error('UNKNOWN_REQUEST');
+  checkWallet(r.born);
   connectRequests.delete(r.id);
   if (!approve) {
     r.reject(new ProviderError(4001, 'User rejected the request.'));
     await audit(`dapp:${r.origin}`, 'connectRejected', '');
     return;
   }
-  const s = await getSettings();
-  let address: string;
-  if (typeof vault === 'string' && vault) {
-    // 向网站暴露抗量子保险箱地址（ADR-006 修订 2）：交易转为保险箱提案
-    const net = await getNetwork(s.networkId);
-    address = (await safe.findVault(vault, net?.chainId)).address;
-  } else {
-    const acc = (await accounts()).find((a) => a.index === accountIndex);
-    if (!acc) throw new Error('UNKNOWN_ACCOUNT');
-    address = acc.address;
+  try {
+    const s = await getSettings();
+    let address: string;
+    if (typeof vault === 'string' && vault) {
+      // 向网站暴露抗量子保险箱地址（ADR-006 修订 2）：交易转为保险箱提案
+      const net = await getNetwork(s.networkId);
+      address = (await safe.findVault(vault, net?.chainId)).address;
+    } else {
+      const acc = (await accounts()).find((a) => a.index === accountIndex);
+      if (!acc) throw new Error('UNKNOWN_ACCOUNT');
+      address = acc.address;
+    }
+    const c: DappConnection = { origin: r.origin, accounts: [address], networkId: s.networkId, connectedAt: Date.now() };
+    await put(STORES.connections, c, undefined, r.born);
+    await audit(`dapp:${r.origin}`, 'connect', address);
+    checkWallet(r.born);
+    r.resolve(c.accounts);
+  } catch (error) {
+    r.reject(new ProviderError(4900, 'Disconnected'));
+    throw error;
   }
-  const c: DappConnection = { origin: r.origin, accounts: [address], networkId: s.networkId, connectedAt: Date.now() };
-  await put(STORES.connections, c);
-  await audit(`dapp:${r.origin}`, 'connect', address);
-  r.resolve(c.accounts);
 }
 
 export function onConnectWindowRemoved(windowId: number) {
@@ -125,14 +135,29 @@ export function onConnectWindowRemoved(windowId: number) {
 }
 
 async function requestConnect(origin: string): Promise<string[]> {
+  const born = walletEpoch();
   if ([...connectRequests.values()].filter((r) => r.origin === origin).length >= MAX_CONNECT_PENDING) {
     throw new ProviderError(-32002, 'Request already pending.');
   }
   const id = crypto.randomUUID();
-  const p = new Promise<string[]>((resolve, reject) => connectRequests.set(id, { id, origin, resolve, reject }));
-  const w = await chrome.windows.create({ url: chrome.runtime.getURL(`/confirm.html?connect=${id}`), type: 'popup', width: 460, height: 620, focused: true });
-  const r = connectRequests.get(id);
-  if (r && w?.id !== undefined) r.windowId = w.id;
+  const signal = walletSignal(born);
+  const p = new Promise<string[]>((resolve, reject) => connectRequests.set(id, { id, origin, resolve, reject, born }));
+  const cancel = () => {
+    const request = connectRequests.get(id);
+    connectRequests.delete(id);
+    request?.reject(new ProviderError(4900, 'Wallet changed.'));
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  const cleanup = () => signal.removeEventListener('abort', cancel);
+  void p.then(cleanup, cleanup);
+  try {
+    const w = await chrome.windows.create({ url: chrome.runtime.getURL(`/confirm.html?connect=${id}`), type: 'popup', width: 460, height: 620, focused: true });
+    const r = connectRequests.get(id);
+    if (r && w?.id !== undefined) r.windowId = w.id;
+  } catch (error) {
+    cancel();
+    throw error;
+  }
   return p;
 }
 
@@ -153,6 +178,7 @@ function asBigint(v: unknown, field: string): bigint {
 
 /** EIP-1193 request 处理。 */
 export async function handleDapp(caller: Caller, method: unknown, params: unknown): Promise<unknown> {
+  const born = walletEpoch();
   if (!caller.topFrame) throw new ProviderError(4100, 'Requests from iframes are not allowed.'); // TM-06
   if (typeof method !== 'string' || method.length > 64) throw new ProviderError(-32602, 'Invalid method');
   const origin = caller.origin;
@@ -166,6 +192,7 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
   const net = (conn && (await getNetwork(conn.networkId))) || (await getNetwork((await getSettings()).networkId));
   if (!net) throw new ProviderError(4900, 'Disconnected');
 
+  checkWallet(born);
   switch (method) {
     case 'eth_chainId':
       return toQuantity(net.chainId);
@@ -190,7 +217,7 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
       if (!target) throw new ProviderError(4902, 'Unrecognized chain ID. Add it in the wallet settings first.');
       if (conn) {
         conn.networkId = target.id;
-        await put(STORES.connections, conn);
+        await put(STORES.connections, conn, undefined, born);
         await emit(origin, 'chainChanged', toQuantity(target.chainId));
       }
       return null;

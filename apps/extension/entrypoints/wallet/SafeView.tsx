@@ -24,6 +24,7 @@ export interface ProposalView {
   status: 'collecting' | 'executing' | 'executed' | 'failed';
   note?: string;
   createdAt: number;
+  unverified?: boolean;
   execTxHash?: string;
   service?: { synced: boolean; at: number; error?: string };
   requestedBy?: { kind: string; origin?: string };
@@ -962,7 +963,7 @@ export function VaultPending({ address, state }: { address: string; state: Walle
               <div className="small" data-testid="vault-proposal-amount">{tr('收款')}{' '}<Address value={proposalAmount(p, list.data?.tokens).payee} full={false} />{' '}{tr('· 金额 {text}', { text: proposalAmount(p, list.data?.tokens).text })}{proposalAmount(p, list.data?.tokens).token ? <>{' '}{tr('· 代币合约')}{' '}<Address value={p.tx.to} full={false} /></> : null}</div>
               <Stepper steps={[tr('发起'), tr('签名 {0}/{threshold}', { 0: Math.min(p.signers.length, threshold), threshold }), tr('执行'), tr('完成')]} current={stage} />
               <div className="small">{tr('已签名：')}<b data-testid="vault-sig-count">{p.signers.length}/{threshold}</b>{' '}{p.signers.map((s) => { const m = v?.members.find((x) => x.adapter.toLowerCase() === s.toLowerCase()); return m ? tr('{role}（{1}）', { role: m.role, 1: memberTitle(m) }) : '?'; }).join(tr('、')) || tr('无')}</div>
-              {p.status === 'executing' ? <Next>{tr('执行交易已发出，等待上链确认…')}</Next>
+              {p.status === 'executing' ? <Next>{p.unverified ? tr('执行结果待核实，暂未取得匹配的保险箱执行事件。') : tr('执行交易已发出，等待上链确认…')}</Next>
                 : enough ? <Next tone="ok">{tr('签名已够，可以执行')}</Next>
                 : mine && !signedByMe ? <Next>{mineAll.length > 1 && p.signers.length > 0 ? tr('本机兼任另一位成员，可再签一次') : tr('核对内容后签名')}</Next>
                 : <Next>{tr('还差 {0} 个签名：导出待签包发给其他成员。', { 0: threshold - p.signers.length })}</Next>}
