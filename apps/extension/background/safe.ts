@@ -1,5 +1,6 @@
+import { saveExecution } from './execution-store';
 import { matchesExecution } from './business-outcome';
-import { chainSnapshot, receiptState, snapshotRead, coolDown, verifySnapshot, type ChainSnapshot } from './finality';
+import { canonicalHash, chainSnapshot, receiptState, snapshotRead, coolDown, verifySnapshot, type ChainSnapshot } from './finality';
 import { finishPlan } from './plan-state';
 import { walletEpoch, checkWallet, walletContext, type WalletContext } from '../lib/wallet-epoch';
 // 抗量子保险箱（ADR-006 修订 2）：Safe v1.4.1 + 三个 PQ 所有者适配器（2-of-3）。
@@ -13,7 +14,7 @@ import { BUILTIN_NETWORKS } from '@/lib/networks';
 import { encodeBalanceOf, encodeTransfer } from '../lib/abi';
 import { isEvmAddress, sameAddress } from '../lib/address-safety';
 import { loadCore } from '../lib/core';
-import { KV, STORES, openDb, audit, get, kvGet, kvSet, put, update } from '../lib/db';
+import { KV, STORES, openDb, audit, get, getAll, kvGet, kvSet, put, update } from '../lib/db';
 import { isHex, toQuantity, type Hex } from '../lib/hex';
 import * as rpc from '../lib/rpc';
 import { FALLBACK_SLOT, GUARD_SLOT, SAFE_SEL, SENTINEL, addrAt, addressArray, encode, isMagic, wordAt } from '../lib/safe-abi';
@@ -482,7 +483,17 @@ async function vaultTokenBalances(v: Vault, net: Network) {
  * 不在允许范围内的门限也照实同步，由自检标红。
  */
 async function snapshotCall(snapshot: ChainSnapshot, to: string, data: Hex, block: Hex | 'latest' = toQuantity(snapshot.height)) {
-  return snapshotRead(snapshot, () => rpc.ethCall(snapshot.net, { to, data }, block));
+  return snapshotRead(snapshot, async () => {
+    const value = await rpc.ethCall(snapshot.net, { to, data }, block);
+    if (data === SAFE_SEL.getOwners) {
+      const owners = addressArray(value);
+      if (owners.some(owner => !isEvmAddress(owner) || sameAddress(owner, ZERO) || sameAddress(owner, SENTINEL)) ||
+          wordAt(value, 0) !== 32n || !owners.length || value.length !== 130 + 64 * owners.length ||
+          new Set(owners.map(o => o.toLowerCase())).size !== owners.length) throw new Error('OWNERS_MISMATCH');
+    } else if (!isHex(value, 32)) throw new Error('ABI_DECODE');
+    else if (data === SAFE_SEL.getThreshold && wordAt(value, 0) === 0n) throw new Error('BAD_THRESHOLD');
+    return value;
+  });
 }
 
 async function syncThreshold(v: Vault, net: Network, born: number) {
@@ -515,13 +526,34 @@ function safeOutcome(p: SafeProposal, receipt: rpc.Receipt | null) {
 }
 
 // 重启时只查询有未决执行的保险箱。复用回执核验，不重发交易。
-function needsEvidence(p: SafeProposal) {
-  return (p.status === 'executed' || p.status === 'failed') && p.execPlanId && p.execTxHash && !p.execBlockHash;
+async function evidenceViews(): Promise<SafeProposal[]> {
+  const rows = await proposals();
+  const linked = (p: SafeProposal) => p.status !== 'collecting' && p.execTxHash;
+  if (!rows.some(linked)) return rows;
+  const executions = new Map((await getAll<Execution>(STORES.executions)).map(e => [e.planId, e]));
+  return rows.map(p => {
+    if (!linked(p)) return p;
+    const e = p.execPlanId && executions.get(p.execPlanId);
+    if (p.status === 'executing' && (!e || e.finalityCheck !== 'conflict')) return p;
+    if (e && matchesExecution(p, e) && !p.unverified &&
+        (e.status === 'finalized' || (e.status === 'failed' && p.status === 'failed'))) return p;
+    return { ...p, status: 'executing', unverified: true };
+  });
+}
+
+// 旧终态缺证据时只重新打开对账，保留交易关联，不重新签名或广播。
+async function reopenEvidence(p: SafeProposal, born: number) {
+  await update<SafeProposal[]>(STORES.kv, PROPOSALS, (rows = []) => rows.map(row => {
+    if (row.id !== p.id) return row;
+    if (row.status === 'collecting' || row.execPlanId !== p.execPlanId || row.execTxHash !== p.execTxHash ||
+        row.execBlockHash !== p.execBlockHash || row.execBlockNumber !== p.execBlockNumber) throw new Error('STALE_PROPOSAL');
+    return row.status === 'executing' ? row : { ...row, status: 'executing', unverified: true };
+  }), born);
 }
 
 export async function resumeSafeExecutions() {
   const born = walletEpoch();
-  const pending = (await proposals()).filter(p => (p.status === 'executing' && p.execTxHash) || needsEvidence(p));
+  const pending = (await evidenceViews()).filter(p => p.status === 'executing' && p.execTxHash);
   if (!pending.length) return;
   for (const v of await vaults()) {
     if (!pending.some(p => p.chainId === v.chainId && sameAddress(p.vault, v.address))) continue;
@@ -541,9 +573,8 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
   const swaps: SafeProposal[] = [];
   let snapshot: ChainSnapshot | undefined;
   let confirmedNonce: bigint | undefined;
-  for (const p of (await proposals()).filter((x) => sameAddress(x.vault, v.address) && x.chainId === v.chainId)) {
-    const terminal = p.status === 'executed' || p.status === 'failed';
-    if (terminal && !needsEvidence(p)) continue;
+  for (const p of (await evidenceViews()).filter(x => sameAddress(x.vault, v.address) && x.chainId === v.chainId)) {
+    if (p.status === 'executed' || p.status === 'failed') continue;
     const expectedTx = p.execTxHash;
     if (!p.execTxHash && (nonce === undefined || BigInt(p.tx.nonce) >= nonce)) continue;
     snapshot ??= await chainSnapshot(net);
@@ -560,28 +591,31 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
         const state = await receiptState(receipt, expectedTx, snapshot);
         if (state === 'included') continue;
         const evidence = { execBlockNumber: Number(BigInt(receipt.blockNumber)), execBlockHash: receipt.blockHash };
-        if (!outer || outer.status !== state || !matchesExecution({ ...p, ...evidence }, outer)) throw new Error('UNVERIFIED_EXECUTION');
-        if (terminal) {
-          if (safeOutcome(p, receipt) === p.status && BigInt(p.tx.nonce) < confirmedNonce) {
-            await update<SafeProposal[]>(STORES.kv, PROPOSALS, (rows = []) => rows.map(row =>
-              row.id === p.id && row.status === p.status && row.execTxHash === expectedTx && row.execPlanId === p.execPlanId
-                ? { ...row, ...evidence } : row), born);
+        if (!outer || outer.status !== state || !matchesExecution({ ...p, ...evidence }, outer)) {
+          // 外层终态收到新的冲突证据，即使已过复核窗口也重新安排只读复核。
+          if (outer && ['finalized', 'failed'].includes(outer.status) && outer.finalityCheck !== 'conflict' &&
+              outer.txHash === expectedTx && outer.chainId === p.chainId &&
+              outer.blockNumber !== undefined && BigInt(outer.blockNumber) <= snapshot.height &&
+              await snapshotRead(pinned, () => canonicalHash(pinned.net, BigInt(outer.blockNumber!))) !== outer.blockHash?.toLowerCase()) {
+            await verifySnapshot(snapshot);
+            checkWallet(born);
+            await saveExecution(outer, { finalityCheck: 'conflict', report: undefined });
           }
-          continue;
+          throw new Error('UNVERIFIED_EXECUTION');
         }
+        if (p.unverified) await reopenEvidence(p, born);
         Object.assign(p, evidence);
       } catch {
         coolDown(snapshot);
-        if (terminal) continue;
         if (!p.unverified) await saveProposal({ ...p, unverified: true }, born, false, expectedTx);
         continue;
       }
     }
-    if (terminal) continue;
     if (!receipt) await verifySnapshot(snapshot);
     if (BigInt(p.tx.nonce) < confirmedNonce) {
       const result = safeOutcome(p, receipt);
       if (!result && p.status === 'executing') {
+        coolDown(snapshot);
         if (!p.unverified) await saveProposal({ ...p, unverified: true }, born, false, expectedTx);
         continue;
       }
@@ -616,7 +650,6 @@ async function applyMemberChanges(v: Vault, swaps: SafeProposal[], snapshot: Cha
   const owners = addressArray(await snapshotCall(snapshot, v.address, SAFE_SEL.getOwners as Hex));
   await verifySnapshot(snapshot);
   checkWallet(born);
-  if (!owners.length || new Set(owners.map(o => o.toLowerCase())).size !== owners.length) return;
 
   // 以数据库里的最新成员表为准。任一步失败都保留 executing，供下次轮询重试。
   const db = await openDb();
@@ -690,7 +723,12 @@ export async function safeList() {
   const all = await vaults();
   return {
     vaults: all,
-    proposals: (await proposals()).sort((a, b) => b.createdAt - a.createdAt).map(({ signatures, ...p }) => ({ ...p, signers: signatures.map((s) => s.owner) })),
+    proposals: (await evidenceViews()).sort((a, b) => b.createdAt - a.createdAt).map(p => {
+      const v = all.find(x => x.chainId === p.chainId && sameAddress(x.address, p.vault));
+      const { signatures, ...view } = p;
+      const valid = v && p.status === 'collecting' ? memberSignatures(p, v.members.map(m => m.adapter)) : signatures;
+      return { ...view, signers: valid.map(s => s.owner) };
+    }),
     supportedChains: Object.keys(SAFE_DEPLOYMENTS).map(Number),
     /** 钱包代币列表（确认窗口用来显示保险箱代币付款与额度的符号和小数位） */
     tokens: await tokens(),
@@ -986,13 +1024,15 @@ export async function confirmedVaultIdentity(net: Network, address: string) {
   const snapshot = await chainSnapshot(net);
   const tag = toQuantity(snapshot.height);
   const [members, limit] = await Promise.all([SAFE_SEL.getOwners, SAFE_SEL.getThreshold].map(data =>
-    snapshotCall(snapshot, address, data as Hex, tag)));
+    snapshotCall(snapshot, address, data as Hex, tag))).catch(error => { checkWallet(born); throw error; });
   await verifySnapshot(snapshot);
   checkWallet(born);
   const owners = addressArray(members!);
-  if (new Set(owners.map(owner => owner.toLowerCase())).size !== owners.length) throw new Error('OWNERS_MISMATCH');
   const threshold = Number(wordAt(limit!, 0));
-  if (!Number.isSafeInteger(threshold) || threshold < 1 || threshold > owners.length) throw new Error('BAD_THRESHOLD');
+  if (!Number.isSafeInteger(threshold) || threshold < 1 || threshold > owners.length) {
+    coolDown(snapshot);
+    throw new Error('BAD_THRESHOLD');
+  }
   return { snapshot, owners, threshold };
 }
 
@@ -1075,7 +1115,17 @@ export async function importProposal(text: unknown): Promise<{ id: Hex | null; v
   return { id, vault: v.address, signatures: fresh.signatures.length, mine: !!myMember(v) };
 }
 
-async function checkExecutionIdentity(p: SafeProposal, v: Vault, born: number) {
+interface SafeAuthorization {
+  threshold: number;
+  signatures: SafeProposal['signatures'];
+}
+
+function memberSignatures(p: SafeProposal, owners: string[]) {
+  const allowed = new Set(owners.map(o => o.toLowerCase()));
+  return p.signatures.filter(s => isEvmAddress(s.owner) && isHex(s.signature) && allowed.delete(s.owner.toLowerCase()));
+}
+
+async function safeAuthorization(p: SafeProposal, v: Vault, born: number): Promise<SafeAuthorization> {
   const net = await netOf(v);
   if (net.chainId !== v.chainId) throw new Error('CHAIN_ID_MISMATCH');
   const { snapshot, owners, threshold } = await confirmedVaultIdentity(net, v.address);
@@ -1089,6 +1139,21 @@ async function checkExecutionIdentity(p: SafeProposal, v: Vault, born: number) {
   checkWallet(born);
   if (!sameSet(owners, addressArray(members!)) || wordAt(limit!, 0) !== BigInt(threshold)) throw new Error('OWNERS_MISMATCH');
   if (BigInt(p.tx.nonce) !== wordAt(nonce!, 0)) throw new Error('SAFE_NONCE_MISMATCH');
+  const candidates = memberSignatures(p, owners);
+  if (candidates.length < threshold) throw new Error('NOT_ENOUGH_SIGNATURES');
+  const core = await loadCore();
+  const hash = core.safe_tx_hash(BigInt(v.chainId), v.address, JSON.stringify(p.tx));
+  if (hash.toLowerCase() !== p.id.toLowerCase()) throw new Error('STALE_PROPOSAL');
+  const signatures: SafeProposal['signatures'] = [];
+  for (const sig of candidates) {
+    const data = core.safe_is_valid_signature_calldata(p.id, sig.signature) as Hex;
+    if (isMagic(await snapshotCall(snapshot, sig.owner, data))) signatures.push(sig);
+    if (signatures.length === threshold) break;
+  }
+  await verifySnapshot(snapshot);
+  checkWallet(born);
+  if (signatures.length < threshold) throw new Error('SIGNATURE_INVALID');
+  return { threshold, signatures };
 }
 
 export async function validateSafePayment(id: Hex, to: string, chainId: number, data: Hex) {
@@ -1096,9 +1161,9 @@ export async function validateSafePayment(id: Hex, to: string, chainId: number, 
   const p = (await proposals()).find(x => x.id === id && x.chainId === chainId && sameAddress(x.vault, to));
   if (!p || p.status !== 'collecting') throw new Error('PROPOSAL_NOT_OPEN');
   const v = await findVault(to, chainId);
-  await checkExecutionIdentity(p, v, born);
+  const auth = await safeAuthorization(p, v, born);
   const core = await loadCore();
-  const sigs = core.safe_encode_signatures(JSON.stringify(p.signatures.slice(0, v.threshold)));
+  const sigs = core.safe_encode_signatures(JSON.stringify(auth.signatures));
   if (core.safe_exec_calldata(JSON.stringify(p.tx), sigs) !== data) throw new Error('STALE_PROPOSAL');
 }
 
@@ -1110,8 +1175,8 @@ export async function executeProposal(id: unknown, payerIndex: unknown): Promise
   if (!p) throw new Error('UNKNOWN_PROPOSAL');
   const v = await findVault(p.vault, p.chainId);
   if (p.status !== 'collecting') throw new Error('PROPOSAL_NOT_OPEN');
-  await checkExecutionIdentity(p, v, born);
-  const sigs = core.safe_encode_signatures(JSON.stringify(p.signatures.slice(0, v.threshold)));
+  const auth = await safeAuthorization(p, v, born);
+  const sigs = core.safe_encode_signatures(JSON.stringify(auth.signatures));
   const data = core.safe_exec_calldata(JSON.stringify(p.tx), sigs) as Hex;
   checkWallet(born);
   const { planId } = await proposeTx({
@@ -1122,7 +1187,7 @@ export async function executeProposal(id: unknown, payerIndex: unknown): Promise
     value: 0n,
     data,
     source: { kind: 'wallet-ui', origin: 'extension', label: v.label },
-    note: tr('执行保险箱交易 nonce {nonce}（{length}/{threshold} 签名已链上验证）', { nonce: p.tx.nonce, length: p.signatures.length, threshold: v.threshold }),
+    note: tr('执行保险箱交易 nonce {nonce}（{length}/{threshold} 签名已链上验证）', { nonce: p.tx.nonce, length: auth.signatures.length, threshold: auth.threshold }),
   });
   return { planId };
 }

@@ -1,4 +1,4 @@
-import { chainSnapshot, receiptState, snapshotRead, verifySnapshot, coolDown } from './finality';
+import { canonicalHash, finalityPolicy, chainSnapshot, receiptState, snapshotRead, verifySnapshot, coolDown } from './finality';
 import { reconcileOutcome } from './business-outcome';
 import { saveExecution as save } from './execution-store';
 // 执行状态机（架构 §9）：广播前已持久化；超时进入 unknown，先查链再决定重播同一笔交易；
@@ -79,11 +79,14 @@ async function pollOne(e: Execution, ctx: WalletContext, exclude?: string): Prom
       }
       throw err;
     }
+    const fees = await snapshotRead(snapshot, async () => ({
+      gasUsed: quantity(r.gasUsed).toString(), effectiveGasPrice: quantity(r.effectiveGasPrice).toString(),
+    }));
     const bn = quantity(r.blockNumber);
     ctx.check();
     const sameReceipt = e.blockNumber === Number(bn) && e.blockHash === r.blockHash && e.receiptStatus === r.status;
     if (!await save(e, { status, lastError: undefined, blockNumber: Number(bn), blockHash: r.blockHash, receiptStatus: r.status,
-      report: sameReceipt ? e.report : undefined, gasUsed: quantity(r.gasUsed).toString(), effectiveGasPrice: quantity(r.effectiveGasPrice).toString() })) return;
+      report: sameReceipt ? e.report : undefined, ...fees })) return;
     if (!e.report && (status !== 'included' || r.status === '0x1')) {
       try {
         await save(e, { report: await maybeNarrate(await buildReport(e, net, r), ctx) });
@@ -145,15 +148,55 @@ function followUp(planId: string, n: number, ctx: WalletContext) {
   }, 3000);
 }
 
+export function needsReview(e: Execution) {
+  return e.chain !== 'btc' && (e.status === 'finalized' || e.status === 'failed') &&
+    e.blockNumber !== undefined && !!e.blockHash && e.finalityCheck !== 'checked';
+}
+
+// 终态复核没有广播权限。缺失回执不能证明交易失败，更不能重放。
+async function reviewTerminal(e: Execution, ctx: WalletContext) {
+  const network = await getNetwork(e.networkId);
+  if (!network || network.chainId !== e.chainId) return;
+  const s = await chainSnapshot(network, 'receipt');
+  const previous = BigInt(e.blockNumber!);
+  if (s.height < previous) return;
+  const canonical = await snapshotRead(s, () => canonicalHash(s.net, previous));
+  await verifySnapshot(s);
+  ctx.check();
+  if (canonical === e.blockHash!.toLowerCase() && e.finalityCheck !== 'conflict') {
+    if (s.head - previous >= finalityPolicy(e.chainId).reviewDepth) await save(e, { finalityCheck: 'checked' });
+    return;
+  }
+  if (e.finalityCheck !== 'conflict' && !await save(e, { finalityCheck: 'conflict', report: undefined })) return;
+  const r = await snapshotRead(s, () => rpc.getReceipt(s.net, e.txHash));
+  if (!r) { coolDown(s); return; }
+  const status = await snapshotRead(s, () => receiptState(r, e.txHash, s));
+  if (status === 'included') return;
+  if (canonical === e.blockHash!.toLowerCase() && (r.blockHash?.toLowerCase() !== canonical || status !== e.status ||
+      quantity(r.blockNumber) !== previous)) { coolDown(s); return; }
+  ctx.check();
+  await save(e, { status, finalityCheck: undefined, blockNumber: Number(quantity(r.blockNumber)),
+    blockHash: r.blockHash, receiptStatus: r.status, lastError: undefined, report: undefined,
+    gasUsed: r.gasUsed ? quantity(r.gasUsed).toString() : undefined,
+    effectiveGasPrice: r.effectiveGasPrice ? quantity(r.effectiveGasPrice).toString() : undefined });
+}
+
 /** 轮询未完成的执行（由 alarm 与启动时触发）。 */
 export async function pollExecutions(): Promise<void> {
   const ctx = walletContext();
   const all = await getAll<Execution>(STORES.executions);
   await pollBtcExecutions().catch(() => {});
-  for (const e of all) {
+  // 优先处理未决交易。限制每轮历史复核数量，避免旧钱包首次升级阻塞付款。
+  const reviews = all.filter(needsReview).sort((a, b) => (a.reviewedAt ?? 0) - (b.reviewedAt ?? 0)).slice(0, 8);
+  for (const e of [...all.filter(row => !TERMINAL.has(row.status)), ...reviews]) {
     if (e.chain === 'btc') continue;
+    ctx.check();
     try {
-      if (e.status === 'signed') await submitExecution(e.planId);
+      if (needsReview(e)) {
+        // 轮转复核队列，缺少回执的旧交易不能永久占满所有名额。
+        if (await save(e, { reviewedAt: Date.now() })) await reviewTerminal(e, ctx);
+      }
+      else if (e.status === 'signed') await submitExecution(e.planId);
       else if (e.status === 'submitted' || e.status === 'unknown' || e.status === 'included') await pollOne(e, ctx);
     } catch (err) {
       await save(e, { lastError: String((err as Error).message).slice(0, 200) });

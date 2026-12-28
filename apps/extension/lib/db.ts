@@ -1,3 +1,4 @@
+import { paymentEvidence, recoverPayment } from './payment-evidence';
 import { checkWallet, walletEpoch } from './wallet-epoch';
 // IndexedDB 薄封装（架构 §8）。不存明文秘密：密钥库为密文，认证器记录带 MAC。
 // 所有扩展页面与后台共用同一数据库（同源）；写操作集中在后台，页面只读（确认窗口除外：只读）。
@@ -220,7 +221,19 @@ export async function pruneHistory(now = Date.now()) {
         const row = c.value;
         if (name === STORES.plans) {
           if (['expired', 'rejected', 'awaiting'].includes(row.status) && row.expiresAt * 1000 < cutoff) c.delete();
+        } else if (row.chain !== 'btc' && row.status === 'finalized' && row.raw === '0x' &&
+            !row.paymentEvidence && !row.safeProposalId && row.counterparty && row.finalityCheck !== 'conflict') {
+          const plan = tx.objectStore(STORES.plans).get(row.planId);
+          plan.onsuccess = () => {
+            const proof = recoverPayment(row, plan.result);
+            if (proof) c.update({ ...row, paymentEvidence: proof });
+            c.continue();
+          };
+          return;
         } else if ((row.chain === 'btc' || row.updatedAt < cutoff) && !row.hold && ['finalized', 'failed', 'dropped'].includes(row.status) && (row.raw !== '0x' || row.signedPsbt)) {
+          if (row.finalityCheck === 'conflict') { c.continue(); return; }
+          const proof = paymentEvidence(row);
+          if (proof) row.paymentEvidence = proof;
           delete row.signedPsbt;
           row.raw = '0x';
           c.update(row);

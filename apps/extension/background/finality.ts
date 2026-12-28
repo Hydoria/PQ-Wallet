@@ -2,9 +2,17 @@ import { isHex, quantity, toQuantity } from '../lib/hex';
 import * as rpc from '../lib/rpc';
 import type { Network } from '../lib/types';
 
-export interface FinalityPolicy { readonly depth: bigint; readonly cooldownMs: number }
-const defaultPolicy: FinalityPolicy = { depth: 2n, cooldownMs: 60_000 };
-const policies: Partial<Record<number, FinalityPolicy>> = {};
+export interface FinalityPolicy { readonly depth: bigint; readonly reviewDepth: bigint; readonly cooldownMs: number }
+const defaultPolicy: FinalityPolicy = { depth: 2n, reviewDepth: 12n, cooldownMs: 60_000 };
+// 本地复核窗口，不将区块深度等同于共识最终性。
+const policies: Partial<Record<number, FinalityPolicy>> = {
+  56: { ...defaultPolicy, reviewDepth: 30n },
+  97: { ...defaultPolicy, reviewDepth: 30n },
+  31337: { ...defaultPolicy, reviewDepth: 4n },
+};
+export function finalityPolicy(chainId: number): FinalityPolicy {
+  return policies[chainId] ?? defaultPolicy;
+}
 
 type Capability = 'receipt' | 'history';
 const failures = new Map<string, number>();
@@ -13,7 +21,7 @@ const key = (net: Network, url: string, capability: Capability) => JSON.stringif
 // 失败只影响当前网络、节点和读取能力。下一轮从完整快照重新开始。
 export function coolDown(snapshot: ChainSnapshot) {
   const { net, capability } = snapshot;
-  const policy = policies[net.chainId] ?? defaultPolicy;
+  const policy = finalityPolicy(net.chainId);
   failures.set(key(net, net.rpcUrls[0]!, capability), Date.now() + policy.cooldownMs);
 }
 
@@ -34,7 +42,7 @@ export interface ChainSnapshot {
   readonly hash: string;
 }
 
-async function canonicalHash(net: Network, height: bigint) {
+export async function canonicalHash(net: Network, height: bigint) {
   const header = await rpc.blockHeader(net, toQuantity(height));
   if (!header || quantity(header.number) !== height || !isHex(header.hash, 32)) throw new Error('INVALID_BLOCK');
   return header.hash.toLowerCase();
@@ -42,7 +50,7 @@ async function canonicalHash(net: Network, height: bigint) {
 
 // 选择可用节点后固定整轮读取。中途失败不能用另一个节点拼接证据。
 export async function chainSnapshot(network: Network, capability: Capability = 'history'): Promise<ChainSnapshot> {
-  const policy = policies[network.chainId] ?? defaultPolicy;
+  const policy = finalityPolicy(network.chainId);
   let last: unknown;
   const now = Date.now();
   for (const [id, until] of failures) if (until <= now) failures.delete(id);

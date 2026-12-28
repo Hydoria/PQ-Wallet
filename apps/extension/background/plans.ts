@@ -480,7 +480,7 @@ export async function planOutcome(planId: unknown): Promise<{ status: string; tx
     return { status: p.status, txHash: a?.actionId, execStatus: a ? map[a.state] : undefined };
   }
   const e = await get<Execution>(STORES.executions, planId);
-  if (e && p.kind === 'evm-tx' && p.safeProposalId) {
+  if (e && p.kind === 'evm-tx' && (p.safeProposalId || e.finalityCheck === 'conflict')) {
     const view = reconcileOutcome(e, await kvGet<SafeProposal[]>('safeProposals') ?? [], p.safeProposalId);
     return { status: p.status, txHash: view.txHash, execStatus: view.status, business: view.business };
   }
