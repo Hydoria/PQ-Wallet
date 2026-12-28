@@ -16,6 +16,7 @@ test('V3.1 · independent password, readback, restore and quarantine', async () 
     };
     await w.goto('chrome-extension://' + extId + '/wallet.html');
     await send('importWallet', { phrase: MNEMONIC, password: PASSWORD });
+    await send('setSettings', {patch: {language: 'zh', theme: 'dark', safeServiceSync: true}});
     await send('addRecipient', { address:'0x' + '1'.repeat(40), label:'private-marker' });
     await w.reload();
     await w.getByTestId('tab-settings').click();
@@ -43,6 +44,7 @@ test('V3.1 · independent password, readback, restore and quarantine', async () 
     await id('check').click();
     await w.getByText('已回读验证。',{exact:true}).waitFor();
     await send('resetWallet',{ confirm:'RESET' });
+    await send('setSettings', {patch: {language: 'auto', theme: 'light'}});
     await w.reload();
     await w.getByTestId('go-restore').click();
     await open();
@@ -52,6 +54,10 @@ test('V3.1 · independent password, readback, restore and quarantine', async () 
     await preview(pw, PASSWORD);
     await id('save').click();
     await w.getByTestId('tab-settings').click();
+    const prefs = await send('settings');
+    assert.equal(prefs.language, 'zh');
+    assert.equal(prefs.theme, 'dark');
+    assert.equal(prefs.safeServiceSync, false);
     assert.deepEqual(await send('recipients'),[]);
     await open();
     await preview(PASSWORD,pw);

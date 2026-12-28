@@ -159,13 +159,13 @@ export function Send({ account, state, onNav }: { account: number; state: Wallet
   return (
     <div className="card form-card">
       <label style={{ marginTop: 0 }}>{tr('资产')}</label>
-      <select value={token} onChange={(e) => setToken(e.target.value)} data-testid="send-asset">
+      <select value={token} disabled={busy} onChange={(e) => { setToken(e.target.value); setErr(undefined); setSent(false); }} data-testid="send-asset">
         <option value="">{data?.native.symbol ?? tr('原生币')}</option>
         {data?.tokens.map((t: any) => <option key={t.address} value={t.address}>{t.symbol} · {short(t.address)}</option>)}
       </select>
 
       <label>{tr('收款地址')}</label>
-      <input value={to} onChange={(e) => { setTo(e.target.value); setSent(false); }} placeholder="0x…" data-testid="send-to" autoComplete="off" spellCheck={false} className="mono-input" />
+      <input value={to} disabled={busy} onChange={(e) => { setTo(e.target.value); setErr(undefined); setSent(false); }} placeholder="0x…" data-testid="send-to" autoComplete="off" spellCheck={false} className="mono-input" />
       {to && (looksAddr ? (
         known ? <div className="field-note ok"><Icon name="check" size={14} />{tr('已保存的收款人：{label}', { label: known.label })}</div>
           : <div className="field-note warn"><Icon name="alert" size={14} />{tr('新地址：确认窗口会要求核对尾号')}</div>
@@ -173,7 +173,7 @@ export function Send({ account, state, onNav }: { account: number; state: Wallet
       {recipients && recipients.length > 0 && (
         <div className="chips">
           {recipients.map((r) => (
-            <button key={r.address} className={`chip ${known?.address === r.address ? 'on' : ''}`} onClick={() => setTo(r.address)}>
+            <button key={r.address} className={`chip ${known?.address === r.address ? 'on' : ''}`} disabled={busy} onClick={() => { setTo(r.address); setErr(undefined); setSent(false); }}>
               <Avatar seed={r.address} size={18} />{r.label}
             </button>
           ))}
@@ -182,7 +182,7 @@ export function Send({ account, state, onNav }: { account: number; state: Wallet
 
       <label>{tr('金额')}</label>
       <div className="input-wrap">
-        <input value={amount} onChange={(e) => { setAmount(e.target.value); setSent(false); }} placeholder="0.0" data-testid="send-amount" inputMode="decimal" className="amount-input" />
+        <input value={amount} disabled={busy} onChange={(e) => { setAmount(e.target.value); setErr(undefined); setSent(false); }} placeholder="0.0" data-testid="send-amount" inputMode="decimal" className="amount-input" />
         <span className="addon muted">{asset?.symbol ?? ''}</span>
       </div>
       {bal !== undefined && <div className="hint">{tr('可用：')}<span>{bal} {asset?.symbol}</span> <button className="link-btn" data-testid="send-max" disabled={busy || !asset || (!token && !looksAddr)} onClick={async () => {
@@ -193,7 +193,7 @@ export function Send({ account, state, onNav }: { account: number; state: Wallet
         } catch (e) { setErr(e); } finally { setBusy(false); }
       }}>{tr('全部')}</button>{tr('（原生币需留出手续费）')}</div>}
 
-      <button className="primary large block" style={{ marginTop: 20 }} disabled={busy || !to || !amount} data-testid="send-submit" onClick={async () => {
+      <button className="primary large block" style={{ marginTop: 20 }} disabled={busy || !looksAddr || !amount.trim()} data-testid="send-submit" onClick={async () => {
         setBusy(true);
         setErr(undefined);
         setSent(false);
@@ -220,10 +220,11 @@ const STATUS: Record<string, [string, string]> = {
   signed: [tr('已签名'), 'pending'], submitted: [tr('已提交'), 'pending'], unknown: [tr('核对中'), 'pending warn'], included: [tr('已上链'), 'ok'], finalized: [tr('已确认'), 'ok'], failed: [tr('失败'), 'bad'], dropped: [tr('已作废'), 'bad'],
 };
 
-export function History({ state, chain, networkId, address }: { state: WalletState; chain: 'evm' | 'btc'; networkId?: string; address?: string }) {
+export function History({ state, chain, networkId, address }: { state: WalletState; chain: 'evm' | 'btc'; networkId?: string; address: string }) {
   const all = useAsync<Execution[]>(() => call('history'), []);
   const reload = all.reload;
-  const data = all.data?.filter((e) => chain === 'btc' ? e.chain === 'btc' : e.chain !== 'btc' && e.networkId === (networkId ?? state.settings.networkId) && (!address || e.from.toLowerCase() === address.toLowerCase()));
+  const data = all.data?.filter(e => (e.chain ?? 'evm') === chain &&
+    e.networkId === (networkId ?? state.settings.networkId) && e.from.toLowerCase() === address.toLowerCase());
   useLive(reload);
   const [open, setOpen] = useState<string>();
   if (!data) return <SkeletonRows n={4} />;

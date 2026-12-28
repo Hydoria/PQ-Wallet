@@ -21,6 +21,7 @@ export async function walletState() {
     hasAuthenticator: !!(await kvGet<string>(KV.authenticator)),
     backupConfirmed: !!(await kvGet<boolean>(KV.backupConfirmed)),
     accounts: await accounts(),
+    selectedAccount: (await kvGet<{ accountIndex: number }>(KV.uiContext))?.accountIndex,
   };
 }
 

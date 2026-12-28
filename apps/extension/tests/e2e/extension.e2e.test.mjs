@@ -423,6 +423,23 @@ test('X7 比特币（regtest + 模拟 Esplora）：地址发现、P2WPKH+P2TR �
   await wallet.waitForFunction((v) => document.querySelector('[data-testid="btc-balance"]')?.textContent?.startsWith(v), (change.value / 1e8).toString(), { timeout: 30_000 });
 });
 
+test('X7 BTC 记录按账户和网络隔离，切回后恢复自定义索引服务', async () => {
+  await tab('history');
+  await wallet.waitForSelector(tid('history-row'));
+  await wallet.click(tid('account'));
+  await wallet.click('[data-acct="a:1"]');
+  await wallet.getByText('还没有交易', {exact:true}).waitFor();
+  await wallet.click(tid('account'));
+  await wallet.click('[data-acct="a:0"]');
+  await wallet.waitForSelector(tid('history-row'));
+  await chain('btc:signet');
+  await wallet.getByText('还没有交易', {exact:true}).waitFor();
+  await chain('btc:regtest');
+  await wallet.waitForSelector(tid('history-row'));
+  await tab('assets');
+  assert.equal(await wallet.inputValue(tid('btc-esplora')), `${server.url}/esplora`);
+});
+
 test('X7 PSBT：导出未签 PSBT；导入后经确认窗口只签名不广播，再手动广播；拒绝已签、金额不符与无效 PSBT', async () => {
   const vault = core.vault_import(MNEMONIC, PASSWORD, crypto.getRandomValues(new Uint8Array(28)), 19 * 1024, 2, 1);
   const s = core.Session.unlock(vault, PASSWORD, new Uint8Array());

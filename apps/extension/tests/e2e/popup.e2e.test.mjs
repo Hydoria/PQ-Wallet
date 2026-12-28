@@ -98,8 +98,39 @@ test('P5 切换网络和账户', async () => {
   await popup.click('[data-acct="a:1"]');
   await popup.click(tid('tab-receive'));
   await popup.waitForFunction((a) => document.body.innerText.replace(/\s/g, '').includes(a), ACC1);
+});
+
+test('P5a 展开和重开弹窗均保留账户 2 的收款地址', async () => {
+  await popup.click(tid('popup-more'));
+  const [full] = await Promise.all([ctx.waitForEvent('page'), popup.click(tid('popup-expand'))]);
+  const checkAddress = async page => {
+    await page.waitForSelector('[data-testid="account"][data-value="a:1"]');
+    assert.equal(await page.getByTestId('receive-address').textContent(), ACC1);
+  };
+  await checkAddress(full);
+  await full.close();
+  if (!popup.isClosed()) await popup.close();
+  popup = await openPopup();
+  await popup.click(tid('tab-receive'));
+  await checkAddress(popup);
   await popup.click(tid('account'));
   await popup.click('[data-acct="a:0"]');
+});
+
+test('P5b 地址无效时禁止提交，修改地址或金额后清除原有错误', async () => {
+  await popup.click(tid('tab-send'));
+  await popup.fill(tid('send-to'), 'bad-address');
+  await popup.fill(tid('send-amount'), '1');
+  assert.ok(await popup.isDisabled(tid('send-submit')));
+  await popup.fill(tid('send-to'), ACC1);
+  for (const field of ['send-to', 'send-amount']) {
+    await popup.fill(tid('send-amount'), '0');
+    await popup.click(tid('send-submit'));
+    await popup.waitForSelector('.form-card [role="alert"]');
+    await popup.fill(tid(field), field === 'send-to' ? ACC0 : '0.5');
+    await popup.waitForSelector('.form-card [role="alert"]', {state:'detached'});
+    await popup.fill(tid('send-to'), ACC1);
+  }
 });
 
 test('P6 发送：弹窗发起，独立确认窗口批准，上链后记录里能看到', async () => {
@@ -128,6 +159,16 @@ test('P6 发送：弹窗发起，独立确认窗口批准，上链后记录里�
   assert.match(await popup.evaluate(() => document.body.innerText), /1\.25/);
   const bal = BigInt(await rpc(anvil.url, 'eth_getBalance', [ACC1, 'latest']));
   assert.equal(bal, 10000n * 10n ** 18n + 125n * 10n ** 16n);
+});
+
+test('P6a 账户 2 不显示账户 1 的转出记录', async () => {
+  await popup.click(tid('account'));
+  await popup.click('[data-acct="a:1"]');
+  await popup.getByText('还没有交易', {exact:true}).waitFor();
+  assert.equal(await popup.getByTestId('history-row').count(), 0);
+  await popup.click(tid('account'));
+  await popup.click('[data-acct="a:0"]');
+  await popup.waitForSelector(tid('history-row'));
 });
 
 test('P7 权限：弹窗发不出敏感请求', async () => {

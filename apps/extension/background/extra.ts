@@ -57,7 +57,7 @@ export async function routeExtra(type: string, msg: any, caller: Caller): Promis
       return btc.btcConfig();
     case 'setBtcConfig':
       // 弹窗只能切换比特币网络；索引服务地址（余额从哪里来）只能在完整页面改
-      if (caller.kind === 'popup') return btc.setBtcConfig({ network: msg.config?.network, esploraUrl: '' });
+      if (caller.kind === 'popup') return btc.setBtcConfig({ network: msg.config?.network });
       return btc.setBtcConfig(msg.config ?? {});
     case 'btcExportPsbt':
       return btc.btcExportPsbt({ accountIndex: Number(msg.accountIndex) || 0, to: msg.to, amount: msg.amount, feeRate: msg.feeRate, source: { kind: 'wallet-ui', origin: 'extension' } });

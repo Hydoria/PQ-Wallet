@@ -317,6 +317,8 @@ test('弹窗里的保险箱卡片：只读，显示余额和待签数；没有�
   }
   await pop.screenshot({ path: process.env.PQW_SHOT_DIR ? `${process.env.PQW_SHOT_DIR}/pop-vault.png` : '/dev/null' }).catch(() => {});
   const [full] = await Promise.all([A.ctx.waitForEvent('page'), pop.click(`${tid('popup-vault-pending')} button`)]);
+  await full.waitForSelector('[data-testid="tab-pending"].on');
+  await full.waitForSelector(tid('vault-proposal'));
   assert.match(full.url(), /wallet\.html#pending/);
   await full.close();
   if (!pop.isClosed()) await pop.close();
