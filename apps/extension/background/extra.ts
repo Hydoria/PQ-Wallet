@@ -22,7 +22,7 @@ export async function routeExtra(type: string, msg: any, caller: Caller): Promis
     case 'pqSelfTest':
       return pq.pqSelfTest(msg.suite);
     case 'exportBackup':
-      return pq.exportBackup(msg.binary === true);
+      return pq.exportBackup();
     case 'importBackup':
       return pq.importBackup(msg.text, msg.password);
     case 'exportKeystore':

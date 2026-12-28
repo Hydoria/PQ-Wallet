@@ -86,11 +86,71 @@ fn address(u: &UnlockedVault, i: u32) -> R<String> {
     )
 }
 fn password(p: &str) -> R<()> {
-    if (12..=256).contains(&p.chars().count()) {
-        Ok(())
-    } else {
-        Err("PASSWORD")
+    // Mirror apps/extension/lib/password.ts for new secrets only.
+    let chars: Vec<_> = p.chars().collect();
+    if !(12..=256).contains(&chars.len()) {
+        return Err("PASSWORD");
     }
+    let distinct = chars
+        .iter()
+        .map(|c| c.to_lowercase().to_string())
+        .collect::<std::collections::BTreeSet<_>>();
+    if distinct.len() < 6 {
+        return Err("PASSWORD_WEAK");
+    }
+    let mut run = 1;
+    let mut prev = None;
+    for pair in chars.windows(2) {
+        let delta = pair[1] as i32 - pair[0] as i32;
+        run = if delta.abs() == 1 && (prev.is_none_or(|d| d == delta)) {
+            run + 1
+        } else {
+            1
+        };
+        if run * 2 > chars.len() {
+            return Err("PASSWORD_WEAK");
+        }
+        prev = Some(delta);
+    }
+    let core: String = p
+        .to_lowercase()
+        .chars()
+        .filter(char::is_ascii_lowercase)
+        .collect();
+    const COMMON: &[&str] = &[
+        "password",
+        "passw0rd",
+        "qwerty",
+        "qwertyuiop",
+        "asdfghjkl",
+        "zxcvbnm",
+        "iloveyou",
+        "admin",
+        "welcome",
+        "letmein",
+        "abc123",
+        "abcdef",
+        "abcdefg",
+        "abcdefgh",
+        "monkey",
+        "dragon",
+        "football",
+        "baseball",
+        "sunshine",
+        "princess",
+        "starwars",
+        "whatever",
+        "trustno1",
+        "bitcoin",
+        "ethereum",
+        "crypto",
+        "wallet",
+        "metamask",
+    ];
+    if COMMON.iter().any(|x| core == *x || core == x.repeat(2)) {
+        return Err("PASSWORD_WEAK");
+    }
+    Ok(())
 }
 fn hint_ok(s: &str) -> bool {
     s.is_empty()||(!s.trim().is_empty() && s.len()<=240 && s.chars().count()<=80 && !s.chars().any(|c|c.is_control()||matches!(c,'\u{061c}'|'\u{200e}'..='\u{200f}'|'\u{2028}'..='\u{202e}'|'\u{2066}'..='\u{2069}')))
@@ -230,6 +290,19 @@ impl Backup {
             "excluded":["rpc","explorer","sessions","externalKeys","history","apiKeys"]
         })
     }
+    pub fn encrypt_from(
+        &self,
+        source: &str,
+        p: &str,
+        hint: &str,
+        public: bool,
+        random: &[u8],
+    ) -> R<Vec<u8>> {
+        if !source.is_empty() && hint.contains(source) {
+            return Err("HINT");
+        }
+        self.encrypt(p, hint, public, random)
+    }
     pub fn encrypt(&self, p: &str, hint: &str, public: bool, random: &[u8]) -> R<Vec<u8>> {
         password(p)?;
         if !hint_ok(hint)
@@ -279,12 +352,6 @@ pub fn convert(
     let source = Zeroizing::new(source);
     let password = Zeroizing::new(password);
     let random = Zeroizing::new(random);
-    if matches!(operation, "encrypt" | "phrase")
-        && !source.is_empty()
-        && hint.contains(source.as_str())
-    {
-        return Err("HINT");
-    }
     let b = if operation == "phrase" || operation == "check-phrase" {
         Backup::phrase(&source)
     } else {
@@ -293,7 +360,7 @@ pub fn convert(
     match operation {
         "verify" | "check-phrase" => Ok(b.report().to_string().into_bytes()),
         "wallet" => b.wallet(&password, &random).map(String::into_bytes),
-        "phrase" | "encrypt" => b.encrypt(&password, hint, public, &random),
+        "phrase" | "encrypt" => b.encrypt_from(&source, &password, hint, public, &random),
         _ => Err(BAD),
     }
 }

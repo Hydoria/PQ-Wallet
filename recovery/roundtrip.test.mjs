@@ -1,9 +1,9 @@
 // Public fixtures only. Every restore gets a fresh, offline Chrome for Testing profile.
-import { launch, ACC0, ACC1, MNEMONIC, PASSWORD, CHROME } from '../apps/extension/tests/e2e/harness.mjs';
+import { loadCore, launch, ACC0, ACC1, MNEMONIC, PASSWORD, CHROME } from '../apps/extension/tests/e2e/harness.mjs';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 const { chromium } = createRequire(process.cwd() + '/apps/extension/package.json')('playwright-core');
 process.env.PQW_LOCALE = 'en-US';
@@ -109,15 +109,45 @@ async function restore(bytes, pw, n = 2, counts = 65) {
     assert.equal(r.split('\n')[0], expected);
     assert.equal(again.split('\n')[0], expected);
     console.log('restored and unlocked', n, 'accounts; archived recipients', counts, again.split('\n')[0]);
+    const json = await msg(p, 'exportBackup');
+    const summary = inspect(json, C);
+    assert.equal(summary.counts.recipients, counts);
+    assert.equal(summary.status, expected);
     if (n === 1) {
-      const legacy = Buffer.from(JSON.stringify(await msg(p, 'exportBackup')));
+      const legacy = jsonBytes(json);
       const binary = await save(p, A);
       return { legacy, binary };
     }
+    return json;
   });
 }
-let raw = await wallet(async (p) => {
+const core = await loadCore();
+const jsonBytes = obj => Buffer.from(JSON.stringify(obj));
+function inspect(file, password) {
+  return JSON.parse(Buffer.from(core.backup_convert(jsonBytes(file), password, '', '', false, 'verify', [])).toString());
+}
+// Start the full-wallet case with an authenticated, pre-scope JSON fixture.
+function originalWallet() {
+  const v = core.vault_import(MNEMONIC, PASSWORD, randomBytes(28), 19456, 2, 1);
+  const session = core.Session.unlock(v, PASSWORD, new Uint8Array());
+  try {
+    const vault = Buffer.from(v).toString('base64');
+    const body = { format: 'pqw-backup', formatVersion: 2, vault, accounts: [{ index: 0, address: ACC0, label: 'A' }] };
+    const sealed = session.seal('wallet-backup-v3', '', JSON.stringify(body), randomBytes(12));
+    return JSON.stringify({ format: body.format, formatVersion: 3, vault, sealed: Buffer.from(sealed).toString('base64') });
+  } finally { session.free(); }
+}
+const keystore = await wallet(async p => {
   await msg(p, 'importWallet', { phrase: MNEMONIC, password: PASSWORD });
+  assert.equal(inspect(await msg(p, 'exportBackup'), PASSWORD).status, 'keys-only');
+  return (await msg(p, 'exportKeystore')).keystore;
+});
+await wallet(async p => {
+  await msg(p, 'importKeystore', { text: JSON.stringify(keystore), password: PASSWORD });
+  assert.equal(inspect(await msg(p, 'exportBackup'), PASSWORD).status, 'keys-only');
+});
+let raw = await wallet(async p => {
+  await msg(p, 'importBackup', { text: originalWallet(), password: PASSWORD });
   await msg(p, 'addAccount');
   for (let i = 1; i <= 65; i++)
     await msg(p, 'addRecipient', {
@@ -151,7 +181,34 @@ try {
   assert.notEqual(hash(rekey), orig);
   await preview(p, A, rekey, true);
   assert.equal(await preview(p, B, rekey), base);
-  await restore(rekey, B);
+  let current = await restore(rekey, B);
+  let btc;
+  for (let i = 0; i < 10; i++) {
+    current = await wallet(async q => {
+      const input = i % 2 === 0 ? jsonBytes(current) : core.backup_convert(current, A, C, '', false, 'wallet', randomBytes(40));
+      await msg(q, 'importBackup', { text: Buffer.from(input).toString(), password: C });
+      assert.deepEqual(await addresses(q), [ACC0, ACC1]);
+      assert.deepEqual(await msg(q, 'recipients'), []);
+      const receive = await msg(q, 'btcReceive');
+      btc ??= receive;
+      assert.deepEqual(receive, btc);
+      const out = await msg(q, 'exportBackup');
+      const result = inspect(out, C);
+      assert.equal(result.status, 'complete');
+      assert.equal(result.counts.paths, 2);
+      assert.equal(result.counts.recipients, 65);
+      return i % 2 === 0 ? Buffer.from(core.backup_convert(jsonBytes(out), C, A, '', false, 'encrypt', randomBytes(80))) : out;
+    });
+    console.log('cycle', i + 1, '65 inactive contacts, 2 BTC paths');
+  }
+  assert((await preview(p, C, jsonBytes(current))).includes('recipients · 65'));
+  const cli = process.env.PQW_TEST_CLI;
+  if (cli === '1') {
+    const { execFileSync } = await import('node:child_process');
+    const fromCLI = execFileSync('python3', ['-B', 'recovery/terminal_test.py', '--roundtrip'], { input: jsonBytes(current), maxBuffer: 8 << 20 });
+    assert((await preview(p, B, fromCLI)).includes('recipients · 65'));
+    await restore(fromCLI, B);
+  }
   await id(p, 'phrase').check();
   await preview(p, MNEMONIC);
   let fromWords = await save(p, B);

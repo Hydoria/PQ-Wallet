@@ -118,6 +118,22 @@ pub fn read(raw: &[u8], p: &str) -> R<Backup> {
             };
         }
     }
+    // Native JSON keeps inactive records separate from active wallet data.
+    // Binary recovery always quarantines both sets on wallet import.
+    if v == 3
+        && let Some(archive) = j.get("quarantine")
+    {
+        for (key, rows) in archive.as_object().ok_or(BAD)? {
+            check(matches!(
+                key.as_str(),
+                "networks" | "recipients" | "tokens" | "safeVaults"
+            ))?;
+            d[key]
+                .as_array_mut()
+                .ok_or(BAD)?
+                .extend(rows.as_array().ok_or(BAD)?.iter().cloned());
+        }
+    }
     for (k, fields) in [
         ("accounts", &["index", "label", "address"][..]),
         (

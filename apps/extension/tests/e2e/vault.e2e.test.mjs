@@ -1,3 +1,4 @@
+import { roundTripPayload } from './harness.mjs';
 // 抗量子保险箱端到端验收（ADR-006 修订 2）：两个浏览器配置文件分别作为成员 A、B，本地 anvil 链。
 // 流程：部署基础合约 → B 导出成员公钥 → A 用向导创建（C 为恢复助记词）并逐笔确认部署 → 自检 →
 // 充值 → A 发起并签名 → 导出待签包 → B 导入、链上验签、签名、导出 → A 导入并执行 →
@@ -681,6 +682,10 @@ test('完整备份文件（加密）带上保险箱：每个保险箱一份备�
   assert.doesNotMatch(records.join(''), /ownerIndex|mnemonic|private/i);
   const mine = records.find(t => JSON.parse(t).vault.address.toLowerCase() === vaultAddr.toLowerCase());
   assert.ok(mine);
+  const restored = await roundTripPayload(b);
+  assert.equal(restored.offlineRecovery, true);
+  assert.deepEqual(restored.safeVaults, records);
+  assert(restored.paths.some(x => x.family === 'safe' && x.address.toLowerCase() === vaultAddr.toLowerCase()));
   assert.doesNotMatch(mine, /ownerIndex|mnemonic|private/i);
   await send(B, { type: 'safeForget', vault: vaultAddr });
   const imp = await send(B, { type: 'safeImport', text: mine });

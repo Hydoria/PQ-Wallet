@@ -98,6 +98,7 @@ export function recovery(root: HTMLElement, { load, zh, snapshot, restore }: Opt
     FILE: t('Select a file up to 64 MiB.', '请选择不超过 64 MiB 的文件。'),
     UNSUPPORTED: t('Unsupported format, mnemonic or revision.', '不支持的格式、助记词或版本。'),
     HINT: t('Unsafe or invalid hint (80 characters, 240 bytes max).', '提示不安全或过长（最多 80 字符、240 字节）。'),
+    PASSWORD_WEAK: t('Choose a stronger password. Avoid repeated characters, sequences and common passwords.', '请使用更强的密码，避免重复字符、连续字符和常见密码。'),
     PASSWORD: t('Check password length and confirmation.', '请检查密码长度与确认密码。'),
     MISMATCH: t('Different file. Select the new download.', '文件不同，请选择本次下载。'),
     CONFLICT: t('Conflicting authenticated records.', '认证记录冲突。'),

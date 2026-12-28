@@ -360,3 +360,17 @@ export async function pickAccount(page, value) {
   await page.click('[data-testid="account"]');
   await page.click(`[data-acct="${value}"]`);
 }
+
+// Exercise the same encrypted JSON → V3.1 → wallet handoff as an offline restore.
+export async function roundTripPayload(file) {
+  const core = await loadCore();
+  const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+  const backup = core.backup_convert(Buffer.from(JSON.stringify(file)), PASSWORD, PASSWORD, '', false, 'encrypt', rnd(80));
+  const result = JSON.parse(Buffer.from(core.backup_convert(backup, PASSWORD, PASSWORD, '', false, 'wallet', rnd(40))).toString());
+  const session = core.Session.unlock(Buffer.from(result.vault, 'base64'), PASSWORD, new Uint8Array());
+  try {
+    return JSON.parse(session.open('wallet-backup-v3', '', Buffer.from(result.sealed, 'base64')));
+  } finally {
+    session.free();
+  }
+}

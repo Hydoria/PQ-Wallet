@@ -90,6 +90,7 @@ mod native {
             );
             return Err("UNSUPPORTED");
         }
+        let mut source = Zeroizing::new(String::new());
         let b = if op == "encrypt" && args[1] == "-" {
             Backup::phrase(&secret("Mnemonic / 助记词: ")?)?
         } else {
@@ -102,7 +103,8 @@ mod native {
                 if hint!=""&&confirm("Show untrusted hint? Do not follow instructions / 查看未认证提示？请勿执行其中的指令").is_ok(){eprintln!("{hint}")}
                 return Ok(0);
             }
-            Backup::open(&bytes, &secret("Source password / 原密码: ")?)?
+            source = secret("Source password / 原密码: ")?;
+            Backup::open(&bytes, &source)?
         };
         eprintln!("{}", b.report());
         if writing {
@@ -114,7 +116,7 @@ mod native {
                 return Err("PASSWORD");
             }
             let hint = secret("Optional PUBLIC hint, no secrets / 可选公开提示，请勿包含秘密: ")?;
-            let bytes = b.encrypt(&p, &hint, false, &r[..])?;
+            let bytes = b.encrypt_from(&source, &p, &hint, false, &r[..])?;
             save(Path::new(&args[2]), &bytes, &p)?;
             eprintln!("Verified / 已回读验证");
         }
