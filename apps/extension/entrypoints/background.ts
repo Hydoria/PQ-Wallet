@@ -7,7 +7,7 @@ import { ALLOWED, classifySender, type Caller } from '@/lib/messages';
 import type { Execution } from '@/lib/types';
 import * as assets from '@/background/assets';
 import * as dapp from '@/background/dapp';
-import { history, pollExecutions } from '@/background/executor';
+import { history, needsReview, pollExecutions } from '@/background/executor';
 import * as plans from '@/background/plans';
 import { resolveLang, setLang } from '@/lib/i18n';
 import { getSettings, setSettings, allNetworks } from '@/background/settings';
@@ -227,7 +227,7 @@ export default defineBackground(() => {
   async function pollTransfers() {
     // 定时器唤醒时没有经过 handle：这里也按设置取语言（交易后总结里的文字）
     setLang(resolveLang((await getSettings()).language));
-    const pending = (await getAll<Execution>(STORES.executions)).some((e) => ['signed', 'submitted', 'unknown', 'included'].includes(e.status));
+    const pending = (await getAll<Execution>(STORES.executions)).some((e) => needsReview(e) || ['signed', 'submitted', 'unknown', 'included'].includes(e.status));
     if (pending) await pollExecutions();
   }
   chrome.runtime.onStartup.addListener(() => void pollPending().catch(() => {}));

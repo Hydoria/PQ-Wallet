@@ -269,7 +269,18 @@ export interface BusinessOutcome {
   businessStatus: 'pending' | 'executed' | 'failed';
 }
 
+export interface PaymentEvidence {
+  chainId: number;
+  payer: string;
+  recipient: string;
+  txHash: Hex;
+}
+
 export interface Execution {
+  /** 仅终态复核使用，不把交易退回可广播状态。 */
+  reviewedAt?: number;
+  finalityCheck?: 'conflict' | 'checked';
+  paymentEvidence?: PaymentEvidence;
   safeProposalId?: Hex;
   /** 仅供展示。执行器始终读取原始外层状态。 */
   business?: BusinessOutcome;

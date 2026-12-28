@@ -6,8 +6,10 @@ import type { Execution } from '../lib/types';
 export async function saveExecution(e: Execution, patch: Partial<Execution>): Promise<boolean> {
   const next = await update<Execution | undefined>(STORES.executions, e.planId, current => {
     if (!current || current.txHash !== e.txHash || current.status !== e.status ||
-        current.updatedAt !== e.updatedAt || current.hold !== e.hold) return undefined;
-    const row = { ...current, ...patch, updatedAt: Date.now() };
+        current.updatedAt !== e.updatedAt || current.hold !== e.hold || current.blockHash !== e.blockHash ||
+        current.finalityCheck !== e.finalityCheck || current.reviewedAt !== e.reviewedAt) return undefined;
+    const reviewOnly = patch.reviewedAt !== undefined || patch.finalityCheck === 'checked';
+    const row = { ...current, ...patch, updatedAt: reviewOnly ? current.updatedAt : Date.now() };
     if (row.chain === 'btc' && !row.hold && ['finalized', 'failed', 'dropped'].includes(row.status)) {
       row.raw = '0x';
       delete row.signedPsbt;
@@ -16,6 +18,7 @@ export async function saveExecution(e: Execution, patch: Partial<Execution>): Pr
   });
   if (!next) return false;
   Object.assign(e, next);
+  if (patch.reviewedAt !== undefined || patch.finalityCheck === 'checked') return true;
   chrome.runtime.sendMessage({ type: 'event', event: 'execution', planId: e.planId }).catch(() => {});
   return true;
 }

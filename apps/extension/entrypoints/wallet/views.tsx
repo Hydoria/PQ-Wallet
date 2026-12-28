@@ -240,7 +240,7 @@ export function History({ state, chain, networkId, address }: { state: WalletSta
             <button className="list-row" data-testid="history-row" data-status={e.status} onClick={() => e.report && setOpen(open === e.planId ? undefined : e.planId)}>
               <span className={`ic-circle ${cls.includes('bad') ? 'bad' : cls.includes('ok') ? 'ok' : 'accent'}`}><Icon name={ic} size={17} /></span>
               <div className="meta">
-                <div className="title">{tr('发送')}{e.counterparty ? tr(' 至 {0}', { 0: short(e.counterparty) }) : ''}</div>
+                <div className="title">{tr('发送')}{(e.paymentRecipient || e.counterparty) ? tr(' 至 {0}', { 0: short(e.paymentRecipient || e.counterparty!) }) : ''}</div>
                 <div className="sub">{fmtTime(e.createdAt)} · {e.chain === 'btc' ? tr('比特币 {0}', { 0: e.networkId.slice(4) }) : net?.name}{e.lastError ? ` · ${e.lastError}` : ''}</div>
               </div>
               <div className="end">
