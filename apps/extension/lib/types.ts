@@ -293,6 +293,8 @@ export interface PaymentEvidence {
   txHash: Hex;
 }
 
+export type HistoryVersion = string;
+
 export interface Execution {
   /** 仅终态复核使用，不把交易退回可广播状态。 */
   reviewedAt?: number;
@@ -300,6 +302,7 @@ export interface Execution {
   replacementBlockNumber?: number;
   replacementBlockHash?: string;
   terminalAt?: number;
+  historyVersion?: HistoryVersion;
   receiptConflict?: boolean;
   finalityCheck?: 'conflict' | 'checked';
   paymentEvidence?: PaymentEvidence;

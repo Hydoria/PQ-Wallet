@@ -1,9 +1,10 @@
 import { kvGet, STORES, update } from '../lib/db';
 import { walletEpoch, checkWallet } from '../lib/wallet-epoch';
+import { conflictRecovery } from '../lib/execution-state';
 import { receiptEvidence } from '../lib/receipt-evidence';
 import { isHex, quantity, toQuantity } from '../lib/hex';
 import * as rpc from '../lib/rpc';
-import type { Network } from '../lib/types';
+import type { Execution, HistoryVersion, Network } from '../lib/types';
 
 export interface FinalityPolicy { readonly depth: bigint; readonly maxLag: bigint; readonly reviewDepth: bigint; readonly cooldownMs: number }
 const defaultPolicy: FinalityPolicy = { depth: 2n, maxLag: 3n, reviewDepth: 12n, cooldownMs: 60_000 };
@@ -43,7 +44,8 @@ export async function snapshotRead<T>(snapshot: ChainSnapshot, read: () => Promi
 export interface ConfirmationContext {
   readonly chainId: number;
   readonly highest: bigint;
-  readonly generation: string;
+  readonly height: bigint;
+  readonly generation: HistoryVersion;
 }
 
 // 按链保存高度与分叉证据，不保存 RPC 地址。节点冷却和后台重启均不能清除分歧。
@@ -52,7 +54,7 @@ interface Checkpoint {
   height: bigint;
   hash: string;
   dispute?: bigint;
-  generation: string;
+  generation: HistoryVersion;
   multi?: boolean;
   supported?: bigint;
   revision: string;
@@ -60,12 +62,45 @@ interface Checkpoint {
 
 export const checkpointKey = (chainId: number) => 'confirmation:' + chainId;
 
+// 检查点换代与旧终态隔离在同一事务完成。正常推进不遍历历史。
+function writeCheckpoint(chainId: number, born: number, change: (old?: Checkpoint) => Checkpoint) {
+  return update<Checkpoint>(STORES.kv, checkpointKey(chainId), (old, tx) => {
+    const next = change(old);
+    if (old && next.generation !== old.generation && (old.dispute === undefined || next.dispute === undefined)) {
+      const cursor = tx.objectStore(STORES.executions).openCursor();
+      cursor.onsuccess = () => {
+        const item = cursor.result;
+        if (!item) return;
+        const e: Execution = item.value;
+        if (e.chain !== 'btc' && e.chainId === chainId && e.finalityCheck !== 'conflict' &&
+            ((['finalized', 'failed'].includes(e.status) && e.blockHash) || e.status === 'dropped')) {
+          item.update({ ...e, ...conflictRecovery('reorg') });
+        }
+        item.continue();
+      };
+    }
+    return next;
+  }, born, { also: STORES.executions });
+}
+
+// IndexedDB 按请求顺序返回。读检查点必须排在读取待更新记录之前。
+export type EvidenceCommit = (tx: IDBTransaction) => () => void;
+export function evidenceCommit(snapshot: ChainSnapshot): EvidenceCommit {
+  return (tx: IDBTransaction) => {
+    const read = tx.objectStore(STORES.kv).get(checkpointKey(snapshot.net.chainId));
+    return () => {
+      checkWallet(snapshot.born);
+      if (!checkpointAllows(read.result, snapshot)) throw new Error('CHAIN_REORG');
+    };
+  };
+}
+
 export async function dispute(snapshot: ChainSnapshot, height: bigint): Promise<never> {
-  await update<Checkpoint>(STORES.kv, checkpointKey(snapshot.net.chainId), current => {
+  await writeCheckpoint(snapshot.net.chainId, snapshot.born, current => {
     if (!current) throw new Error('CHAIN_REORG');
     return { ...current, generation: crypto.randomUUID(), dispute: current.dispute !== undefined && current.dispute < height ? current.dispute : height,
       revision: crypto.randomUUID() };
-  }, snapshot.born);
+  });
   throw new Error('CHAIN_REORG');
 }
 
@@ -110,7 +145,7 @@ export async function chainSnapshot(network: Network, capability: Capability = '
       const net = { ...network, rpcUrls: [url] };
       const head = await rpc.blockNumber(net);
       const id = key(net, url, capability);
-      if (capability !== 'broadcast' && head < minimumHeight + policy.depth) {
+      if (capability !== 'broadcast' && head < policy.depth) {
         failures.set(id, now + policy.cooldownMs);
         throw new Error('INSUFFICIENT_CONFIRMATIONS');
       }
@@ -135,7 +170,7 @@ export async function chainSnapshot(network: Network, capability: Capability = '
   const origin = (node: typeof valid[number]) => new URL(node.net.rpcUrls[0]!).origin;
   const paired = valid.filter(a => valid.some(b => origin(b) !== origin(a) && a.head <= b.head + policy.maxLag && b.head <= a.head + policy.maxLag));
   const pool = paired.length ? paired : valid;
-  const supported = previous?.supported ?? 0n;
+  const supported = previous?.supported ?? previous?.highest ?? 0n;
   const reset = !!previous && !prior && paired.length >= 2 && previous.dispute === undefined &&
     paired.every(s => s.head + policy.maxLag < previous.highest);
   const floor = reset ? supported : previous?.highest ?? 0n;
@@ -148,19 +183,28 @@ export async function chainSnapshot(network: Network, capability: Capability = '
     if (valid.length) throw new Error('RPC_BEHIND');
     throw last ?? new Error('RPC_NETWORK');
   }
-  const snapshot = { ...selected, born, context: { chainId: network.chainId, highest, generation: previous?.generation ?? crypto.randomUUID() } };
   const corroborated = new Set(fresh.map(origin)).size >= 2;
   if (reset && !corroborated) throw new Error('RPC_BEHIND');
-  const common = fresh.reduce((h, node) => node.height < h ? node.height : h, selected.height);
+  const common = fresh.reduce((h, node) => node.height < h ? node.height : h, prior?.height ?? selected.height);
+  const hash = selected.height === common ? selected.hash : await canonicalHash(selected.net, common);
+  const snapshot = { ...selected, height: common, hash, born,
+    context: { chainId: network.chainId, highest, height: common, generation: previous?.generation ?? crypto.randomUUID() } };
   const agree = async (height: bigint) => {
     const hashes = await Promise.all(fresh.map(node =>
-      node.height === height ? node.hash : canonicalHash(node.net, height)));
+      node === selected && height === common ? hash : node.height === height ? node.hash : canonicalHash(node.net, height)));
     return new Set(hashes).size === 1;
   };
   // 分歧必须由独立节点在争议高度及共同确认高度重新达成一致。
   if (previous?.dispute !== undefined &&
       (!corroborated || common < previous.dispute || !await agree(previous.dispute))) throw new Error('CHAIN_REORG');
-  const divided = fresh.length > 1 && !await agree(common);
+  // 确认与授权只用共同深度；若双方已能读取更高的分叉，也立即冻结。
+  let split = common;
+  let divided = fresh.length > 1 && !await agree(common);
+  const visible = fresh.reduce((h, node) => node.head < h ? node.head : h, highest - policy.depth);
+  if (!divided && fresh.length > 1 && visible > common && !await agree(visible)) {
+    divided = true;
+    split = visible;
+  }
   const multi = previous?.multi || network.rpcUrls.length > 1;
   let changed = reset || divided || previous?.dispute !== undefined;
   if (!changed && previous?.hash) {
@@ -173,24 +217,28 @@ export async function chainSnapshot(network: Network, capability: Capability = '
   }
   checkWallet(born);
   // 见证节点也须证明连续性，但不得推进主快照锚点。
-  if (prior && !divided) return snapshot;
-  const stored = await update<Checkpoint>(STORES.kv, storageKey, current => {
+  if (prior && !divided) {
+    if (common < minimumHeight) throw new Error('INSUFFICIENT_CONFIRMATIONS');
+    return snapshot;
+  }
+  const stored = await writeCheckpoint(network.chainId, born, current => {
     if (current?.revision !== previous?.revision) {
-      if (!divided && current && (!previous || previous.generation === current.generation) && current.dispute === undefined && current.height === selected.height &&
-          current.hash === selected.hash && current.highest === highest) return current;
+      if (!divided && current && (!previous || previous.generation === current.generation) && current.dispute === undefined && current.height === common &&
+          current.hash === hash && current.highest === highest) return current;
       if (!divided || !current) throw new Error('CHAIN_REORG');
-      return { ...current, generation: crypto.randomUUID(), dispute: current.dispute ?? common, revision: crypto.randomUUID() };
+      return { ...current, generation: crypto.randomUUID(), dispute: current.dispute ?? split, revision: crypto.randomUUID() };
     }
-    const keepAnchor = previous && previous.height > selected.height && !changed;
+    const keepAnchor = previous && previous.height > common && !changed;
     return {
       highest, multi, supported: !divided && corroborated ? highest : supported,
       generation: changed ? crypto.randomUUID() : snapshot.context.generation,
-      height: keepAnchor ? previous.height : selected.height,
-      hash: keepAnchor ? previous.hash : selected.hash,
-      dispute: divided ? common : undefined,
+      height: keepAnchor ? previous.height : common,
+      hash: keepAnchor ? previous.hash : hash,
+      dispute: divided ? split : undefined,
       revision: crypto.randomUUID() };
-  }, born);
+  });
   if (divided) throw new Error('CHAIN_REORG');
+  if (common < minimumHeight) throw new Error('INSUFFICIENT_CONFIRMATIONS');
   return { ...snapshot, context: { ...snapshot.context, generation: stored.generation } };
 }
 

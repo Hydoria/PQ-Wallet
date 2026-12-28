@@ -114,17 +114,20 @@ export async function clear(store: StoreName): Promise<void> {
 }
 
 /** 原子读改写：在一个 readwrite 事务内完成（用于 nonce 预留等）。 */
-export async function update<T>(store: StoreName, key: IDBValidKey, fn: (cur: T | undefined) => T, born?: number): Promise<T> {
+export async function update<T>(store: StoreName, key: IDBValidKey, fn: (cur: T | undefined, tx: IDBTransaction) => T,
+    born?: number, options?: { also?: StoreName; guard?: (tx: IDBTransaction) => () => void }): Promise<T> {
   const db = await openDb();
   return new Promise<T>((resolve, reject) => {
-    const tx = db.transaction(store, 'readwrite');
+    const tx = db.transaction(options?.also ? [store, options.also] : store, 'readwrite');
+    const guard = options?.guard?.(tx);
     const os = tx.objectStore(store);
     const r = os.get(key);
     let next: T;
     r.onsuccess = () => {
       try {
         if (born !== undefined) checkWallet(born);
-        next = fn(r.result as T | undefined);
+        guard?.();
+        next = fn(r.result as T | undefined, tx);
       } catch (error) {
         tx.abort();
         reject(error);

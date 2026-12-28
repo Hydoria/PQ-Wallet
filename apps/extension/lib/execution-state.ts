@@ -1,6 +1,12 @@
 import { isHex } from './hex';
 import type { Execution, SafeProposal } from './types';
 
+// 旧记录缺少冲突来源时按同块矛盾处理，只有明确的区块替换可走普通重组恢复。
+export type ConflictRecovery = 'reorg' | 'receipt';
+export function conflictRecovery(reason: ConflictRecovery): Partial<Execution> {
+  return { finalityCheck: 'conflict', receiptConflict: reason === 'receipt', report: undefined, paymentEvidence: undefined };
+}
+
 export interface ExecutionState {
   status: Execution['status'];
   holdsNonce: boolean;

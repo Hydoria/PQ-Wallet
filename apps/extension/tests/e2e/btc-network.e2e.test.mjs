@@ -71,6 +71,7 @@ test('主网/测试网及弹窗账户菜单都使用对应的比特币地址', a
   assert.doesNotMatch(await popup.textContent('[data-acct="a:1"]'), /0x[0-9a-f]/i);
   await popup.close();
   await pickNetwork(wallet, 'eip155:1');
+  await wallet.waitForSelector('[data-testid="network"][data-value="eip155:1"]');
   await wallet.click(tid('account'));
   assert.match(await wallet.textContent('[data-acct="a:0"]'), /0x/);
 });

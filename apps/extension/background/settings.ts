@@ -87,7 +87,11 @@ export async function allNetworks(): Promise<Network[]> {
 }
 
 export async function getNetwork(id: string): Promise<Network | undefined> {
-  return (await allNetworks()).find((n) => n.id === id);
+  return configuredNetwork(id, await customNetworks());
+}
+
+export function configuredNetwork(id: string, custom: Network[] = []) {
+  return custom.find(n => n.id === id) ?? BUILTIN_NETWORKS.find(n => n.id === id);
 }
 
 export async function currentNetwork(): Promise<Network> {
