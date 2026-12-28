@@ -1,13 +1,13 @@
 import { needsPaymentReview, paymentEvidence, recoverPayment } from '../lib/payment-evidence';
 import { confirmedFailure, validateSafePayment } from './safe';
 import { decodeSignedEip1559 } from '../lib/signed-evm';
-import { attemptFor, blocksRetry, provenUnsent, reservesNonce, executionState } from '../lib/execution-state';
+import { attemptFor, blocksRetry, conflictRecovery, provenUnsent, reservesNonce, executionState } from '../lib/execution-state';
 import { type ChainSnapshot, checkpointAllows, checkpointKey, dispute, canonicalHash, finalityPolicy, chainSnapshot, receiptState, snapshotRead, verifySnapshot, coolDown } from './finality';
 import { matchesExecution, reconcileOutcome } from './business-outcome';
 import { saveExecution as save } from './execution-store';
 // 执行状态机（架构 §9）：广播前已持久化；超时进入 unknown，先查链再决定重播同一笔交易；
 // 不因重试创建新付款（只会重播同一份已签字节）。
-import { STORES, openDb, audit, get, getAll, kvGet } from '../lib/db';
+import { KV, STORES, openDb, audit, get, getAll, kvGet } from '../lib/db';
 import { quantity, toQuantity, type Hex } from '../lib/hex';
 import * as rpc from '../lib/rpc';
 import type { Execution, SafeProposal, Network, Plan } from '../lib/types';
@@ -15,19 +15,20 @@ import { buildReport } from './report';
 import { pollBtcExecutions } from './btc';
 import { walletContext, type WalletContext } from '../lib/wallet-epoch';
 import { maybeNarrate } from './ai';
-import { getNetwork } from './settings';
+import { configuredNetwork, getNetwork } from './settings';
 
 const inflight = new Set<string>();
 
 // 先持久化发送意图。若进程在网络调用前后终止，下次只能按结果未知查链。
 async function reserveBroadcast(e: Execution, ctx: WalletContext, error?: string,
-    failure?: Awaited<ReturnType<typeof confirmedFailure>>, authorized?: ChainSnapshot): Promise<boolean> {
+    failure?: Awaited<ReturnType<typeof confirmedFailure>>, authorized?: ChainSnapshot, configured?: Network): Promise<boolean> {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction([STORES.executions, STORES.kv], 'readwrite', { durability: 'strict' });
     const store = tx.objectStore(STORES.executions);
     const attempts = store.getAll();
     const checkpoint = authorized ? tx.objectStore(STORES.kv).get(checkpointKey(e.chainId)) : undefined;
+    const networks = tx.objectStore(STORES.kv).get(KV.networks);
     const proposals = tx.objectStore(STORES.kv).get('safeProposals');
     let next: Execution | undefined;
     tx.onabort = () => reject(tx.error ?? new Error('BROADCAST_ABORTED'));
@@ -53,6 +54,10 @@ async function reserveBroadcast(e: Execution, ctx: WalletContext, error?: string
       const superseded = unsent && winner && p && !p.unverified && !p.nonceConflict &&
         (p.status === 'executed' || (p.status === 'failed' && failure?.planId === winner.planId &&
           failure.txHash === winner.txHash && failure.blockHash === winner.blockHash));
+      const active = configuredNetwork(e.networkId, networks.result);
+      if (authorized && (!active || active.chainId !== e.chainId ||
+          JSON.stringify(active.rpcUrls) !== JSON.stringify(configured?.rpcUrls) ||
+          !active.rpcUrls.includes(authorized.net.rpcUrls[0]!))) error = 'UNKNOWN_NETWORK';
       if (authorized && !checkpointAllows(checkpoint?.result, authorized)) error = 'CHAIN_REORG';
       const blocked = error || !authorized || all.some(a => a.planId !== e.planId && a.nonce === e.nonce && reservesNonce(a, e.chainId, e.from)) ||
         (e.safeProposalId && (!p || p.unverified || p.rebroadcastHeld || p.status !== 'executing' || p.execPlanId !== e.planId ||
@@ -113,7 +118,7 @@ export async function submitExecution(planId: string, checked?: ChainSnapshot): 
     }
     const failure = !ctx.signal.aborted && e.safeProposalId && error === 'PROPOSAL_NOT_OPEN' && provenUnsent(e)
       ? await confirmedFailure(e, net).catch(() => undefined) : undefined;
-    if (ctx.signal.aborted || !await reserveBroadcast(e, ctx, error, failure, authorized) || !url || ctx.signal.aborted) return;
+    if (ctx.signal.aborted || !await reserveBroadcast(e, ctx, error, failure, authorized, net) || !url || ctx.signal.aborted) return;
     const attempt = { sequence: e.attempts, at: e.broadcast!.at };
     try {
       // 一个授权只对应一次发送，换节点必须先重新轮询和验权。
@@ -172,10 +177,10 @@ async function pollOne(e: Execution, ctx: WalletContext, prior?: ChainSnapshot):
     const sameReceipt = e.blockNumber === Number(bn) && e.blockHash === r.blockHash && e.receiptStatus === r.status;
     if (!await save(e, { status, lastError: undefined, blockNumber: Number(bn), blockHash: r.blockHash, receiptStatus: r.status,
       paymentEvidence: paymentEvidence({ ...e, status, blockHash: r.blockHash }, r),
-      report: sameReceipt ? e.report : undefined, ...fees })) return;
+      report: sameReceipt ? e.report : undefined, ...fees }, snapshot)) return;
     if (!e.report && (status !== 'included' || r.status === '0x1')) {
       try {
-        await save(e, { report: await maybeNarrate(await buildReport(e, net, r), ctx) });
+        await save(e, { report: await maybeNarrate(await buildReport(e, net, r), ctx) }, snapshot);
       } catch (err) {
         if (ctx.signal.aborted) return;
         await audit('executor', 'reportFailed', `${e.planId} ${(err as Error).message}`); // 总结失败不影响交易状态（架构 §9）
@@ -262,7 +267,7 @@ async function checkReplacement(e: Execution, network: Network, s: ChainSnapshot
   await save(e, { status: 'dropped', replacementHash: replacement.txHash, finalityCheck: undefined, receiptConflict: undefined,
     replacementBlockNumber: Number(replacement.height), replacementBlockHash: replacement.blockHash,
     blockHash: undefined, blockNumber: undefined, receiptStatus: undefined, gasUsed: undefined,
-    effectiveGasPrice: undefined, paymentEvidence: undefined, lastError: 'NONCE_USED_BY_OTHER_TX' });
+    effectiveGasPrice: undefined, paymentEvidence: undefined, lastError: 'NONCE_USED_BY_OTHER_TX' }, s);
 }
 
 function receiptLogKey(receipt: rpc.Receipt) {
@@ -277,6 +282,15 @@ async function reviewTerminal(e: Execution, ctx: WalletContext) {
   const previous = BigInt((replaced ? e.replacementBlockNumber : e.blockNumber) ?? 0);
   const recorded = (replaced ? e.replacementBlockHash : e.blockHash)?.toLowerCase();
   const s = await chainSnapshot(network, 'receipt', previous);
+  // 获取快照本身可能触发历史换代。只接续同一笔、同一区块的隔离记录。
+  if (e.historyVersion !== s.context.generation) {
+    const current = await get<Execution>(STORES.executions, e.planId);
+    ctx.check();
+    if (!current || current.status !== e.status || current.txHash !== e.txHash || current.chainId !== e.chainId ||
+        current.networkId !== e.networkId || current.blockHash !== e.blockHash || current.blockNumber !== e.blockNumber ||
+        current.replacementBlockHash !== e.replacementBlockHash || current.replacementBlockNumber !== e.replacementBlockNumber) return;
+    e = current;
+  }
   const canonical = recorded ? await snapshotRead(s, () => canonicalHash(s.net, previous)) : undefined;
   const unchanged = !!canonical && canonical === recorded && executionState(e).status !== 'unknown';
   await verifySnapshot(s);
@@ -291,17 +305,17 @@ async function reviewTerminal(e: Execution, ctx: WalletContext) {
       } catch (error) {
         if (!['INVALID_RECEIPT', 'CHAIN_REORG'].includes((error as Error).message)) throw error;
         ctx.check();
-        await save(e, { finalityCheck: 'conflict', receiptConflict: true, report: undefined, paymentEvidence: undefined });
+        await save(e, conflictRecovery('receipt'), s);
         return;
       }
       const proof = e.raw === '0x' ? recoverPayment(e, await get<Plan>(STORES.plans, e.planId), receipt) : paymentEvidence(e, receipt);
       ctx.check();
-      if (!await save(e, { paymentEvidence: proof, reviewedAt: Date.now() })) return;
+      if (!await save(e, { paymentEvidence: proof, reviewedAt: Date.now() }, s)) return;
     }
-    if (s.head - previous >= finalityPolicy(e.chainId).reviewDepth) await save(e, { finalityCheck: 'checked' });
+    if (s.head - previous >= finalityPolicy(e.chainId).reviewDepth) await save(e, { finalityCheck: 'checked' }, s);
     return;
   }
-  if (e.finalityCheck !== 'conflict' && !await save(e, { finalityCheck: 'conflict', report: undefined })) return;
+  if (e.finalityCheck !== 'conflict' && !await save(e, conflictRecovery('reorg'), s)) return;
   const r = await snapshotRead(s, () => rpc.getReceipt(s.net, e.txHash));
   if (!r) {
     coolDown(s);
@@ -311,9 +325,9 @@ async function reviewTerminal(e: Execution, ctx: WalletContext) {
   const status = await snapshotRead(s, () => receiptState(r, e.txHash, s));
   if (status === 'included') return;
   if (replaced && recorded && canonical === recorded) return;
-  if (canonical === recorded && !replaced && (e.receiptConflict || status !== e.status ||
+  if (canonical === recorded && !replaced && (e.receiptConflict !== false || status !== e.status ||
       r.blockHash?.toLowerCase() !== canonical || quantity(r.blockNumber) !== previous)) {
-    if (!e.receiptConflict && !await save(e, { receiptConflict: true })) return;
+    if (!e.receiptConflict && !await save(e, { receiptConflict: true }, s)) return;
     const others = network.rpcUrls.filter(url => new URL(url).origin !== new URL(s.net.rpcUrls[0]!).origin);
     if (!others.length || r.blockHash?.toLowerCase() !== canonical || quantity(r.blockNumber) !== previous) return;
     const witness = await chainSnapshot({ ...network, rpcUrls: others }, 'receipt', previous, s.context);
@@ -331,7 +345,7 @@ async function reviewTerminal(e: Execution, ctx: WalletContext) {
     paymentEvidence: proof, blockNumber: Number(quantity(r.blockNumber)),
     blockHash: r.blockHash, receiptStatus: r.status, lastError: undefined, report: undefined,
     gasUsed: r.gasUsed ? quantity(r.gasUsed).toString() : undefined,
-    effectiveGasPrice: r.effectiveGasPrice ? quantity(r.effectiveGasPrice).toString() : undefined });
+    effectiveGasPrice: r.effectiveGasPrice ? quantity(r.effectiveGasPrice).toString() : undefined }, s);
 }
 
 /** 轮询未完成的执行（由 alarm 与启动时触发）。 */

@@ -2060,6 +2060,134 @@ describe('跨轮确认、旧证据对账与广播结果', () => {
     const urls = ['https://a175.invalid', 'https://b175.invalid'];
     const n = { ...net, rpcUrls: urls };
     const r = receipt;
+    it('共同高度一致但交易区块分叉时隔离', async () => {
+      await kvSet(KV.networks, [n]);
+      mocks.rpc.blockNumber.mockImplementation(async node => (node.rpcUrls[0] === urls[0] ? 10n : 9n));
+      mocks.rpc.blockHeader.mockImplementation(async (node, h) => ({
+        number: h,
+        hash: blockHash(node.rpcUrls[0] === urls[1] && BigInt(h) >= 8n ? 908n : BigInt(h)),
+      }));
+      mocks.rpc.getReceipt.mockResolvedValue(r);
+      await put(STORES.executions, execution());
+      await pollExecutions();
+      expect(await get(STORES.executions, 'e')).toMatchObject({ status: 'submitted', lastError: 'CHAIN_REORG' });
+    });
+    it('已复核终态换代后立即失效并只读恢复', async () => {
+      const { chainSnapshot } = await import('../../background/finality');
+      const { history } = await import('../../background/executor');
+      mocks.rpc.blockNumber.mockResolvedValue(25n);
+      await chainSnapshot(n);
+      await kvSet(KV.networks, [n]);
+      await put(STORES.executions, execution());
+      mocks.rpc.getReceipt.mockResolvedValue(r);
+      await pollExecutions();
+      await pollExecutions();
+      expect((await history())[0]).toMatchObject({ finalityCheck: 'checked' });
+      mocks.rpc.blockHeader.mockImplementation(async (_, h) => ({ number: h, hash: blockHash(900n + BigInt(h)) }));
+      await chainSnapshot(n);
+      await pollExecutions();
+      expect((await history())[0]).toMatchObject({ status: 'unknown', finalityCheck: 'conflict' });
+      mocks.rpc.getReceipt.mockResolvedValue({ ...r, blockHash: blockHash(908n) });
+      await pollExecutions();
+      expect((await history())[0]).toMatchObject({ status: 'finalized', blockHash: blockHash(908n) });
+      expect(mocks.rpc.sendRawTransaction).not.toHaveBeenCalled();
+    });
+    it('授权期间更改节点不能发送到旧地址', async () => {
+      const { submitExecution } = await import('../../background/executor');
+      await put(STORES.executions, execution({ status: 'signed', broadcast: { phase: 'prepared', sequence: 0, at: 1 } }));
+      mocks.rpc.getChainId.mockImplementationOnce(async () => {
+        const { addNetwork } = await import('../../background/assets');
+        await addNetwork({ name: 'New', chainId: 1, rpcUrl: urls[0], rpcUrl2: urls[1] });
+        return 1;
+      });
+      await submitExecution('e');
+      expect(await kvGet(KV.networks)).toMatchObject([{ rpcUrls: urls }]);
+      expect(mocks.rpc.sendRawTransaction).not.toHaveBeenCalled();
+    });
+    it('旧版同块冲突须独立节点核实', async () => {
+      await put(STORES.executions, { ...outer, safeProposalId: undefined, receiptStatus: '0x1', finalityCheck: 'conflict' });
+      mocks.rpc.getReceipt.mockResolvedValue(r);
+      await pollExecutions();
+      expect(await get(STORES.executions, 'e')).toMatchObject({ finalityCheck: 'conflict', receiptConflict: true });
+      await kvSet(KV.networks, [n]);
+      const { reviewConflict } = await import('../../background/executor');
+      await reviewConflict('e');
+      expect((await get<Execution>(STORES.executions, 'e'))?.finalityCheck).toBeUndefined();
+    });
+    it('Safe 同块外层失败经独立复核后恢复', async () => {
+      await kvSet(KV.networks, [n]);
+      await put(STORES.executions, outer);
+      await kvSet('safeProposals', [old]);
+      mocks.rpc.getReceipt.mockResolvedValue({ ...r, status: '0x0' });
+      mocks.rpc.ethCall.mockResolvedValue(wordHex(0));
+      await refreshProposals(v, n, 0n);
+      expect(await get(STORES.executions, 'e')).toMatchObject({
+        status: 'finalized',
+        finalityCheck: 'conflict',
+        receiptConflict: true,
+      });
+      await pollExecutions();
+      expect(await get(STORES.executions, 'e')).toMatchObject({ status: 'failed', receiptStatus: '0x0' });
+      await refreshProposals(v, n, 0n);
+      expect(await kvGet('safeProposals')).toMatchObject([{ status: 'collecting' }]);
+      expect(mocks.rpc.sendRawTransaction).not.toHaveBeenCalled();
+    });
+    it('旧版检查点不能回退至两个落后节点', async () => {
+      const { chainSnapshot } = await import('../../background/finality');
+      await kvSet('confirmation:1', { highest: 200n, height: 198n, hash: blockHash(198n), revision: 'old' });
+      await expect(chainSnapshot(n)).rejects.toThrow('RPC_BEHIND');
+      expect(await kvGet('confirmation:1')).toMatchObject({ highest: 200n });
+    });
+    it('验证后落库前出现分歧不能写入成功', async () => {
+      const store = await import('../../background/execution-store');
+      const { chainSnapshot } = await import('../../background/finality');
+      await kvSet(KV.networks, [n]);
+      await put(STORES.executions, execution());
+      mocks.rpc.getReceipt.mockResolvedValue(r);
+      const original = store.saveExecution;
+      vi.spyOn(store, 'saveExecution').mockImplementationOnce(async (e, patch, snapshot) => {
+        mocks.rpc.blockHeader.mockImplementation(async (node, h) => ({
+          number: h,
+          hash: blockHash(node.rpcUrls[0] === urls[1] ? 908n : BigInt(h)),
+        }));
+        await expect(chainSnapshot(n)).rejects.toThrow('CHAIN_REORG');
+        return original(e, patch, snapshot);
+      });
+      await pollExecutions();
+      expect(await kvGet('confirmation:1')).toMatchObject({ dispute: 8n });
+      expect(await get(STORES.executions, 'e')).toMatchObject({ status: 'submitted', lastError: 'CHAIN_REORG' });
+    });
+    it('双节点高度不同且没有分叉时等待共同确认深度', async () => {
+      await kvSet(KV.networks, [n]);
+      mocks.rpc.blockNumber.mockImplementation(async node => (node.rpcUrls[0] === urls[0] ? 10n : 9n));
+      await put(STORES.executions, execution());
+      mocks.rpc.getReceipt.mockResolvedValue(r);
+      await pollExecutions();
+      expect(await get(STORES.executions, 'e')).toMatchObject({ status: 'included' });
+      mocks.rpc.blockNumber.mockResolvedValue(10n);
+      await pollExecutions();
+      expect(await get(STORES.executions, 'e')).toMatchObject({ status: 'finalized' });
+    });
+
+    it('历史复核的最低高度不能排除稍慢的见证节点', async () => {
+      const { chainSnapshot } = await import('../../background/finality');
+      mocks.rpc.blockNumber.mockImplementation(async node => node.rpcUrls[0] === urls[0] ? 10n : 9n);
+      await expect(chainSnapshot(n, 'receipt', 8n)).rejects.toThrow('INSUFFICIENT_CONFIRMATIONS');
+      expect(await kvGet('confirmation:1')).toMatchObject({ height: 7n });
+    });
+    it('正常推进不隔离终态，分叉仅隔离本链交易', async () => {
+      const { chainSnapshot } = await import('../../background/finality');
+      const first = await chainSnapshot(n);
+      await put(STORES.executions, outer);
+      await put(STORES.executions, { ...outer, planId: 'bnb', chainId: 56 });
+      mocks.rpc.blockNumber.mockResolvedValue(12n);
+      expect((await chainSnapshot(n)).context.generation).toBe(first.context.generation);
+      expect(await get(STORES.executions, 'e')).toMatchObject({ finalityCheck: 'checked' });
+      mocks.rpc.blockHeader.mockImplementation(async (_, h) => ({ number: h, hash: blockHash(900n + BigInt(h)) }));
+      expect((await chainSnapshot(n)).context.generation).not.toBe(first.context.generation);
+      expect(await get(STORES.executions, 'e')).toMatchObject({ finalityCheck: 'conflict' });
+      expect(await get(STORES.executions, 'bnb')).toMatchObject({ finalityCheck: 'checked' });
+    });
     it('唯一后备节点低于确认锚点时仍须验证历史', async () => {
       const { chainSnapshot } = await import('../../background/finality');
       await kvSet(KV.networks, [n]);

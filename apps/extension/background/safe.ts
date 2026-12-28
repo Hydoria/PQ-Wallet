@@ -1,9 +1,9 @@
 import { receiptEvidence } from '../lib/receipt-evidence';
 import { needsPaymentReview, safePayment } from '../lib/payment-evidence';
-import { attemptFor, blocksRetry, executionState, type ExecutionAttempt } from '../lib/execution-state';
+import { attemptFor, blocksRetry, conflictRecovery, executionState, type ExecutionAttempt } from '../lib/execution-state';
 import { saveExecution } from './execution-store';
 import { matchesExecution } from './business-outcome';
-import { canonicalHash, chainSnapshot, receiptState, snapshotRead, coolDown, verifySnapshot, type ChainSnapshot } from './finality';
+import { evidenceCommit, canonicalHash, chainSnapshot, receiptState, snapshotRead, coolDown, verifySnapshot, type ChainSnapshot } from './finality';
 import { finishPlan } from './plan-state';
 import { walletEpoch, checkWallet, walletContext, type WalletContext } from '../lib/wallet-epoch';
 // 抗量子保险箱（ADR-006 修订 2）：Safe v1.4.1 + 三个 PQ 所有者适配器（2-of-3）。
@@ -74,7 +74,7 @@ function notifyExecution(planId: string) {
   void chrome.runtime.sendMessage({ type: 'event', event: 'execution', planId }).catch(() => {});
 }
 
-async function saveProposal(p: SafeProposal, born: number, create = false, expectedTx?: Hex) {
+async function saveProposal(p: SafeProposal, born: number, create = false, expectedTx?: Hex, snapshot?: ChainSnapshot) {
   await update<SafeProposal[]>(STORES.kv, PROPOSALS, (all = []) => {
     const current = all.find(x => x.id === p.id);
     if (!current && !create) throw new Error('UNKNOWN_PROPOSAL');
@@ -87,7 +87,7 @@ async function saveProposal(p: SafeProposal, born: number, create = false, expec
     if (p.status === 'executing') p.rebroadcastHeld = current?.rebroadcastHeld;
     else delete p.rebroadcastHeld;
     return [...all.filter(x => x.id !== p.id), p];
-  }, born);
+  }, born, snapshot && { guard: evidenceCommit(snapshot) });
   if (p.execPlanId && (p.status === 'executed' || p.status === 'failed')) notifyExecution(p.execPlanId);
 }
 
@@ -666,7 +666,7 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
     if (receipt === undefined) {
       if (!p.unverified && BigInt(p.tx.nonce) < confirmedNonce) {
         await verifySnapshot(snapshot);
-        await saveProposal({ ...p, unverified: true, nonceConflict: { height: Number(snapshot.height), hash: snapshot.hash } }, born, false, expectedTx);
+        await saveProposal({ ...p, unverified: true, nonceConflict: { height: Number(snapshot.height), hash: snapshot.hash } }, born, false, expectedTx, snapshot);
       }
       continue;
     }
@@ -680,13 +680,16 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
         const evidence = { execBlockNumber: Number(BigInt(receipt.blockNumber)), execBlockHash: receipt.blockHash };
         if (!outer || outer.status !== state || !matchesExecution({ ...p, ...evidence }, outer)) {
           // 外层终态收到新的冲突证据，即使已过复核窗口也重新安排只读复核。
-          if (outer && ['finalized', 'failed'].includes(outer.status) && outer.finalityCheck !== 'conflict' &&
+          if (outer && outer.status !== state && ['finalized', 'failed'].includes(outer.status) &&
+              matchesExecution({ ...p, ...evidence }, outer)) {
+            await saveExecution(outer, conflictRecovery('receipt'), snapshot);
+          } else if (outer && ['finalized', 'failed'].includes(outer.status) && outer.finalityCheck !== 'conflict' &&
               outer.txHash === expectedTx && outer.chainId === p.chainId &&
               outer.blockNumber !== undefined && BigInt(outer.blockNumber) <= snapshot.height &&
               await snapshotRead(pinned, () => canonicalHash(pinned.net, BigInt(outer.blockNumber!))) !== outer.blockHash?.toLowerCase()) {
             await verifySnapshot(snapshot);
             checkWallet(born);
-            await saveExecution(outer, { finalityCheck: 'conflict', report: undefined });
+            await saveExecution(outer, conflictRecovery('reorg'), snapshot);
           }
           throw new Error('UNVERIFIED_EXECUTION');
         }
@@ -700,7 +703,7 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
         Object.assign(p, evidence);
       } catch {
         coolDown(snapshot);
-        if (!p.unverified || p.nonceConflict) await saveProposal({ ...p, unverified: true, nonceConflict: undefined }, born, false, expectedTx);
+        if (!p.unverified || p.nonceConflict) await saveProposal({ ...p, unverified: true, nonceConflict: undefined }, born, false, expectedTx, snapshot);
         continue;
       }
     }
@@ -721,7 +724,7 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
           delete row.nonceConflict;
         }
         return rows;
-      }, born);
+      }, born, { guard: evidenceCommit(snapshot) });
       continue;
     }
     if (BigInt(p.tx.nonce) < confirmedNonce) {
@@ -729,7 +732,7 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
       if (!result && p.status === 'executing') {
         coolDown(snapshot);
         if (!p.unverified) await saveProposal({ ...p, unverified: true,
-          nonceConflict: receipt ? undefined : { height: Number(snapshot.height), hash: snapshot.hash } }, born, false, expectedTx);
+          nonceConflict: receipt ? undefined : { height: Number(snapshot.height), hash: snapshot.hash } }, born, false, expectedTx, snapshot);
         continue;
       }
       p.nonceConflict = !expectedTx ? { height: Number(snapshot.height), hash: snapshot.hash } : undefined;
@@ -739,7 +742,7 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
       if (result === 'executed' && p.swap) {
         swaps.push(p);
       } else {
-        await saveProposal(p, born, false, expectedTx);
+        await saveProposal(p, born, false, expectedTx, snapshot);
       }
     } else if (p.status === 'executing' && p.execTxHash) {
       if (receipt?.status === '0x0' || (!receipt && outer && executionState(outer).status === 'dropped' && outer.chainId === p.chainId &&
@@ -752,7 +755,7 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
         delete p.execBlockHash;
         delete p.execBlockNumber;
         p.execTxHash = undefined;
-        await saveProposal(p, born, false, expectedTx);
+        await saveProposal(p, born, false, expectedTx, snapshot);
       }
     }
   }
@@ -772,8 +775,10 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
 async function reviewSafePayment(p: SafeProposal, net: Network, born: number) {
   let action: 'retry' | 'conflict' | 'verified' = 'retry';
   let payment: SafeProposal['execPayment'];
+  let evidence: ChainSnapshot | undefined;
   try {
     const snapshot = await chainSnapshot(net);
+    evidence = snapshot;
     if (p.execBlockNumber !== undefined && p.execBlockHash && BigInt(p.execBlockNumber) <= snapshot.head &&
         await snapshotRead(snapshot, () => canonicalHash(snapshot.net, BigInt(p.execBlockNumber!))) !== p.execBlockHash.toLowerCase()) {
       await verifySnapshot(snapshot);
@@ -781,7 +786,7 @@ async function reviewSafePayment(p: SafeProposal, net: Network, born: number) {
       const outer = p.execPlanId && await get<Execution>(STORES.executions, p.execPlanId);
       checkWallet(born);
       if (outer && matchesExecution(p, outer)) {
-        await saveExecution(outer, { finalityCheck: 'conflict', report: undefined, paymentEvidence: undefined });
+        await saveExecution(outer, conflictRecovery('reorg'), snapshot);
       }
       throw new Error('CHAIN_REORG');
     }
@@ -791,6 +796,12 @@ async function reviewSafePayment(p: SafeProposal, net: Network, born: number) {
       if (state !== 'included') {
         const valid = state === 'finalized' && receipt.blockHash?.toLowerCase() === p.execBlockHash?.toLowerCase() &&
           Number(BigInt(receipt.blockNumber)) === p.execBlockNumber && safeOutcome(p, receipt) === 'executed';
+        if (state === 'failed' && p.execPlanId && receipt.blockHash?.toLowerCase() === p.execBlockHash?.toLowerCase()) {
+          const outer = await get<Execution>(STORES.executions, p.execPlanId);
+          if (outer?.status === 'finalized' && matchesExecution(p, outer)) {
+            await saveExecution(outer, conflictRecovery('receipt'), snapshot);
+          }
+        }
         action = valid ? 'verified' : 'conflict';
         if (valid) payment = safePayment(p, receipt);
       }
@@ -815,7 +826,7 @@ async function reviewSafePayment(p: SafeProposal, net: Network, born: number) {
       }
     }
     return rows;
-  }, born);
+  }, born, evidence && action === 'verified' ? { guard: evidenceCommit(evidence) } : undefined);
 }
 
 // 按 Safe nonce 回放已确认的换成员事件，整批与同一个已确认区块的成员集合对账。
@@ -829,6 +840,7 @@ async function applyMemberChanges(v: Vault, swaps: SafeProposal[], snapshot: Cha
   const members = await new Promise<VaultMember[]>((resolve, reject) => {
     const tx = db.transaction(STORES.kv, 'readwrite', { durability: 'strict' });
     const kv = tx.objectStore(STORES.kv);
+    const guard = evidenceCommit(snapshot)(tx);
     const proposalsRead = kv.get(PROPOSALS);
     const vaultsRead = kv.get(VAULTS);
     let next: VaultMember[];
@@ -837,6 +849,7 @@ async function applyMemberChanges(v: Vault, swaps: SafeProposal[], snapshot: Cha
     tx.onabort = () => reject(error ?? tx.error ?? new Error('SAFE_SYNC_ABORTED'));
     vaultsRead.onsuccess = () => {
       try {
+        guard();
         checkWallet(born);
         const rows: SafeProposal[] = proposalsRead.result ?? [];
         const all: Vault[] = vaultsRead.result ?? [];
