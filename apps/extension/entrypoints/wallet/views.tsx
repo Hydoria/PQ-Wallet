@@ -1,4 +1,4 @@
-import { businessLabel } from '@/lib/business-label';
+import { businessLabel, broadcastLabel } from '@/lib/business-label';
 import { Fragment, useState } from 'react';
 import { call } from '@/lib/client';
 import type { Account, DappConnection, Execution, Recipient } from '@/lib/types';
@@ -246,7 +246,7 @@ export function History({ state, chain, networkId, address }: { state: WalletSta
               <div className="end">
                 {nat && <div className="title mono">{formatUnits(BigInt(nat.delta), nat.decimals, 6)} {nat.symbol}</div>}
                 {e.chain === 'btc' && e.btcAmount && !nat && <div className="title mono">-{formatUnits(BigInt(e.btcAmount), 8, 8)} BTC</div>}
-                <span className={`status ${cls}`}>{businessLabel(e.business) ?? label}</span>
+                <span className={`status ${cls}`}>{businessLabel(e.business) ?? broadcastLabel(e.status, e.broadcast?.phase) ?? label}</span>
               </div>
               {e.report && <span className="chev" data-testid="show-report"><Icon name={open === e.planId ? 'chevronDown' : 'chevronRight'} size={16} /></span>}
             </button>

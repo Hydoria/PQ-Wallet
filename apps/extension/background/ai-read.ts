@@ -1,6 +1,6 @@
 import { decodeSignedEip1559 } from '../lib/signed-evm';
 import { paymentHistory } from './business-outcome';
-import { businessLabel } from '@/lib/business-label';
+import { businessLabel, broadcastLabel } from '@/lib/business-label';
 // AI 与自定义页面的只读查询：授权一览、转账前模拟、单笔交易详情、代币信息、地址核对。
 // 这里的函数都不创建计划、不打开确认窗口、不写钱包数据；账户地址和收款人地址只给短标签。
 import { SEL, decodeAbiString, decodeCall, encodeAllowance, encodeBalanceOf, encodeTransfer } from '../lib/abi';
@@ -323,7 +323,7 @@ export async function txDetail(id: string | undefined, keep: (e: Execution) => b
     time: new Date(e.createdAt).toISOString(),
     status: e.status,
     business: e.business,
-    statusText: businessLabel(e.business) ?? STATUS_TEXT[e.status]?.() ?? e.status,
+    statusText: businessLabel(e.business) ?? broadcastLabel(e.status, e.broadcast?.phase) ?? STATUS_TEXT[e.status]?.() ?? e.status,
     pending: e.status === 'signed' || e.status === 'submitted' || e.status === 'unknown',
     lastError: e.lastError ? sanitizeText(e.lastError, 160) : null,
   };

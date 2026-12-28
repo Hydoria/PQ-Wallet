@@ -359,16 +359,33 @@ function planJson(p: TxPlan | MessagePlan) {
  * 批准：确认窗口提交自己计算的摘要与批准证明。摘要不一致直接拒绝（TM-26/TM-29）。
  * 签名 Worker 再次独立核验摘要、有效期、链 ID、费用上限与用户验证。
  */
-export async function approve(planId: unknown, planDigest: unknown, proof: unknown): Promise<{ txHash?: string; signature?: string }> {
+export async function approve(planId: unknown, planDigest: unknown, proof: unknown): Promise<{ txHash?: string; signature?: string; execStatus?: string; broadcastPhase?: import('../lib/types').BroadcastAttempt['phase'] }> {
   // 首次写入已签记录与重置、替换互斥。网络广播不占用此锁。
   const ticket = lockTicket();
-  return navigator.locks.request('wallet-initialization', () => {
+  const born = walletEpoch();
+  const result = await navigator.locks.request('wallet-initialization', () => {
     checkTicket(ticket);
     return approvePlan(planId, planDigest, proof);
   });
+  if (!result.executionId || !result.txHash) return result;
+  const id = result.executionId;
+  try {
+    checkWallet(born);
+    await submitExecution(id);
+    const row = await get<Execution>(STORES.executions, id);
+    checkWallet(born);
+    if (!row || row.txHash !== result.txHash) throw new Error('EXECUTION_MISMATCH');
+    waiters.get(id)?.resolve(row.txHash);
+    return { txHash: row.txHash, execStatus: row.status, broadcastPhase: row.broadcast?.phase };
+  } catch (error) {
+    waiters.get(id)?.reject(error as Error);
+    throw error;
+  } finally {
+    waiters.delete(id);
+  }
 }
 
-async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown): Promise<{ txHash?: string; signature?: string }> {
+async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown): Promise<{ txHash?: string; signature?: string; executionId?: string }> {
   const core = await loadCore();
   const p = await getPlan(planId);
   if (p.status !== 'awaiting') throw new Error('PLAN_NOT_AWAITING');
@@ -438,6 +455,7 @@ async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown)
       txHash: signed.txHash,
       status: 'signed',
       attempts: 0,
+      broadcast: { phase: 'prepared', sequence: 0, at: Date.now() },
       createdAt: Date.now(),
       updatedAt: Date.now(),
       requestedBy: p.requestedBy,
@@ -447,10 +465,7 @@ async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown)
     // 广播前持久化已签交易（架构 §9）
     await finishPlan(p, 'approved', { execution: ex });
     await audit(sourceKey(p.requestedBy), 'approve', `${p.planId} tx=${signed.txHash}`).catch(() => {});
-    waiters.get(p.planId)?.resolve(signed.txHash);
-    waiters.delete(p.planId);
-    void submitExecution(p.planId);
-    return { txHash: signed.txHash };
+    return { txHash: signed.txHash, executionId: p.planId };
   }
   const approval = { planId: p.planId, planRevision: p.revision, planDigest: p.digest, chainId: p.chainId, maxFeeWei: '0', expiresAt: p.expiresAt, proof: proofJson };
   const r = await signer<{ signature: string; authRecord: string }>({ op: 'signMessage', plan: planJson(p), approval, now: nowSec() });
@@ -467,7 +482,7 @@ export async function authenticatorOptions() {
 }
 
 /** 计划的结果（供 AI 对话显示）：只返回状态与交易哈希，不含计划内容。 */
-export async function planOutcome(planId: unknown): Promise<{ status: string; txHash?: string; execStatus?: string; business?: BusinessOutcome; endReason?: string; endedAt?: number }> {
+export async function planOutcome(planId: unknown): Promise<{ status: string; txHash?: string; execStatus?: string; broadcastPhase?: import('../lib/types').BroadcastAttempt['phase']; business?: BusinessOutcome; endReason?: string; endedAt?: number }> {
   if (typeof planId !== 'string') throw new Error('UNKNOWN_PLAN');
   let p = await get<Plan>(STORES.plans, planId);
   if (!p) return { status: 'unknown' };
@@ -483,7 +498,7 @@ export async function planOutcome(planId: unknown): Promise<{ status: string; tx
   const e = await get<Execution>(STORES.executions, planId);
   if (e && p.kind === 'evm-tx' && (p.safeProposalId || executionState(e).status !== e.status)) {
     const view = reconcileOutcome(e, await kvGet<SafeProposal[]>('safeProposals') ?? [], p.safeProposalId);
-    return { status: p.status, txHash: view.txHash, execStatus: view.status, business: view.business };
+    return { status: p.status, txHash: view.txHash, execStatus: view.status, broadcastPhase: e.broadcast?.phase, business: view.business };
   }
-  return { status: p.status, txHash: e?.txHash, execStatus: e?.status };
+  return { status: p.status, txHash: e?.txHash, execStatus: e?.status, broadcastPhase: e?.broadcast?.phase };
 }

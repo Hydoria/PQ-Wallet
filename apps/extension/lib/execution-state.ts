@@ -32,3 +32,9 @@ export function attemptFor(e: Execution, p: Pick<SafeProposal, 'id' | 'chainId' 
 export function blocksRetry(e: Execution) {
   return !['failed', 'dropped'].includes(executionState(e).status);
 }
+
+// 旧版 signed 可能已发往节点但尚未写回，不能仅凭 attempts 为零释放 nonce。
+export function provenUnsent(e: Execution) {
+  return e.chain !== 'btc' && e.attempts === 0 && e.broadcast?.sequence === 0 &&
+    (e.broadcast.phase === 'prepared' || e.broadcast.phase === 'blocked');
+}

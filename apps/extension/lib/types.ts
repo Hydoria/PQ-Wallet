@@ -245,6 +245,7 @@ export interface SafeProposal {
   createdAt: number;
   requestedBy: RequestSource;
   unverified?: boolean;
+  nonceConflict?: { height: number; hash: string };
   execTxHash?: Hex;
   execPlanId?: string;
   execBlockNumber?: number;
@@ -270,7 +271,16 @@ export interface BusinessOutcome {
   businessStatus: 'pending' | 'executed' | 'failed';
 }
 
+export type EvidenceVersion = 2;
+
+export interface BroadcastAttempt {
+  phase: 'prepared' | 'sending' | 'unknown' | 'accepted' | 'blocked' | 'superseded';
+  sequence: number;
+  at: number;
+}
+
 export interface PaymentEvidence {
+  version?: EvidenceVersion;
   asset: 'native' | 'erc20';
   token?: string;
   amount?: string;
@@ -290,6 +300,7 @@ export interface Execution {
   terminalAt?: number;
   finalityCheck?: 'conflict' | 'checked';
   paymentEvidence?: PaymentEvidence;
+  broadcast?: BroadcastAttempt;
   safeProposalId?: Hex;
   /** 仅供展示。执行器始终读取原始外层状态。 */
   business?: BusinessOutcome;

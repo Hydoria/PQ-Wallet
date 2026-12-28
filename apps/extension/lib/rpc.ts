@@ -142,7 +142,8 @@ export async function ethCall(net: Network, tx: { from?: string; to: string; dat
 }
 
 export async function sendRawTransaction(net: Network, raw: Hex): Promise<Hex> {
-  return rpcAny<Hex>(net, 'eth_sendRawTransaction', [raw]);
+  if (net.rpcUrls.length !== 1) throw new Error('BROADCAST_ENDPOINT_REQUIRED');
+  return rpcCall<Hex>(net.rpcUrls[0]!, 'eth_sendRawTransaction', [raw]);
 }
 
 export interface Receipt {
