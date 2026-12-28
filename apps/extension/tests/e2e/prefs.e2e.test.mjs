@@ -44,10 +44,23 @@ test('浏览器是中文时默认中文；导入钱包', async () => {
   await wallet.waitForSelector(tid('tab-settings'), { timeout: 60_000 });
 });
 
+test('设置底部显示 Manifest 版本、本地构建编号和项目链接', async () => {
+  await wallet.click(tid('tab-settings'));
+  const about = wallet.locator('#set-about');
+  assert.equal(await about.locator('h3').innerText(), '关于 PQ Wallet');
+  assert.equal(await about.locator(tid('wallet-version')).innerText(), await wallet.evaluate(() => chrome.runtime.getManifest().version));
+  await about.locator(tid('wallet-build')).waitFor({ timeout: 5000 });
+  assert.match(await about.locator(tid('wallet-build')).innerText(), /^b-[0-9a-f]{16}$/);
+  const repo = 'https://github.com/Hydoria/PQ-Wallet';
+  assert.deepEqual(await about.locator('a').evaluateAll(links => links.map(a => a.href)), [repo, repo + '/blob/main/PRIVACY.md']);
+  assert.match(await about.innerText(), /隐私政策/);
+});
+
 test('切到英文：本页立即变英文，刷新后仍是英文，没有残留中文', async () => {
   await wallet.click(tid('tab-settings'));
   await wallet.selectOption(tid('set-language'), 'en');
   await wallet.waitForFunction(() => document.documentElement.lang === 'en' && /Appearance & language/.test(document.body.textContent));
+  assert.match(await wallet.locator('#set-about').innerText(), /About PQ Wallet[\s\S]*Version[\s\S]*Build[\s\S]*Privacy Policy/);
   await wallet.reload();
   await wallet.waitForSelector(tid('tab-settings'));
   for (const t of ['assets', 'send', 'receive', 'history', 'recipients', 'connections', 'pq', 'audit', 'settings']) {

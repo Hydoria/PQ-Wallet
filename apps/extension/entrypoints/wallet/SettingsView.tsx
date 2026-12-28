@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { BUILD_ID } from '@/lib/build';
 import { call } from '@/lib/client';
 import type { Account } from '@/lib/types';
 import { Address, ErrorText } from '@/ui/components';
@@ -21,6 +22,7 @@ const SECTIONS: [string, string, IconName][] = [
   ['set-network', tr('网络'), 'globe'],
   ['set-ai', tr('AI 助手'), 'sparkles'],
   ['set-danger', tr('危险操作'), 'alert'],
+  ['set-about', tr('关于 PQ Wallet'), 'info'],
 ];
 
 function Section({ id, title, desc, children, danger }: { id: string; title: string; desc?: string; children: ReactNode; danger?: boolean }) {
@@ -39,6 +41,25 @@ function Row({ title, desc, children }: { title: ReactNode; desc?: ReactNode; ch
       <div className="meta"><div className="title">{title}</div>{desc && <div className="desc">{desc}</div>}</div>
       {children && <div className="row">{children}</div>}
     </div>
+  );
+}
+
+const REPO = 'https://github.com/Hydoria/PQ-Wallet';
+
+function AboutWallet() {
+  const [development, setDevelopment] = useState(false);
+  useEffect(() => {
+    chrome.management?.getSelf().then((self) => setDevelopment(self.installType === 'development')).catch(() => {});
+  }, []);
+  return (
+    <Section id="set-about" title={tr('关于 PQ Wallet')}>
+      <Row title={tr('版本')}><span className="mono" data-testid="wallet-version">{chrome.runtime.getManifest().version}</span></Row>
+      {development && <Row title={tr('构建编号')}><span className="mono small" data-testid="wallet-build">{BUILD_ID}</span></Row>}
+      <div className="row wrap" style={{ justifyContent: 'space-between', paddingTop: 12 }}>
+        <a href={REPO} target="_blank" rel="noopener noreferrer">GitHub <Icon name="external" size={13} /></a>
+        <a href={REPO + '/blob/main/PRIVACY.md'} target="_blank" rel="noopener noreferrer">{tr('隐私政策')} <Icon name="external" size={13} /></a>
+      </div>
+    </Section>
   );
 }
 
@@ -217,6 +238,7 @@ export function SettingsView({ state, reload, account }: { state: WalletState; r
             <button className="danger" onClick={() => setResetOpen(true)} data-testid="reset-open"><Icon name="trash" size={15} />{tr('清除')}</button>
           </Row>
         </Section>
+        <AboutWallet />
       </div>
 
       {pwOpen && (

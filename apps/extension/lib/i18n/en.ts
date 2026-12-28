@@ -5,6 +5,10 @@
 import { EN_SAFETY } from './en-safety';
 
 const GENERAL: Record<string, string> = {
+  '关于 PQ Wallet': 'About PQ Wallet',
+  '版本': 'Version',
+  '构建编号': 'Build',
+  '隐私政策': 'Privacy Policy',
   '比特币索引服务请求过多，请稍后重试或更换索引服务。': 'The Bitcoin indexer is rate limiting requests. Retry later or choose another indexer.',
   '比特币索引服务响应超时，请重试或更换索引服务。': 'The Bitcoin indexer timed out. Retry or choose another indexer.',
   '比特币索引服务暂时不可用，请重试或更换索引服务。': 'The Bitcoin indexer is temporarily unavailable. Retry or choose another indexer.',
