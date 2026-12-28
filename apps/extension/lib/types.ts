@@ -251,6 +251,7 @@ export interface SafeProposal {
   execBlockNumber?: number;
   execBlockHash?: string;
   execPayment?: PaymentEvidence;
+  paymentRetryAt?: number;
   /** 与 Safe 交易服务的同步状态（只在有官方服务的网络上） */
   service?: { synced: boolean; at: number; error?: string };
   /** 换成员提案：执行后用新成员替换旧适配器 */

@@ -390,6 +390,9 @@ function toProviderError(e: unknown): ProviderError {
   if (e instanceof ProviderError) return e;
   const m = String((e as Error)?.message ?? e);
   if (m === 'USER_REJECTED' || m === 'WINDOW_CLOSED') return new ProviderError(4001, 'User rejected the request.');
+  if (m === 'BROADCAST_BLOCKED') return new ProviderError(-32003, 'Transaction was not broadcast.');
+  if (m.startsWith('BROADCAST_UNKNOWN:')) return new ProviderError(-32000,
+    'Broadcast result unknown. Do not resubmit. Check wallet activity for ' + m.slice('BROADCAST_UNKNOWN:'.length));
   if (m === 'TOO_MANY_PENDING') return new ProviderError(-32002, 'Too many pending requests.');
   return new ProviderError(-32603, m.slice(0, 200));
 }

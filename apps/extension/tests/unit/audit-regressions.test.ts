@@ -2043,6 +2043,172 @@ it.each(['USER_REJECTED', 'WINDOW_CLOSED', 'LOCKED'])('持久化真实终止原�
   expect(await planOutcome('ended')).toEqual(result);
 });
 
+describe('跨轮确认、旧证据对账与广播结果', () => {
+  const v = { address: A, chainId: 1, networkId: net.id, threshold: 1, members: [{ adapter: B }] } as Vault;
+  const id = blockHash(33n) as `0x${string}`;
+  const p = { id, chainId: 1, vault: A, tx: { nonce: '0' }, signatures: [], status: 'executing', execPlanId: 'e', execTxHash: '0xcd' };
+  const receipt = { transactionHash: '0xcd', blockHash: blockHash(8n), blockNumber: '0x8', status: '0x1', gasUsed: '0x1', effectiveGasPrice: '0x1', logs: [] };
+  const outer = execution({ safeProposalId: id, counterparty: A, status: 'finalized', finalityCheck: 'checked', blockNumber: 8, blockHash: receipt.blockHash });
+  const old = { ...p, status: 'executed', execBlockNumber: 8, execBlockHash: receipt.blockHash,
+    execPayment: { asset: 'erc20', chainId: 1, txHash: '0xcd', payer: A, recipient: B } };
+  const log = (proposalId: string, success = true) => ({ address: A, data: wordHex(0), topics: [
+    success ? '0x442e715f626346e8c54381002da614f62bee8d27386535b2521ec8540898556e'
+      : '0x23428b18acfb3ea64b08dc0c1d296ea9c09702c09083ca5272e64d115b687d23', proposalId,
+  ] });
+
+  it('分歧跨轮持久化，冷却及单节点下线不能解除，重新一致后恢复', async () => {
+    const rpcUrls = ['https://fork359.invalid', 'https://other359.invalid'];
+    await kvSet(KV.networks, [{ ...net, rpcUrls }]);
+    await put(STORES.executions, execution());
+    mocks.rpc.blockNumber.mockImplementation(async n => n.rpcUrls[0] === rpcUrls[0] ? 200n : 199n);
+    mocks.rpc.getLatestNonce.mockResolvedValue(1n);
+    mocks.rpc.getReceipt.mockImplementation(async n => n.rpcUrls[0] === rpcUrls[0] ? null : receipt);
+    mocks.rpc.blockHeader.mockImplementation(async (n, h) => ({ number: h, hash: n.rpcUrls[0] === rpcUrls[0] ? blockHash(99n) : blockHash(BigInt(h)) }));
+    for (let i = 0; i < 3; i++) await pollExecutions();
+    expect(await kvGet('confirmation:1')).toMatchObject({ highest: 200n, dispute: 197n });
+    mocks.rpc.getChainId.mockImplementation(async url => url === rpcUrls[0] ? 56 : 1);
+    await pollExecutions();
+    expect(await get(STORES.executions, 'e')).toMatchObject({ status: 'submitted', lastError: 'CHAIN_REORG' });
+    mocks.rpc.getChainId.mockResolvedValue(1);
+    mocks.rpc.blockHeader.mockImplementation(async (_, h) => ({ number: h, hash: blockHash(BigInt(h)) }));
+    await pollExecutions();
+    expect(await get(STORES.executions, 'e')).toMatchObject({ status: 'finalized' });
+  });
+
+  it('首选节点下线后不能用高度 10 覆盖历史最高 200', async () => {
+    const rpcUrls = ['https://head359.invalid', 'https://behind359.invalid'];
+    await kvSet(KV.networks, [{ ...net, rpcUrls }]);
+    await put(STORES.executions, execution());
+    mocks.rpc.blockNumber.mockImplementation(async n => n.rpcUrls[0] === rpcUrls[0] ? 200n : 10n);
+    mocks.rpc.getLatestNonce.mockResolvedValue(1n);
+    mocks.rpc.getReceipt.mockImplementation(async n => n.rpcUrls[0] === rpcUrls[0] ? null : receipt);
+    await pollExecutions();
+    mocks.rpc.getChainId.mockImplementation(async url => url === rpcUrls[0] ? 56 : 1);
+    await pollExecutions();
+    expect(await get(STORES.executions, 'e')).toMatchObject({ status: 'submitted', lastError: 'RPC_BEHIND' });
+    expect(await kvGet('confirmation:1')).toMatchObject({ highest: 200n });
+  });
+
+  it('普通交易迁移遇到回滚回执立即隔离历史成功', async () => {
+    const { history } = await import('../../background/executor');
+    await put(STORES.executions, { ...outer, safeProposalId: undefined, paymentEvidence: old.execPayment, receiptStatus: '0x1' });
+    mocks.rpc.getReceipt.mockResolvedValue({ ...receipt, status: '0x0' });
+    await pollExecutions();
+    expect((await history())[0]).toMatchObject({ status: 'unknown', finalityCheck: 'conflict' });
+    expect((await history())[0]?.paymentEvidence).toBeUndefined();
+    expect(mocks.rpc.sendRawTransaction).not.toHaveBeenCalled();
+  });
+
+  it('Safe 迁移发现明确失败事件，先撤销成功展示，再独立对账', async () => {
+    const { history } = await import('../../background/executor');
+    await kvSet('safeProposals', [old]);
+    await put(STORES.executions, outer);
+    mocks.rpc.ethCall.mockResolvedValue(wordHex(1));
+    mocks.rpc.getReceipt.mockResolvedValue({ ...receipt, logs: [log(id, false)] });
+    await refreshProposals(v, net, 1n);
+    expect((await history())[0]?.business?.businessStatus).toBe('pending');
+    await refreshProposals(v, net, 1n);
+    expect((await history())[0]?.business?.businessStatus).toBe('failed');
+  });
+
+  it('旧回执离线独立退避，后续新提案立即完成', async () => {
+    const { resumeSafeExecutions } = await import('../../background/safe');
+    const second = { ...p, id: blockHash(34n), execPlanId: 'second', execTxHash: '0xef' };
+    await kvSet('safeVaults', [v]);
+    await kvSet('safeProposals', [old, second]);
+    await put(STORES.executions, outer);
+    await put(STORES.executions, { ...outer, planId: 'second', safeProposalId: second.id, txHash: '0xef' });
+    mocks.rpc.ethCall.mockResolvedValue(wordHex(2));
+    mocks.rpc.getReceipt.mockImplementation(async (_, hash) => {
+      if (hash === '0xcd') throw new Error('archive offline');
+      return { ...receipt, transactionHash: '0xef', logs: [log(second.id)] };
+    });
+    for (let i = 0; i < 3; i++) await resumeSafeExecutions();
+    expect(mocks.rpc.getReceipt.mock.calls.map(([, hash]) => hash)).toEqual(['0xef', '0xcd']);
+    expect(await kvGet('safeProposals')).toMatchObject([{ paymentRetryAt: expect.any(Number) }, { status: 'executed' }]);
+  });
+
+  it('旧版无隔离原因的提案保留隔离，补齐外层与事件证据后恢复', async () => {
+    const { reviewReceipt } = await import('../../background/safe');
+    const { ALLOWED } = await import('../../lib/messages');
+    expect(ALLOWED['wallet-ui'].has('safeReviewReceipt')).toBe(true);
+    expect(ALLOWED.popup.has('safeReviewReceipt')).toBe(false);
+    await kvSet('safeVaults', [v]);
+    await kvSet('safeProposals', [{ ...p, unverified: true }]);
+    await put(STORES.executions, { ...outer, status: 'submitted', finalityCheck: undefined, blockNumber: undefined, blockHash: undefined });
+    mocks.rpc.ethCall.mockResolvedValue(wordHex(0));
+    expect(await reviewReceipt(id)).toEqual({ verified: false });
+    expect(await kvGet('safeProposals')).toMatchObject([{ status: 'executing', unverified: true }]);
+    await put(STORES.executions, outer);
+    mocks.rpc.ethCall.mockResolvedValue(wordHex(1));
+    mocks.rpc.getReceipt.mockResolvedValue({ ...receipt, logs: [log(id)] });
+    expect(await reviewReceipt(id)).toEqual({ verified: true });
+    expect(mocks.rpc.getBalance).not.toHaveBeenCalled();
+    expect(await kvGet('safeProposals')).toMatchObject([{ status: 'executed' }]);
+    expect(mocks.rpc.sendRawTransaction).not.toHaveBeenCalled();
+  });
+
+  it.each(['spent', 'available', 'possibly-sent'])('Safe 内部失败后的重试占用：%s', async mode => {
+    const { reservesNonce } = await import('../../lib/execution-state');
+    await kvSet('safeProposals', [{ ...old, status: 'failed', execPayment: undefined }]);
+    await put(STORES.executions, outer);
+    await put(STORES.executions, execution({ planId: 'retry', nonce: 1, status: 'signed', txHash: '0xef', safeProposalId: id, counterparty: A,
+      raw: `0x02dc010101010194${A.slice(2)}8080`, broadcast: mode === 'possibly-sent' ? undefined : { phase: 'prepared', sequence: 0, at: 1 } }));
+    mocks.rpc.getLatestNonce.mockResolvedValue(1n);
+    mocks.rpc.ethCall.mockResolvedValue(wordHex(mode === 'available' ? 0 : 1));
+    for (let i = 0; i < 3; i++) await pollExecutions();
+    const retry = (await get<Execution>(STORES.executions, 'retry'))!;
+    expect(reservesNonce(retry, 1, A)).toBe(mode !== 'spent');
+    if (mode === 'spent') expect(retry).toMatchObject({ status: 'failed', raw: '0x', broadcast: { phase: 'superseded' } });
+    expect(mocks.rpc.sendRawTransaction).not.toHaveBeenCalled();
+  });
+
+  it('Safe 只向完成验权的健康节点发送', async () => {
+    const rpcUrls = ['https://lag359.invalid', 'https://new359.invalid'];
+    await kvSet(KV.networks, [{ ...net, rpcUrls }]);
+    await kvSet('safeVaults', [v]);
+    await kvSet('safeProposals', [{ ...p, id: '0xaa', signatures: [{ owner: B, signature: '0xab' }] }]);
+    await put(STORES.executions, execution({ safeProposalId: '0xaa', counterparty: A, status: 'signed',
+      raw: `0x02dc010101010194${A.slice(2)}8080`, broadcast: { phase: 'prepared', sequence: 0, at: 1 } }));
+    mocks.rpc.blockNumber.mockImplementation(async n => n.rpcUrls[0] === rpcUrls[0] ? 10n : 200n);
+    mocks.rpc.ethCall.mockResolvedValueOnce(ownerList(B)).mockResolvedValueOnce(wordHex(1))
+      .mockResolvedValueOnce(ownerList(B)).mockResolvedValueOnce(wordHex(1)).mockResolvedValueOnce(wordHex(0))
+      .mockResolvedValueOnce('0x1626ba7e' + '0'.repeat(56)).mockResolvedValueOnce(ownerList(B)).mockResolvedValueOnce(wordHex(1)).mockResolvedValueOnce(wordHex(0));
+    await pollExecutions();
+    expect(mocks.rpc.ethCall.mock.calls).toHaveLength(9);
+    expect(mocks.rpc.ethCall.mock.calls.every(([n]) => n.rpcUrls[0] === rpcUrls[1])).toBe(true);
+    expect(mocks.rpc.sendRawTransaction).toHaveBeenCalledWith({ ...net, rpcUrls: [rpcUrls[1]] }, expect.any(String));
+  });
+
+  it('并发中的 prepared 不能被当成已终止并告知网站可重试', async () => {
+    const { broadcastResult } = await import('../../lib/execution-state');
+    const row = execution({ status: 'signed', broadcast: { phase: 'prepared', sequence: 0, at: 1 } });
+    expect(broadcastResult(row)).toBe('unknown');
+    expect(broadcastResult({ ...row, status: 'failed', raw: '0x' })).toBe('blocked');
+  });
+
+  it.each(['blocked', 'unknown', 'accepted'])('DApp 发送结果：%s', async mode => {
+    const { handleDapp } = await import('../../background/dapp');
+    const origin = 'https://wallet-test.invalid';
+    await put(STORES.connections, { origin, accounts: [A], networkId: net.id, connectedAt: 1, grantId: 'grant' });
+    const result = handleDapp({ origin, topFrame: true, kind: 'dapp' }, 'eth_sendTransaction', [{ from: A, to: B, value: '0x1' }])
+      .catch(e => e);
+    await expect.poll(() => vi.mocked(chrome.windows.create).mock.calls.length).toBe(1);
+    const plan = (await getAll<TxPlan>(STORES.plans))[0]!;
+    if (mode === 'blocked') mocks.rpc.getChainId.mockRejectedValue(new Error('offline'));
+    if (mode === 'unknown') mocks.rpc.sendRawTransaction.mockRejectedValue(new Error('timeout'));
+    const approved = await approve(plan.planId, plan.digest, { kind: 'password', password: 'test-password' });
+    expect(approved.broadcastPhase).toBe(mode);
+    if (mode === 'accepted') expect(await result).toBe('0xcd');
+    else expect(await result).toMatchObject({ code: mode === 'blocked' ? -32003 : -32000 });
+    if (mode === 'blocked') {
+      mocks.rpc.getChainId.mockResolvedValue(1);
+      await pollExecutions();
+      expect(mocks.rpc.sendRawTransaction).not.toHaveBeenCalled();
+    }
+  });
+});
+
 it('后台重启恢复原会话，忽略过时锁定通知，发现签名端身份漂移立即失效', async () => {
   vi.resetModules();
   const epoch = await import('../../lib/wallet-epoch');
@@ -2291,4 +2457,25 @@ describe('广播、确认上下文和重组恢复', () => {
       expect(broadcastLabel('unknown', 'blocked')).toBe('Broadcast blocked');
     } finally { setLang('zh'); }
   });
+});
+
+it('后台模块重载后仍保留分歧；一致后再次重载也不能回退高度', async () => {
+  const network = { ...net, rpcUrls: ['https://cold1.invalid', 'https://cold2.invalid'] };
+  mocks.rpc.blockNumber.mockResolvedValue(200n);
+  mocks.rpc.blockHeader.mockImplementation(async (n, h) => ({
+    number: h, hash: blockHash(n.rpcUrls[0] === network.rpcUrls[0] ? 99n : 88n),
+  }));
+  const initial = await import('../../background/finality');
+  await expect(initial.chainSnapshot(network)).rejects.toThrow('CHAIN_REORG');
+  vi.resetModules();
+  const restarted = await import('../../background/finality');
+  mocks.rpc.getChainId.mockImplementation(async url => url === network.rpcUrls[0] ? 56 : 1);
+  await expect(restarted.chainSnapshot(network)).rejects.toThrow('CHAIN_REORG');
+  mocks.rpc.getChainId.mockResolvedValue(1);
+  mocks.rpc.blockHeader.mockImplementation(async (_, h) => ({ number: h, hash: blockHash(BigInt(h)) }));
+  expect((await restarted.chainSnapshot(network)).head).toBe(200n);
+  vi.resetModules();
+  const again = await import('../../background/finality');
+  mocks.rpc.blockNumber.mockResolvedValue(10n);
+  await expect(again.chainSnapshot(network)).rejects.toThrow('RPC_BEHIND');
 });
