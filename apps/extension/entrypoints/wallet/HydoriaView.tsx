@@ -1,5 +1,5 @@
 // Hydoria 公链：资产（四个资金域）、转账与跨域移动、记录、开发者（网络配置、链身份、接入说明）。
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { call } from '@/lib/client';
 import { DOMAIN_LABEL, HYDO_DECIMALS, type HydoriaNetwork } from '@/lib/hydoria';
 import { NATIVE_REJECT_TEXT } from '@/lib/hydoria-text';
@@ -141,13 +141,28 @@ export interface SendPreset {
   domain: 'spot' | 'perp' | 'evm';
 }
 
-export function HydoriaSend({ account, net, preset }: { account: number; net?: HydoriaNetwork; preset?: Partial<SendPreset> }) {
-  const [from, setFrom] = useState<'native' | 'spot' | 'perp' | 'evm'>('native');
+export interface HydoriaDraft extends SendPreset {
+  account: number;
+  address: string;
+  from: 'native' | 'spot' | 'perp' | 'evm';
+  to: string;
+  amount: string;
+}
+
+export function HydoriaSend({ account, address, net, preset, onDraft }: {
+  account: number; address: string; net?: HydoriaNetwork; preset?: Partial<HydoriaDraft>;
+  onDraft: (draft: HydoriaDraft | undefined) => void;
+}) {
+  const [from, setFrom] = useState<HydoriaDraft['from']>(preset?.from ?? 'native');
   const [op, setOp] = useState<SendPreset['op']>(preset?.op ?? 'transfer');
   const source = op === 'transfer' ? 'native' : from;
   const [domain, setDomain] = useState<SendPreset['domain']>(preset?.domain ?? 'spot');
-  const [to, setTo] = useState('');
-  const [amount, setAmount] = useState('');
+  const [to, setTo] = useState(preset?.to ?? '');
+  const [amount, setAmount] = useState(preset?.amount ?? '');
+  useEffect(() => {
+    if (!net) onDraft(to || amount || op === 'move' ? { account, address, from, op, domain, to, amount } : undefined);
+  }, [net, account, address, from, op, domain, to, amount, onDraft]);
+  const missingRpc = source === 'evm' && !!net && !net.evmRpc;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>();
   const [msg, setMsg] = useState('');
@@ -178,7 +193,7 @@ export function HydoriaSend({ account, net, preset }: { account: number; net?: H
           <label>{tr('资金来源')}</label>
           <select data-testid="hydoria-from" value={from} onChange={e => { setFrom(e.target.value as typeof from); resetFields(); }}>
             {(['native', 'spot', 'perp'] as const).map(d => <option value={d} key={d}>{DOMAIN_LABEL[d]}</option>)}
-            {(!net || net.evmRpc) && <option value="evm">EVM</option>}
+            {(!net || net.evmRpc || from === 'evm') && <option value="evm" disabled={!!net && !net.evmRpc}>EVM</option>}
           </select>
           {from !== 'native' ? <p>{DOMAIN_LABEL[from]} → {DOMAIN_LABEL.native}</p> : <>
           <label>{tr('从 Native 移到##label')}</label>
@@ -204,11 +219,11 @@ export function HydoriaSend({ account, net, preset }: { account: number; net?: H
           setAmount(formatUnits(available > 0n ? available : 0n, HYDO_DECIMALS));
         }}>{tr('全部')}</button>}
       </div>
-      <p className="muted small">{!net ? tr('可先填写金额和地址，连接网络后才能确认交易。') : source === 'evm' ? tr('需支付 EVM gas，请在 EVM 网络查看交易记录。') : tr('提交到 {gateway}。', { gateway: net.gateway })}</p>
+      <p className="muted small">{missingRpc ? tr('未配置 EVM RPC') : !net ? tr('可先填写金额和地址，连接网络后才能确认交易。') : source === 'evm' ? tr('需支付 EVM gas，请在 EVM 网络查看交易记录。') : tr('提交到 {gateway}。', { gateway: net.gateway })}</p>
       {source === 'native' && ov.data && <p className="small" data-testid="native-gas">{ov.data.maxGas ? tr('最高手续费') + ' · ' + formatUnits(BigInt(ov.data.maxGas), 18) + ' HYDO' : tr('Native Gas 策略不可用、已变化或超出钱包上限，请刷新后重试')}</p>}
       <div className="row">
-        <button className="primary" disabled={!net || busy || !!ov.error || ov.data?.mode !== 'single' || (source === 'native' && !ov.data.maxGas) || !amount || (op === 'transfer' && !to)} data-testid="hydoria-submit" onClick={async () => {
-          if (!net) return;
+        <button className="primary" disabled={!net || missingRpc || busy || !!ov.error || ov.data?.mode !== 'single' || (source === 'native' && !ov.data.maxGas) || !amount || (op === 'transfer' && !to)} data-testid="hydoria-submit" onClick={async () => {
+          if (!net || missingRpc) return;
           setBusy(true);
           setErr(undefined);
           setMsg('');
@@ -334,7 +349,7 @@ export function HydoriaAddNetwork({ onAdded }: { onAdded: (n: HydoriaNetwork) =>
   );
 }
 
-export function HydoriaDev({ data, onChanged, onAdded }: { data: HydoriaNetworksData; onChanged: () => void; onAdded: () => void }) {
+export function HydoriaDev({ data, onChanged, onAdded }: { data: HydoriaNetworksData; onChanged: () => void; onAdded: (n: HydoriaNetwork) => void }) {
   const [err, setErr] = useState<unknown>();
   const [copied, setCopied] = useState('');
   return (
@@ -361,7 +376,7 @@ export function HydoriaDev({ data, onChanged, onAdded }: { data: HydoriaNetworks
         );
       })}
       <ErrorText error={err} />
-      <HydoriaAddNetwork onAdded={() => { onChanged(); onAdded(); }} />
+      <HydoriaAddNetwork onAdded={(n) => { onChanged(); onAdded(n); }} />
       <details className="card small">
         <summary><b>{tr('开发者接入')}</b></summary>
         <ul>
