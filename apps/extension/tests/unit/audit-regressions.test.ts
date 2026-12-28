@@ -1,4 +1,4 @@
-import { bumpWalletEpoch } from '../../lib/wallet-epoch';
+import { walletContext, bumpWalletEpoch } from '../../lib/wallet-epoch';
 import 'fake-indexeddb/auto';
 import * as workerThreads from 'node:worker_threads';
 import { createHash } from 'node:crypto';
@@ -16,13 +16,15 @@ import { setLang } from '../../lib/i18n';
 import { getSettings, setSettings } from '../../background/settings';
 import { summarizeExecution } from '../../background/tools';
 
-const mocks = vi.hoisted(() => ({ signer: vi.fn(), rpc: {
+const mocks = vi.hoisted(() => ({ signer: vi.fn(), status: vi.fn(), host: vi.fn(), rpc: {
+  getCode: vi.fn(), ethCall: vi.fn(),
   getPendingNonce: vi.fn(), getBalance: vi.fn(), suggestFees: vi.fn(), estimateGas: vi.fn(),
   sendRawTransaction: vi.fn(), getReceipt: vi.fn(), getTransaction: vi.fn(), getLatestNonce: vi.fn(), blockNumber: vi.fn(),
 } }));
-vi.mock('../../background/signer-host', () => ({ signer: mocks.signer, signerStatus: async () => ({ unlocked: true }) }));
+vi.mock('../../background/signer-host', () => ({ signer: mocks.signer, hasOffscreen: mocks.host, signerStatus: mocks.status }));
 vi.mock('../../lib/rpc', async (original) => ({ ...await original<object>(), ...mocks.rpc }));
 vi.mock('../../lib/core', () => ({ loadCore: async () => ({
+  safe_encode_signatures: () => '0x', safe_exec_calldata: () => '0x',
   evm_checksum_address: (s: string) => s,
   evm_build_unsigned: (s: string) => s,
   evm_plan_digest: (s: string) => JSON.parse(s).planId,
@@ -64,6 +66,8 @@ beforeEach(async () => {
   vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({})), getURL: (s: string) => s }, windows: { create: vi.fn(async () => ({ id: 1 })) } });
   for (const s of Object.values(STORES)) await clear(s);
   vi.resetAllMocks();
+  mocks.status.mockResolvedValue({ unlocked: true });
+  mocks.host.mockResolvedValue(false);
   clearBtcOverviewCache();
   await kvSet(KV.accounts, [{ index: 0, address: A, label: 'A' }]);
   await kvSet(KV.networks, [net]);
@@ -76,6 +80,7 @@ beforeEach(async () => {
   mocks.rpc.getTransaction.mockResolvedValue(null);
   mocks.rpc.getLatestNonce.mockResolvedValue(0n);
   mocks.signer.mockImplementation(async (m) => {
+    if (m.op === 'lock') return { unlocked: false };
     if (m.op === 'addresses') return { addresses: [A] };
     if (m.op === 'backupMac') return { mac: fakeMac(m.data) };
     if (m.op === 'seal') return { sealed: m.plaintext };
@@ -276,6 +281,7 @@ it('审计 9：派生失败关闭临时会话，已有配置不被修改', async
   const text = await backup({ pqCredentials: [{ suite: 'test-suite', account: 0 }] });
   await kvSet('preserve', 'original');
   mocks.signer.mockImplementation(async (m) => {
+    if (m.op === 'lock') return { unlocked: false };
     if (m.op === 'addresses') return { addresses: [A] };
     if (m.op === 'pqPublicKey') throw new Error('DERIVATION_FAILED');
     if (m.op === 'backupMac') return { mac: fakeMac(m.data) };
@@ -814,7 +820,7 @@ it('AI 服务即使忽略取消，旧响应也不会继续调用工具或写入�
 
 it('切换钱包立即取消尚未完成的交易确认', async () => {
   const { openConfirm } = await import('../../background/plans');
-  const { done } = await openConfirm('previous-wallet');
+  const { done } = await openConfirm(plan('previous-wallet'), walletContext().born);
   bumpWalletEpoch();
   await expect(done).rejects.toThrow('WALLET_CHANGED');
 });
@@ -829,4 +835,165 @@ it('钱包切换时失效的 DApp 弹窗不能再授权', async () => {
   bumpWalletEpoch();
   await expect(pending).rejects.toMatchObject({ code: 4900 });
   await expect(answerConnect(id, true, 0)).rejects.toThrow('UNKNOWN_REQUEST');
+});
+
+describe('跨异步边界的 WalletContext', () => {
+  it('读取 BTC 地址簿后切换钱包，不再派生或返回收款地址', async () => {
+    mocks.status.mockImplementationOnce(async () => {
+      bumpWalletEpoch();
+      return { unlocked: true };
+    });
+    await expect(btcReceiveOffline()).rejects.toThrow('WALLET_CHANGED');
+    expect(mocks.signer).not.toHaveBeenCalled();
+    expect(await kvGet(KV.btcAddresses)).toBeUndefined();
+  });
+
+  it('等待 Safe nonce 时切换钱包，不为新付款人创建计划', async () => {
+    const { executeProposal } = await import('../../background/safe');
+    await kvSet('safeVaults', [{ address: A, chainId: 1, networkId: net.id, threshold: 1 }]);
+    await kvSet('safeProposals', [{ id: 'p', vault: A, chainId: 1, status: 'collecting', signatures: [{}], tx: { nonce: '0' } }]);
+    mocks.rpc.ethCall.mockImplementationOnce(async () => {
+      bumpWalletEpoch();
+      return '0x' + '0'.repeat(64);
+    });
+    await expect(executeProposal('p', 0)).rejects.toThrow('WALLET_CHANGED');
+    expect(mocks.rpc.getPendingNonce).not.toHaveBeenCalled();
+    expect(await getAll(STORES.plans)).toEqual([]);
+  });
+
+  it('旧报告不能读取新钱包的 AI 服务并发出请求', async () => {
+    const { maybeNarrate } = await import('../../background/ai');
+    const ctx = walletContext();
+    bumpWalletEpoch();
+    await setSettings({ aiNarrative: true });
+    await kvSet(KV.aiConfig, { provider: 'openai', baseUrl: 'https://ai.invalid', model: 'test' });
+    vi.stubGlobal('fetch', vi.fn());
+    await expect(maybeNarrate({ feeWei: '1', balanceChanges: [], allowanceChanges: [] } as NonNullable<Execution['report']>, ctx)).rejects.toThrow('WALLET_CHANGED');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('BTC 轮询收到旧确认后不得启动新钱包余额扫描', async () => {
+    const { pollBtc } = await import('../../background/btc');
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      bumpWalletEpoch();
+      return Response.json({ confirmed: true, block_height: 1 });
+    }));
+    await expect(pollBtc(execution({ chain: 'btc', networkId: 'btc:bitcoin' }))).rejects.toThrow('WALLET_CHANGED');
+    expect(mocks.status).not.toHaveBeenCalled();
+  });
+
+  it('DApp 账户查询中切换钱包，不能沿用旧连接签名', async () => {
+    const { handleDapp } = await import('../../background/dapp');
+    const settings = await import('../../background/settings');
+    const origin = 'https://site.invalid';
+    await put(STORES.connections, { origin, accounts: [A], networkId: net.id });
+    vi.spyOn(settings, 'accounts').mockImplementationOnce(async () => {
+      bumpWalletEpoch();
+      return [{ index: 0, address: A, label: 'A' }];
+    });
+    await expect(handleDapp({ origin, topFrame: true, kind: 'dapp' }, 'personal_sign', ['0xab', A])).rejects.toThrow('WALLET_CHANGED');
+    expect(chrome.windows.create).not.toHaveBeenCalled();
+  });
+
+  it('等待计划落库期间切换钱包，不能重新绑定确认窗口', async () => {
+    const { openConfirm } = await import('../../background/plans');
+    const { born } = walletContext();
+    bumpWalletEpoch();
+    await expect(openConfirm(plan('old'), born)).rejects.toThrow('WALLET_CHANGED');
+    expect(chrome.windows.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('签名宿主故障与认证器原子登记', () => {
+  it('锁定无响应时关闭宿主并复核', async () => {
+    const { lock } = await import('../../background/wallet');
+    mocks.signer.mockReturnValueOnce(new Promise(() => {}));
+    mocks.host.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const closeDocument = vi.fn(async () => {});
+    vi.stubGlobal('chrome', { ...chrome, offscreen: { closeDocument } });
+    const pending = lock();
+    await vi.advanceTimersByTimeAsync(5001);
+    await pending;
+    expect(closeDocument).toHaveBeenCalledOnce();
+    expect(mocks.host).toHaveBeenCalledTimes(2);
+  });
+
+  it('宿主仍存在，无法确认锁定时禁止清除密钥库', async () => {
+    const { resetWallet } = await import('../../background/wallet');
+    await kvSet(KV.vault, 'old');
+    mocks.signer.mockRejectedValueOnce(new Error('CHANNEL_CLOSED'));
+    mocks.host.mockResolvedValue(true);
+    vi.stubGlobal('chrome', { ...chrome, offscreen: { closeDocument: vi.fn(async () => {}) } });
+    await expect(resetWallet()).rejects.toThrow('LOCK_UNCONFIRMED');
+    expect(await kvGet(KV.vault)).toBe('old');
+  });
+
+  const credential = { password: 'pw', credentialId: 'credential', spki: 'key' };
+  it('认证器的第二次写入中断时回滚整笔事务并锁定会话', async () => {
+    const { registerAuthenticator } = await import('../../background/wallet');
+    await kvSet(KV.vault, 'old');
+    mocks.signer.mockResolvedValueOnce({ authRecord: 'record' });
+    const original = IDBObjectStore.prototype.put;
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+      const request = original.call(this, value, key);
+      if (key === KV.authenticatorCredentialId) request.onsuccess = () => this.transaction.abort();
+      return request;
+    });
+    await expect(registerAuthenticator(credential, 'extension')).rejects.toThrow();
+    expect(await kvGet(KV.authenticator)).toBeUndefined();
+    expect(await kvGet(KV.authenticatorCredentialId)).toBeUndefined();
+    expect(mocks.signer).toHaveBeenLastCalledWith({ op: 'lock' });
+  });
+
+  it('并发登记仅提交同一组认证记录与凭证 ID', async () => {
+    const { registerAuthenticator } = await import('../../background/wallet');
+    await kvSet(KV.vault, 'old');
+    mocks.signer.mockImplementation(async m => ({ authRecord: 'record-' + m.credentialId }));
+    const results = await Promise.allSettled(['a', 'b'].map(credentialId =>
+      registerAuthenticator({ ...credential, credentialId }, 'extension')));
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+    expect(await kvGet(KV.authenticator)).toBe('record-' + await kvGet(KV.authenticatorCredentialId));
+    expect(mocks.signer).toHaveBeenCalledOnce();
+  });
+});
+
+it('相同地址重新授权后不能继续批准之前连接的计划', async () => {
+  const origin = 'https://site.invalid';
+  await put(STORES.connections, { origin, networkId: net.id, accounts: [A], connectedAt: 2 });
+  const p = plan('old-connect');
+  p.requestedBy = { kind: 'dapp', origin, connectedAt: 1 };
+  await put(STORES.plans, p);
+  await expect(approve(p.planId, p.digest, { kind: 'password', password: 'pw' })).rejects.toThrow('CONNECTION_CHANGED');
+  expect(mocks.signer).not.toHaveBeenCalled();
+});
+
+it('锁定取消会话范围内的 AI 请求，不使钱包身份和本地交易报告失效', async () => {
+  const { maybeNarrate } = await import('../../background/ai');
+  const { lock } = await import('../../background/wallet');
+  await setSettings({ aiNarrative: true });
+  await kvSet(KV.aiConfig, { provider: 'openai', baseUrl: 'https://ai.invalid', model: 'test' });
+  const ctx = walletContext();
+  const report = { feeWei: '1', balanceChanges: [], allowanceChanges: [] } as NonNullable<Execution['report']>;
+  let signal: AbortSignal | undefined;
+  vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
+    signal = init.signal;
+    await lock();
+    return Response.json({ choices: [{ message: { content: 'late' } }] });
+  }));
+  expect(await maybeNarrate(report, ctx)).toBe(report);
+  expect(signal?.aborted).toBe(true);
+  expect(ctx.signal.aborted).toBe(false);
+});
+
+it('Safe 部署在适配器查询期间切换钱包，停止后续成员查询和交易确认', async () => {
+  const { deployVault } = await import('../../background/safe');
+  await kvSet('safeVaults', [{ address: A, chainId: 31337, networkId: net.id, members: [{ adapter: A }, { adapter: B }] }]);
+  mocks.rpc.getCode.mockImplementationOnce(async () => {
+    bumpWalletEpoch();
+    return '0x01';
+  });
+  expect(await deployVault(A, 0)).toEqual({ started: true });
+  expect(await getAll(STORES.plans)).toEqual([]);
+  expect(mocks.rpc.getCode).toHaveBeenCalledOnce();
+  expect(chrome.windows.create).not.toHaveBeenCalled();
 });

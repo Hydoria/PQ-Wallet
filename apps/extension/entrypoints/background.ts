@@ -1,3 +1,4 @@
+import { walletContext, invalidateSession } from '../lib/wallet-epoch';
 // 后台 Service Worker：消息路由、调用方判定、权限检查、任务恢复（架构 §3）。
 // 不持有解锁会话；秘密只在签名 Worker 中。
 import { BUILD_ID } from '@/lib/build';
@@ -25,13 +26,15 @@ export default defineBackground(() => {
 
   async function handle(msg: any, caller: Caller): Promise<unknown> {
     const type = msg?.type;
+    const ctx = type === 'lock' ? undefined : walletContext();
     // 后台生成的文字（风险提示、自检项、报错说明）按用户设置的语言
-    setLang(resolveLang((await getSettings()).language));
+    if (type !== 'lock') setLang(resolveLang((await getSettings()).language));
     if (typeof type !== 'string' || !ALLOWED[caller.kind].has(type)) {
       // DApp 以外的未授权请求记录审计，便于发现同源页面被攻破（威胁模型 TM-27）
       if (caller.kind !== 'dapp') await audit(caller.kind, 'forbidden', String(type).slice(0, 40));
       throw new Error('FORBIDDEN');
     }
+    ctx?.check();
     switch (type) {
       // ---- 钱包状态与生命周期 ----
       case 'state': {
@@ -167,6 +170,7 @@ export default defineBackground(() => {
   }
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg?.type === 'event' && msg.event === 'locked' && sender.url === chrome.runtime.getURL('offscreen.html')) invalidateSession();
     if (msg?.target === 'offscreen' || msg?.type === 'event') return false; // 不是发给后台的
     const caller = classifySender(sender, extBase, chrome.runtime.id);
     handle(msg, caller).then(
@@ -181,7 +185,7 @@ export default defineBackground(() => {
 
   // 系统锁屏或休眠时立即锁定钱包，不等空闲计时器（审计 L-7）。'idle' 权限不触发安装警告。
   chrome.idle?.onStateChanged.addListener((state) => {
-    if (state === 'locked') void wallet.lock();
+    if (state === 'locked') void wallet.lock().catch(() => console.error('LOCK_UNCONFIRMED'));
   });
 
   chrome.windows.onRemoved.addListener((id) => {

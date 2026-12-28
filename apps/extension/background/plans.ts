@@ -6,7 +6,7 @@ import { KV, STORES, audit, get, getAll, getAllByIndex, kvGet, kvSet, put } from
 import { decodeCall } from '../lib/abi';
 import { isHex, utf8ToHex, type Hex } from '../lib/hex';
 import * as rpc from '../lib/rpc';
-import type { Execution, MessagePlan, Plan, RequestSource, Simulation, TxPlan } from '../lib/types';
+import type { DappConnection, Execution, MessagePlan, Plan, RequestSource, Simulation, TxPlan } from '../lib/types';
 import { accounts, getNetwork } from './settings';
 import { signer } from './signer-host';
 import { submitExecution } from './executor';
@@ -148,7 +148,7 @@ async function buildTx(p: TxProposal): Promise<{ planId: string; done: Promise<s
   };
   await put(STORES.plans, plan, undefined, born);
   await audit(sourceKey(p.source), 'proposeTx', `${planId} to=${p.to}`);
-  return { planId, done: (await openConfirm(planId)).done };
+  return { planId, done: (await openConfirm(plan, born)).done };
 }
 
 export interface MessageProposal {
@@ -204,12 +204,26 @@ async function buildMessage(p: MessageProposal): Promise<{ planId: string; done:
   };
   await put(STORES.plans, plan, undefined, born);
   await audit(sourceKey(p.source), 'proposeMessage', `${planId} ${p.messageKind}`);
-  return { planId, done: (await openConfirm(planId)).done };
+  return { planId, done: (await openConfirm(plan, born)).done };
+}
+
+async function checkConnection(plan: Plan) {
+  const source = plan.requestedBy;
+  if (source.kind !== 'dapp') return;
+  const conn = source.origin && await get<DappConnection>(STORES.connections, source.origin);
+  if (!conn || source.connectedAt === undefined || conn.connectedAt !== source.connectedAt ||
+      !conn.accounts.some(a => a.toLowerCase() === plan.from.toLowerCase()) ||
+      (plan.kind !== 'hydoria-native' && conn.networkId !== plan.networkId)) {
+    throw new Error('CONNECTION_CHANGED');
+  }
 }
 
 /** 打开确认窗口。返回包装对象：直接返回 Promise 会被 async 展开，导致调用方一直等到用户批准。 */
-export async function openConfirm(planId: string): Promise<{ done: Promise<string> }> {
-  const signal = walletSignal(walletEpoch());
+export async function openConfirm(plan: Plan, born: number): Promise<{ done: Promise<string> }> {
+  const { planId } = plan;
+  checkWallet(born);
+  await checkConnection(plan);
+  const signal = walletSignal(born);
   const done = new Promise<string>((resolve, reject) => waiters.set(planId, { resolve, reject }));
   const cancel = () => {
     waiters.get(planId)?.reject(new Error('WALLET_CHANGED'));
@@ -219,14 +233,20 @@ export async function openConfirm(planId: string): Promise<{ done: Promise<strin
   const cleanup = () => signal.removeEventListener('abort', cancel);
   void done.then(cleanup, cleanup);
   done.catch(() => {}); // 调用方可能不等待结果（AI、自定义页面），避免未处理的拒绝
-  const w = await chrome.windows.create({
-    url: chrome.runtime.getURL(`/confirm.html?plan=${planId}`),
-    type: 'popup',
-    width: 460,
-    height: 720,
-    focused: true,
-  });
-  if (w?.id !== undefined) windows.set(w.id, planId);
+  try {
+    const w = await chrome.windows.create({
+      url: chrome.runtime.getURL(`/confirm.html?plan=${planId}`),
+      type: 'popup',
+      width: 460,
+      height: 720,
+      focused: true,
+    });
+    checkWallet(born);
+    if (w?.id !== undefined) windows.set(w.id, planId);
+  } catch (error) {
+    cancel();
+    throw error;
+  }
   return { done };
 }
 
@@ -281,6 +301,7 @@ async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown)
     await put(STORES.plans, p);
     throw new Error('PLAN_EXPIRED');
   }
+  await checkConnection(p);
   if (planDigest !== p.digest) throw new Error('DIGEST_MISMATCH');
   if (!proof || typeof proof !== 'object') throw new Error('PROOF_REQUIRED');
   const pr = proof as Record<string, unknown>;

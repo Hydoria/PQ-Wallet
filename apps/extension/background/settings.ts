@@ -47,11 +47,11 @@ export async function setSettings(patch: Partial<Settings>): Promise<Settings> {
     const previous = await getSettings();
     const next = settingsWithPatch(previous, patch, await allNetworks());
     const changed = previous.idleMinutes !== next.idleMinutes;
-    if (changed) await signer({ op: 'setIdle', idleMs: next.idleMinutes * 60_000 });
     try {
+      if (changed) await signer({ op: 'setIdle', idleMs: next.idleMinutes * 60_000 });
       await kvSet(KV.settings, next, born);
     } catch (error) {
-      if (changed) await signer({ op: 'lock' }).catch(() => {});
+      if (changed) await (await import('./wallet')).lock();
       throw error;
     }
     return next;

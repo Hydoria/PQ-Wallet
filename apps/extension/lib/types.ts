@@ -31,6 +31,7 @@ export interface Token {
 
 /** 请求来源：由宿主判定，不取请求自报值（TM-01）。 */
 export interface RequestSource {
+  connectedAt?: number;
   kind: 'wallet-ui' | 'chat' | 'custom-page' | 'dapp';
   origin?: string;
   /** 例如页面标题或 DApp 名称，只作展示，不可信 */
