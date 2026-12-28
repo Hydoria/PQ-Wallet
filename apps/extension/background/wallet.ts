@@ -17,7 +17,7 @@ export async function walletState() {
   const st = exists ? await signerStatus() : { unlocked: false, hasAuthenticator: false };
   return {
     exists,
-    unlocked: exists && observeSession(st.unlocked, ticket),
+    unlocked: exists && observeSession(st.unlocked, ticket, st.sessionId),
     hasAuthenticator: !!(await kvGet<string>(KV.authenticator)),
     backupConfirmed: !!(await kvGet<boolean>(KV.backupConfirmed)),
     accounts: await accounts(),
@@ -115,11 +115,11 @@ export async function unlockHost(payload: Record<string, unknown>, ticket: numbe
   invalidateSession();
   const attempt = lockTicket();
   const reply = await signer({ ...payload, op: 'unlock' });
-  if (attempt !== lockTicket() || reply?.unlocked !== true) {
+  if (attempt !== lockTicket() || reply?.unlocked !== true || !reply.sessionId) {
     await lock();
     throw new Error('LOCKED');
   }
-  confirmSession(attempt);
+  confirmSession(attempt, reply.sessionId);
   return attempt;
 }
 

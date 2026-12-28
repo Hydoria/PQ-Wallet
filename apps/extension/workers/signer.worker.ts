@@ -11,6 +11,7 @@ type SessionT = import('../wasm-pkg/bindings_wasm.js').Session;
 
 let core: Core | null = null;
 let session: SessionT | null = null;
+let sessionId: string | undefined;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let idleMs = 15 * 60_000;
 
@@ -18,12 +19,13 @@ let idleMs = 15 * 60_000;
 const KDF = { m: 64 * 1024, t: 3, p: 1 };
 
 function lock(notify = true) {
-  const hadSession = !!session;
+  const previous = sessionId;
+  sessionId = undefined;
   session?.free();
   session = null;
   if (idleTimer) clearTimeout(idleTimer);
   idleTimer = null;
-  if (notify && hadSession) (self as unknown as Worker).postMessage({ event: 'locked' });
+  if (notify && previous) (self as unknown as Worker).postMessage({ event: 'locked', sessionId: previous });
 }
 
 let lastActivity = 0;
@@ -44,8 +46,8 @@ function rand(n: number): Uint8Array {
   return crypto.getRandomValues(new Uint8Array(n));
 }
 
-function need(): SessionT {
-  if (!session) throw new Error('LOCKED');
+function need(expected: unknown): SessionT {
+  if (!session || !sessionId || sessionId !== expected) throw new Error('LOCKED');
   touch();
   return session;
 }
@@ -54,7 +56,7 @@ async function handle(m: any): Promise<object> {
   core ??= await loadCore();
   switch (m.op) {
     case 'status':
-      return { unlocked: !!session, hasAuthenticator: session?.has_authenticator() ?? false };
+      return { sessionId, unlocked: !!session, hasAuthenticator: session?.has_authenticator() ?? false };
     case 'create': {
       const c = core.vault_create(m.password, rand(60), KDF.m, KDF.t, KDF.p);
       const out = { vault: b64(c.vault), mnemonic: c.mnemonic };
@@ -69,17 +71,18 @@ async function handle(m: any): Promise<object> {
       return { vault };
     }
     case 'unlock': {
-      const wasUnlocked = !!session;
+      const previous = sessionId;
       lock(false);
       if (typeof m.idleMs === 'number' && m.idleMs >= 60_000 && m.idleMs <= 4 * 3600_000) idleMs = m.idleMs;
       try {
         session = core.Session.unlock(fromB64(m.vault), m.password, m.authRecord ? fromB64(m.authRecord) : new Uint8Array());
       } catch (error) {
-        if (wasUnlocked) (self as unknown as Worker).postMessage({ event: 'locked' });
+        if (previous) (self as unknown as Worker).postMessage({ event: 'locked', sessionId: previous });
         throw error;
       }
+      sessionId = crypto.randomUUID();
       touch();
-      return { unlocked: true, hasAuthenticator: session.has_authenticator() };
+      return { sessionId, unlocked: true, hasAuthenticator: session.has_authenticator() };
     }
     case 'setIdle':
       if (!Number.isInteger(m.idleMs) || m.idleMs < 60_000 || m.idleMs > 4 * 3600_000) throw new Error('BAD_IDLE');
@@ -90,46 +93,46 @@ async function handle(m: any): Promise<object> {
       lock();
       return { unlocked: false };
     case 'addresses': {
-      const s = need();
+      const s = need(m.sessionId);
       const idx: number[] = Array.isArray(m.indices) ? m.indices.slice(0, 50) : [0];
       return { addresses: idx.map((i) => s.evm_address(i)) };
     }
     case 'register': {
-      const s = need();
+      const s = need(m.sessionId);
       const rec = s.register_authenticator(m.password, fromB64(m.credentialId), fromB64(m.spki), m.origin);
       return { authRecord: b64(rec) };
     }
     case 'markUsed': {
-      const s = need();
+      const s = need(m.sessionId);
       for (const d of m.digests ?? []) s.mark_used(d);
       return { ok: true };
     }
     case 'signTx': {
-      const s = need();
+      const s = need(m.sessionId);
       const raw = s.sign_evm_transaction(JSON.stringify(m.plan), JSON.stringify(m.approval), BigInt(m.now));
       return { raw, authRecord: b64(s.authenticator_record()) };
     }
     case 'signMessage': {
-      const s = need();
+      const s = need(m.sessionId);
       const signature = s.sign_evm_message(JSON.stringify(m.plan), JSON.stringify(m.approval), BigInt(m.now));
       return { signature, authRecord: b64(s.authenticator_record()) };
     }
     case 'btcPlanPsbt':
-      return { psbt: need().btc_plan_psbt(JSON.stringify(m.plan)) };
+      return { psbt: need(m.sessionId).btc_plan_psbt(JSON.stringify(m.plan)) };
     case 'btcPsbtImport':
-      return JSON.parse(need().btc_psbt_import(m.psbt, m.network));
+      return JSON.parse(need(m.sessionId).btc_psbt_import(m.psbt, m.network));
     case 'btcAddresses':
-      return { addresses: JSON.parse(need().btc_addresses(m.network, m.account, m.kind, m.change, m.start, m.count)) };
+      return { addresses: JSON.parse(need(m.sessionId).btc_addresses(m.network, m.account, m.kind, m.change, m.start, m.count)) };
     case 'signBtc': {
-      const s = need();
+      const s = need(m.sessionId);
       const r = JSON.parse(s.sign_btc_transaction(JSON.stringify(m.plan), JSON.stringify(m.approval), BigInt(m.now), rand(32)));
       return { raw: r.raw, txid: r.txid, authRecord: b64(s.authenticator_record()) };
     }
     // 封装 v2（审计 L-4、L-5）：context 把密文绑定到具体记录（例如对话 ID）；读到旧格式时 legacy 为 true，宿主应重新封装
     case 'seal':
-      return { sealed: b64(need().seal(m.label, String(m.context ?? ''), new TextDecoder().decode(fromB64(m.plaintext)), rand(12))) };
+      return { sealed: b64(need(m.sessionId).seal(m.label, String(m.context ?? ''), new TextDecoder().decode(fromB64(m.plaintext)), rand(12))) };
     case 'open': {
-      const s = need();
+      const s = need(m.sessionId);
       const text = s.open(m.label, String(m.context ?? ''), fromB64(m.sealed));
       return { plaintext: b64(new TextEncoder().encode(text)), legacy: s.last_open_legacy() };
     }
@@ -149,14 +152,14 @@ async function handle(m: any): Promise<object> {
       }
     }
     case 'backupMac':
-      return { mac: need().backup_mac(new TextEncoder().encode(String(m.data ?? ''))) };
+      return { mac: need(m.sessionId).backup_mac(new TextEncoder().encode(String(m.data ?? ''))) };
     case 'exportMnemonic':
-      return { mnemonic: need().export_mnemonic(m.password) };
+      return { mnemonic: need(m.sessionId).export_mnemonic(m.password) };
     case 'safeOwnerPublic':
-      return JSON.parse(need().safe_owner_public(Number(m.index) >>> 0));
+      return JSON.parse(need(m.sessionId).safe_owner_public(Number(m.index) >>> 0));
     case 'safeFindMember': {
       // 在前 max 个成员序号里找出与给定 ECDSA 地址之一相同的本机成员密钥
-      const s = need();
+      const s = need(m.sessionId);
       const want = new Set<string>((m.ecdsa ?? []).map((x: string) => String(x).toLowerCase()));
       const max = Math.min(Number(m.max) || 20, 256);
       for (let i = 0; i < max; i++) {
@@ -168,14 +171,14 @@ async function handle(m: any): Promise<object> {
     case 'safeRecovery':
       return JSON.parse(core.safe_recovery_member(rand(32)));
     case 'signSafe': {
-      const s = need();
+      const s = need(m.sessionId);
       const signature = s.sign_safe_owner(JSON.stringify(m.plan), JSON.stringify(m.approval), BigInt(m.now), rand(32));
       return { signature, authRecord: b64(s.authenticator_record()) };
     }
     case 'entropyBits':
-      return { bits: need().entropy_bits() };
+      return { bits: need(m.sessionId).entropy_bits() };
     case 'pqPublicKey':
-      return { publicKey: b64(need().pq_public_key(m.suite, m.account, m.existing === true)) };
+      return { publicKey: b64(need(m.sessionId).pq_public_key(m.suite, m.account, m.existing === true)) };
     default:
       return { error: 'UNKNOWN_OP' };
   }

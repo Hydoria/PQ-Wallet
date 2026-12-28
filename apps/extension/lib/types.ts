@@ -80,6 +80,7 @@ export interface PlanBase {
 }
 
 export interface TxPlan extends PlanBase {
+  safeProposalId?: Hex;
   kind: 'evm-tx';
   unsignedTx: Hex;
   /** 资产元数据（代币转账时显示单位），来自用户已添加的代币表 */
@@ -241,6 +242,7 @@ export interface SafeProposal {
   requestedBy: RequestSource;
   unverified?: boolean;
   execTxHash?: Hex;
+  execPlanId?: string;
   /** 与 Safe 交易服务的同步状态（只在有官方服务的网络上） */
   service?: { synced: boolean; at: number; error?: string };
   /** 换成员提案：执行后用新成员替换旧适配器 */

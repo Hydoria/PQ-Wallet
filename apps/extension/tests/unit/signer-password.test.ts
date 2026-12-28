@@ -10,10 +10,13 @@ const worker = { onmessage: null as any, postMessage: vi.fn() };
 const PW = 'old-test-password';
 let vault: string;
 let seq = 0;
+let sessionId: string | undefined;
 async function send(op: string, args: object = {}) {
   const id = ++seq;
-  await worker.onmessage({ data: { id, op, ...args } });
-  return worker.postMessage.mock.calls.find(([m]) => m.id === id)![0];
+  await worker.onmessage({ data: { id, op, sessionId, ...args } });
+  const result = worker.postMessage.mock.calls.find(([m]) => m.id === id)![0];
+  if (op === 'unlock') sessionId = result.sessionId;
+  return result;
 }
 beforeAll(async () => {
   core.initSync({ module: readFileSync(new URL('../../public/core.wasm', import.meta.url)) });
@@ -56,7 +59,7 @@ it('主动锁定和空闲超时均通知所有页面清除明文', async () => {
       worker.postMessage.mockClear();
       if (manual) await send('lock');
       else vi.advanceTimersByTime(60001);
-      expect(worker.postMessage).toHaveBeenCalledWith({ event: 'locked' });
+      expect(worker.postMessage).toHaveBeenCalledWith({ event: 'locked', sessionId });
       expect((await send('status')).unlocked).toBe(false);
     }
   } finally { vi.useRealTimers(); }
@@ -75,4 +78,15 @@ it('缩短超时保留已经空闲的时间，超过新期限则立即锁定', a
     }
     expect((await send('setIdle', { idleMs: 120000 })).unlocked).toBe(false);
   } finally { vi.useRealTimers(); }
+});
+
+it('Signer rotates the session on unlock and rejects callers from the previous session', async () => {
+  const old = await send('unlock', { vault, password: PW });
+  expect(old.sessionId).toBeTruthy();
+  await send('lock');
+  const active = await send('unlock', { vault, password: PW });
+  expect(active.sessionId).not.toBe(old.sessionId);
+  expect((await send('status')).sessionId).toBe(active.sessionId);
+  expect((await send('exportMnemonic', { password: PW, sessionId: old.sessionId })).error).toBe('LOCKED');
+  expect((await send('exportMnemonic', { password: PW })).mnemonic.split(' ')).toHaveLength(12);
 });

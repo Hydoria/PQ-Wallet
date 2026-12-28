@@ -8,6 +8,6 @@ export async function requireSession(ctx = walletContext()) {
   const ticket = lockTicket();
   const status = await signerStatus();
   ctx.check();
-  if (!observeSession(status.unlocked, ticket)) throw new Error('LOCKED');
+  if (!observeSession(status.unlocked, ticket, status.sessionId)) throw new Error('LOCKED');
   return ctx.forSession();
 }

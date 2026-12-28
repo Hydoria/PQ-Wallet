@@ -70,6 +70,7 @@ export interface TxProposal {
   source: RequestSource;
   note?: string;
   tokenHint?: TxPlan['tokenHint'];
+  safeProposalId?: Hex;
   /** DApp 提供的 gas（仅作参考，钱包会重新估算并取较大值，最高 30M） */
   gasHint?: bigint;
 }
@@ -146,6 +147,7 @@ async function buildTx(p: TxProposal): Promise<{ planId: string; done: Promise<s
     simulation: sim,
     unsignedTx,
     tokenHint: p.tokenHint,
+    safeProposalId: p.safeProposalId,
   };
   await stagePlan(plan, born);
   await audit(sourceKey(p.source), 'proposeTx', `${planId} to=${p.to}`);
@@ -251,7 +253,13 @@ export async function openConfirm(plan: Plan, born: number): Promise<{ done: Pro
     waiters.delete(planId);
   };
   signal.addEventListener('abort', cancel, { once: true });
-  const cleanup = () => signal.removeEventListener('abort', cancel);
+  const timer = setTimeout(() => {
+    void expirePlan(planId).catch(() => {}); // 闹钟也会复核，覆盖休眠和计时器延迟。
+  }, Math.max(0, plan.expiresAt * 1000 - Date.now()));
+  const cleanup = () => {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', cancel);
+  };
   void done.then(cleanup, cleanup);
   if (signal.aborted) cancel();
   try {
@@ -303,10 +311,38 @@ async function cancelPlan(p: Plan, reason: string) {
   await finishPlan(p, reason === 'PLAN_EXPIRED' ? 'expired' : 'rejected');
   waiters.get(planId)?.reject(new Error(reason));
   waiters.delete(planId);
+  void chrome.runtime.sendMessage({ type: 'event', event: 'planClosed', planId, reason }).catch(() => {});
   await audit(sourceKey(p.requestedBy), 'reject', planId + ' ' + reason).catch(() => {});
 }
 
+async function expirePlan(planId: string) {
+  await navigator.locks.request('wallet-initialization', async () => {
+    const row = await get<Plan>(STORES.plans, planId);
+    if (row?.status === 'awaiting' && nowSec() >= row.expiresAt) await cancelPlan(row, 'PLAN_EXPIRED');
+  });
+}
+
+// 入口在首次消息处理前等待启动扫描。上一后台的 Promise 与窗口关联无法恢复，
+// 只终止未批准的计划。已提交的执行由原有执行跟踪器恢复。
+export async function sweepPlans(restarted = false) {
+  await navigator.locks.request('wallet-initialization', async () => {
+    for (const row of await getAll<Plan>(STORES.plans)) {
+      if (row.status !== 'awaiting') continue;
+      if (nowSec() >= row.expiresAt) await cancelPlan(row, 'PLAN_EXPIRED');
+      else if (restarted) await cancelPlan(row, 'BACKGROUND_RESTARTED');
+    }
+  });
+}
+
+export async function currentPlan(id: unknown): Promise<Plan> {
+  const plan = await getPlan(id);
+  if (plan.status !== 'awaiting' || nowSec() < plan.expiresAt) return plan;
+  await expirePlan(plan.planId);
+  return getPlan(id);
+}
+
 export function cancelWaiter(planId: string) {
+  void chrome.runtime.sendMessage({ type: 'event', event: 'planClosed', planId, reason: 'CONNECTION_CHANGED' }).catch(() => {});
   waiters.get(planId)?.reject(new Error('CONNECTION_CHANGED'));
   waiters.delete(planId);
 }
@@ -401,7 +437,7 @@ async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown)
       createdAt: Date.now(),
       updatedAt: Date.now(),
       requestedBy: p.requestedBy,
-      counterparty: counterparty ?? undefined,
+      counterparty: p.safeProposalId ? decoded.to : counterparty ?? undefined,
     };
     // 广播前持久化已签交易（架构 §9）
     await finishPlan(p, 'approved', { execution: ex });
@@ -428,8 +464,9 @@ export async function authenticatorOptions() {
 /** 计划的结果（供 AI 对话显示）：只返回状态与交易哈希，不含计划内容。 */
 export async function planOutcome(planId: unknown): Promise<{ status: string; txHash?: string; execStatus?: string }> {
   if (typeof planId !== 'string') throw new Error('UNKNOWN_PLAN');
-  const p = await get<Plan>(STORES.plans, planId);
+  let p = await get<Plan>(STORES.plans, planId);
   if (!p) return { status: 'unknown' };
+  if (p.status === 'awaiting' && nowSec() >= p.expiresAt) p = await currentPlan(planId);
   if (p.kind === 'hydoria-native') {
     const a = await actionByPlan(planId);
     const map: Record<string, string> = { pending: 'submitted', accepted: 'submitted', certified: 'submitted', ordered: 'included', executed: a?.rejected ? 'failed' : 'finalized', expired: 'dropped', refused: 'failed' };
