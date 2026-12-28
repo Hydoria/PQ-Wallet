@@ -254,12 +254,8 @@ function planJson(p: TxPlan | MessagePlan) {
  * 签名 Worker 再次独立核验摘要、有效期、链 ID、费用上限与用户验证。
  */
 export async function approve(planId: unknown, planDigest: unknown, proof: unknown): Promise<{ txHash?: string; signature?: string }> {
-  const p = await getPlan(planId);
-  if (p.kind === 'evm-tx') {
-    // 锁覆盖冲突检查、签名和持久化；Worker 重启时自动释放，已保存的执行仍保留 nonce。
-    return navigator.locks.request(`evm-approval:${p.chainId}:${p.from.toLowerCase()}`, () => approvePlan(planId, planDigest, proof));
-  }
-  return approvePlan(planId, planDigest, proof);
+  // 首次写入已签记录与重置、替换互斥。网络广播不占用此锁。
+  return navigator.locks.request('wallet-initialization', () => approvePlan(planId, planDigest, proof));
 }
 
 async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown): Promise<{ txHash?: string; signature?: string }> {

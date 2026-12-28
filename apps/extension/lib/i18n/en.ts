@@ -5,6 +5,11 @@
 import { EN_SAFETY } from './en-safety';
 
 const GENERAL: Record<string, string> = {
+  '请切回签名时的比特币网络后重新广播。': 'Switch back to the Bitcoin network used for signing before broadcasting again.',
+  '节点返回的交易编号不匹配，请核对链上状态。': 'The node returned a different transaction ID. Check the on-chain status.',
+  'Keystore 已导入。自动解锁失败，请使用导入文件的密码解锁。': 'Keystore imported. Automatic unlock failed. Use the imported file’s password to unlock.',
+  '备份未记录保险箱同步偏好，已关闭外部同步。': 'This backup has no vault sync preference. External sync is off.',
+  '备份缺少部分网络配置，请核对 Bitcoin 和 Hydoria 网络后再使用。': 'Some network settings are missing. Check Bitcoin and Hydoria settings before use.',
   '更换服务地址会清除旧密钥，请重新输入。': 'Changing the service URL clears the saved key. Enter it again.',
   '旧版文件可能包含明文配置。v1 仅恢复密钥和派生账户。': 'Older files may contain unencrypted settings. Version 1 restores only keys and derived accounts.',
   '文件过大，请检查文件类型。': 'File too large. Check the file type.',

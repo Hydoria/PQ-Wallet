@@ -36,6 +36,8 @@ test('隔离 Chrome 验收：跨页锁定、服务密钥隔离、501 个收款�
     assert.equal((await send('aiConfig')).config.hasKey, true);
     await send('setAiConfig', { config: { ...cfg, baseUrl: 'https://two.invalid/v1' } });
     assert.equal((await send('aiConfig')).config.hasKey, false);
+    const patch = { safeServiceSync: false, language: 'en', theme: 'dark', idleMinutes: 7 };
+    await send('setSettings', { patch });
     await send('setBtcConfig', { config: { network: 'signet', esploraUrl: 'https://index.invalid/synthetic-marker' } });
     assert.doesNotMatch(JSON.stringify(await send('audit')), /synthetic-marker/);
     for (let start = 1; start <= 501; start += 25) {
@@ -51,6 +53,9 @@ test('隔离 Chrome 验收：跨页锁定、服务密钥隔离、501 个收款�
     assert.equal(JSON.parse(text).formatVersion, 3);
     await send('resetWallet', { confirm: 'RESET' });
     await send('importBackup', { text, password: PASSWORD });
+    const settings = (await send('state')).settings;
+    for (const [key, value] of Object.entries(patch)) assert.equal(settings[key], value, key);
+    assert.deepEqual(await send('btcConfig'), { network: 'signet', esploraUrl: 'https://index.invalid/synthetic-marker' });
     const pairs = rows => rows.map(({ address, label }) => [address, label]);
     assert.deepEqual(pairs(await send('recipients')), pairs(before));
   } finally {
