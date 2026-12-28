@@ -1,9 +1,10 @@
+import { receiptEvidence } from '../lib/receipt-evidence';
 import { isHex, quantity, toQuantity } from '../lib/hex';
 import * as rpc from '../lib/rpc';
 import type { Network } from '../lib/types';
 
-export interface FinalityPolicy { readonly depth: bigint; readonly reviewDepth: bigint; readonly cooldownMs: number }
-const defaultPolicy: FinalityPolicy = { depth: 2n, reviewDepth: 12n, cooldownMs: 60_000 };
+export interface FinalityPolicy { readonly depth: bigint; readonly maxLag: bigint; readonly reviewDepth: bigint; readonly cooldownMs: number }
+const defaultPolicy: FinalityPolicy = { depth: 2n, maxLag: 3n, reviewDepth: 12n, cooldownMs: 60_000 };
 // 本地复核窗口，不将区块深度等同于共识最终性。
 const policies: Partial<Record<number, FinalityPolicy>> = {
   56: { ...defaultPolicy, reviewDepth: 30n },
@@ -59,7 +60,8 @@ export async function chainSnapshot(network: Network, capability: Capability = '
   for (const [id, seen] of progress) if (now - seen.since > policy.cooldownMs * 3) progress.delete(id);
   for (const [id, until] of failures) if (until <= now) failures.delete(id);
   const until = (url: string) => failures.get(key(network, url, capability)) ?? 0;
-  for (const url of [...network.rpcUrls].sort((a, b) => until(a) - until(b))) {
+  // 先比较同链节点的有效高度，再固定一个端点读取业务证据。
+  const candidates = await Promise.all([...new Set(network.rpcUrls)].map(async url => {
     try {
       if (await rpc.getChainId(url) !== network.chainId) throw new Error('CHAIN_ID_MISMATCH');
       const net = { ...network, rpcUrls: [url] };
@@ -75,7 +77,7 @@ export async function chainSnapshot(network: Network, capability: Capability = '
         else if (now - seen.since >= policy.cooldownMs) {
           failures.set(id, now + policy.cooldownMs);
           progress.delete(id);
-          throw new Error('RPC_STALLED');
+          // 全部节点同时停滞时仍允许复核已有区块。
         }
       }
       const height = head - policy.depth;
@@ -83,7 +85,12 @@ export async function chainSnapshot(network: Network, capability: Capability = '
     } catch (error) {
       last = error;
     }
-  }
+  }));
+  const valid = candidates.filter((s): s is NonNullable<typeof s> => !!s);
+  const highest = valid.reduce((h, s) => s.head > h ? s.head : h, 0n);
+  const fresh = valid.filter(s => s.head + policy.maxLag >= highest);
+  fresh.sort((a, b) => until(a.net.rpcUrls[0]!) - until(b.net.rpcUrls[0]!));
+  if (fresh[0]) return fresh[0];
   throw last ?? new Error('RPC_NETWORK');
 }
 
@@ -98,10 +105,8 @@ export async function verifySnapshot(snapshot: ChainSnapshot) {
 }
 
 export async function receiptState(receipt: rpc.Receipt, hash: string, snapshot: ChainSnapshot) {
-  if (receipt.transactionHash?.toLowerCase() !== hash.toLowerCase() ||
-      !['0x1', '0x0'].includes(receipt.status) || !isHex(receipt.blockHash, 32)) throw new Error('INVALID_RECEIPT');
-  const height = quantity(receipt.blockNumber);
-  if (height > snapshot.head || receipt.blockHash.toLowerCase() !== await snapshotRead(snapshot, () => canonicalHash(snapshot.net, height))) {
+  const { height, blockHash } = receiptEvidence(receipt, hash);
+  if (height > snapshot.head || blockHash !== await snapshotRead(snapshot, () => canonicalHash(snapshot.net, height))) {
     throw new Error('CHAIN_REORG');
   }
   await verifySnapshot(snapshot);

@@ -152,7 +152,9 @@ export interface Receipt {
   gasUsed: string;
   effectiveGasPrice: string;
   transactionHash: string;
-  logs: Array<{ address: string; topics: string[]; data: string }>;
+  transactionIndex?: string;
+  logs: Array<{ address: string; topics: string[]; data: string; removed?: boolean;
+    transactionHash?: string; blockHash?: string; blockNumber?: string; transactionIndex?: string; logIndex?: string }>;
 }
 
 export async function getReceipt(net: Network, hash: Hex): Promise<Receipt | null> {

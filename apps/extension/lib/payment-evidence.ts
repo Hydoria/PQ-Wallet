@@ -1,3 +1,4 @@
+import { receiptEvidence } from './receipt-evidence';
 import { decodeSignedEip1559 } from './signed-evm';
 import { decodeCall } from './abi';
 import { isHex } from './hex';
@@ -27,9 +28,10 @@ function identify(tx: Call | null, id: Identity, blockHash?: string, receipt?: R
         saved.token === tx.to && saved.amount === amount) return saved;
     return;
   }
-  if (receipt.status !== '0x1' || receipt.transactionHash.toLowerCase() !== id.txHash.toLowerCase() ||
-      receipt.blockHash?.toLowerCase() !== blockHash.toLowerCase() || !Array.isArray(receipt.logs)) return;
-  const matches = receipt.logs.some(log => isHex(log?.address, 20) && sameAddress(log.address, tx.to!) &&
+  if (receipt.status !== '0x1' || receipt.blockHash?.toLowerCase() !== blockHash.toLowerCase()) return;
+  let logs: Receipt['logs'];
+  try { logs = receiptEvidence(receipt, id.txHash).logs; } catch { return; }
+  const matches = logs.some(log => isHex(log?.address, 20) && sameAddress(log.address, tx.to!) &&
     log.topics?.length === 3 && log.topics.every(t => isHex(t, 32)) &&
     log.topics[0]!.toLowerCase() === TRANSFER && log.topics[1]!.toLowerCase() === topic(id.payer) &&
     log.topics[2]!.toLowerCase() === topic(call.to) && isHex(log.data, 32) && BigInt(log.data) === call.amount);

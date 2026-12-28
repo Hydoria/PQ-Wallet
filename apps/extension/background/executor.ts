@@ -1,11 +1,13 @@
 import { paymentEvidence, recoverPayment } from '../lib/payment-evidence';
-import { executionState } from '../lib/execution-state';
+import { validateSafePayment } from './safe';
+import { decodeSignedEip1559 } from '../lib/signed-evm';
+import { attemptFor, blocksRetry, reservesNonce, executionState } from '../lib/execution-state';
 import { type ChainSnapshot, canonicalHash, finalityPolicy, chainSnapshot, receiptState, snapshotRead, verifySnapshot, coolDown } from './finality';
 import { reconcileOutcome } from './business-outcome';
 import { saveExecution as save } from './execution-store';
 // 执行状态机（架构 §9）：广播前已持久化；超时进入 unknown，先查链再决定重播同一笔交易；
 // 不因重试创建新付款（只会重播同一份已签字节）。
-import { STORES, audit, get, getAll, kvGet } from '../lib/db';
+import { STORES, openDb, audit, get, getAll, kvGet } from '../lib/db';
 import { quantity, toQuantity, type Hex } from '../lib/hex';
 import * as rpc from '../lib/rpc';
 import type { Execution, SafeProposal, Network, Plan } from '../lib/types';
@@ -17,7 +19,37 @@ import { getNetwork } from './settings';
 
 const inflight = new Set<string>();
 
-/** 广播（或重播）已签交易。 */
+// RPC 验权后在同一只读事务内重查交易字节、nonce 占用和当前提案指针。
+async function broadcastAllowed(e: Execution): Promise<boolean> {
+  if (e.chain === 'btc') return false;
+  if (e.safeProposalId) {
+    const tx = decodeSignedEip1559(e.raw);
+    if (!tx?.to || tx.to.toLowerCase() !== e.counterparty?.toLowerCase() || tx.value !== 0n) return false;
+    await validateSafePayment(e.safeProposalId, tx.to, e.chainId, tx.data as Hex, e);
+  }
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORES.executions, STORES.kv], 'readonly');
+    const attempts = tx.objectStore(STORES.executions).getAll();
+    const proposals = e.safeProposalId ? tx.objectStore(STORES.kv).get('safeProposals') : undefined;
+    tx.onabort = () => reject(tx.error);
+    tx.oncomplete = () => {
+      const all: Execution[] = attempts.result;
+      const current = all.find(a => a.planId === e.planId);
+      if (!current || !executionState(current).canBroadcast || current.status !== e.status ||
+          current.updatedAt !== e.updatedAt || current.raw !== e.raw || current.txHash !== e.txHash ||
+          current.safeProposalId !== e.safeProposalId || current.chainId !== e.chainId || current.networkId !== e.networkId ||
+          current.nonce !== e.nonce || current.from !== e.from ||
+          all.some(a => a.planId !== e.planId && a.nonce === e.nonce && reservesNonce(a, e.chainId, e.from))) return resolve(false);
+      if (!e.safeProposalId) return resolve(true);
+      const rows: SafeProposal[] = proposals?.result ?? [];
+      const p = rows.find(row => attemptFor(current, row));
+      resolve(!!p && !p.unverified && p.status === 'executing' && p.execPlanId === e.planId && p.execTxHash === e.txHash &&
+        !all.some(a => a.planId !== e.planId && attemptFor(a, p) && blocksRetry(a)));
+    };
+  });
+}
+
 export async function submitExecution(planId: string): Promise<void> {
   const ctx = walletContext();
   if (inflight.has(planId)) return;
@@ -26,7 +58,18 @@ export async function submitExecution(planId: string): Promise<void> {
     const e = await get<Execution>(STORES.executions, planId);
     if (!e || !executionState(e).canBroadcast) return;
     const net = await getNetwork(e.networkId);
-    if (!net) return;
+    if (!net || net.chainId !== e.chainId) return;
+    try {
+      if (!await broadcastAllowed(e)) {
+        ctx.check();
+        if (e.status === 'signed') await save(e, { status: 'unknown', lastError: 'BROADCAST_BLOCKED' });
+        return;
+      }
+    } catch (err) {
+      if (ctx.signal.aborted) return;
+      await save(e, { status: e.status === 'signed' ? 'unknown' : e.status, lastError: String((err as Error).message).slice(0, 200) });
+      return;
+    }
     try {
       ctx.check();
       const h = await rpc.sendRawTransaction(net, e.raw);
@@ -62,11 +105,11 @@ function clearInclusion(e: Execution) {
     gasUsed: undefined, effectiveGasPrice: undefined, report: undefined });
 }
 
-async function pollOne(e: Execution, ctx: WalletContext, exclude?: string): Promise<void> {
+async function pollOne(e: Execution, ctx: WalletContext, prior?: ChainSnapshot): Promise<void> {
   ctx.check();
   const network = await getNetwork(e.networkId);
   if (!network || network.chainId !== e.chainId) return;
-  const candidates = exclude ? { ...network, rpcUrls: network.rpcUrls.filter(url => url !== exclude) } : network;
+  const candidates = prior ? { ...network, rpcUrls: network.rpcUrls.filter(url => url !== prior.net.rpcUrls[0]) } : network;
   const snapshot = await chainSnapshot(candidates, 'receipt');
   const { net } = snapshot;
   const r = await snapshotRead(snapshot, () => rpc.getReceipt(net, e.txHash));
@@ -117,12 +160,10 @@ async function pollOne(e: Execution, ctx: WalletContext, exclude?: string): Prom
     await verifySnapshot(snapshot);
     ctx.check();
     // 缺失索引也会返回 null。另有节点时，在独立快照中重做整轮检查后才允许作废。
-    if (!exclude && network.rpcUrls.some(url => url !== net.rpcUrls[0])) return pollOne(e, ctx, net.rpcUrls[0]);
-    await save(e, { status: 'dropped', lastError: 'NONCE_USED_BY_OTHER_TX' });
-    await audit('executor', 'dropped', e.planId);
-    return;
+    if (!prior && network.rpcUrls.some(url => url !== net.rpcUrls[0])) return pollOne(e, ctx, snapshot);
+    return checkReplacement(e, network, snapshot, ctx, prior);
   }
-  if (exclude) return; // 复核节点落后时不重播
+  if (prior) return; // 复核节点落后时不重播
   await verifySnapshot(snapshot);
   ctx.check();
   await submitExecution(e.planId);
@@ -152,21 +193,23 @@ function followUp(planId: string, n: number, ctx: WalletContext) {
 }
 
 export function needsReview(e: Execution) {
-  return e.chain !== 'btc' && (e.status === 'finalized' || e.status === 'failed') &&
-    e.blockNumber !== undefined && !!e.blockHash && e.finalityCheck !== 'checked';
+  if (e.chain === 'btc') return false;
+  if (e.status === 'dropped') return e.finalityCheck !== 'checked' || executionState(e).status === 'unknown';
+  return (e.status === 'finalized' || e.status === 'failed') && e.blockNumber !== undefined && !!e.blockHash && e.finalityCheck !== 'checked';
 }
 
-async function checkReplacement(e: Execution, network: Network, s: ChainSnapshot, ctx: WalletContext) {
+async function checkReplacement(e: Execution, network: Network, s: ChainSnapshot, ctx: WalletContext, prior?: ChainSnapshot) {
   const occupied = (snap: ChainSnapshot) => snapshotRead(snap, async () =>
     await rpc.getLatestNonce(snap.net, e.from, toQuantity(snap.height)) > BigInt(e.nonce) &&
     !await rpc.getTransaction(snap.net, e.txHash) && !await rpc.getReceipt(snap.net, e.txHash));
   if (!await occupied(s)) return;
   const other = network.rpcUrls.filter(url => url !== s.net.rpcUrls[0]);
-  const witness = other.length ? await chainSnapshot({ ...network, rpcUrls: other }, 'receipt', BigInt(e.blockNumber!)) : s;
+  const witness = prior ?? (other.length ? await chainSnapshot({ ...network, rpcUrls: other }, 'receipt', BigInt(e.replacementBlockNumber ?? e.blockNumber ?? 0)) : s);
   if (witness !== s && !await occupied(witness)) return;
   const height = s.height < witness.height ? s.height : witness.height;
   const replacement = await snapshotRead(s, () => rpc.transactionAtNonce(s.net, e.from, BigInt(e.nonce), height));
-  if (replacement.txHash === e.txHash.toLowerCase() || replacement.height > height) return;
+  if (replacement.txHash === e.txHash.toLowerCase() || replacement.height > height ||
+      replacement.height > BigInt(Number.MAX_SAFE_INTEGER)) return;
   if (witness !== s) {
     const otherTx = await snapshotRead(witness, () => rpc.transactionInBlock(witness.net, e.from, BigInt(e.nonce), replacement.height));
     if (otherTx.txHash !== replacement.txHash || otherTx.blockHash !== replacement.blockHash) return;
@@ -177,6 +220,7 @@ async function checkReplacement(e: Execution, network: Network, s: ChainSnapshot
   }
   ctx.check();
   await save(e, { status: 'dropped', replacementHash: replacement.txHash, finalityCheck: undefined,
+    replacementBlockNumber: Number(replacement.height), replacementBlockHash: replacement.blockHash,
     blockHash: undefined, blockNumber: undefined, receiptStatus: undefined, gasUsed: undefined,
     effectiveGasPrice: undefined, paymentEvidence: undefined, lastError: 'NONCE_USED_BY_OTHER_TX' });
 }
@@ -185,12 +229,15 @@ async function checkReplacement(e: Execution, network: Network, s: ChainSnapshot
 async function reviewTerminal(e: Execution, ctx: WalletContext) {
   const network = await getNetwork(e.networkId);
   if (!network || network.chainId !== e.chainId) return;
-  const previous = BigInt(e.blockNumber!);
+  const replaced = e.status === 'dropped';
+  const previous = BigInt((replaced ? e.replacementBlockNumber : e.blockNumber) ?? 0);
+  const recorded = (replaced ? e.replacementBlockHash : e.blockHash)?.toLowerCase();
   const s = await chainSnapshot(network, 'receipt', previous);
-  const canonical = await snapshotRead(s, () => canonicalHash(s.net, previous));
+  const canonical = recorded ? await snapshotRead(s, () => canonicalHash(s.net, previous)) : undefined;
+  const unchanged = !!canonical && canonical === recorded && executionState(e).status !== 'unknown';
   await verifySnapshot(s);
   ctx.check();
-  if (canonical === e.blockHash!.toLowerCase() && e.finalityCheck !== 'conflict') {
+  if (unchanged) {
     if (s.head - previous >= finalityPolicy(e.chainId).reviewDepth) await save(e, { finalityCheck: 'checked' });
     return;
   }
@@ -198,17 +245,19 @@ async function reviewTerminal(e: Execution, ctx: WalletContext) {
   const r = await snapshotRead(s, () => rpc.getReceipt(s.net, e.txHash));
   if (!r) {
     coolDown(s);
-    if (canonical !== e.blockHash!.toLowerCase()) await checkReplacement(e, network, s, ctx);
+    if (replaced || canonical !== recorded) await checkReplacement(e, network, s, ctx);
     return;
   }
   const status = await snapshotRead(s, () => receiptState(r, e.txHash, s));
   if (status === 'included') return;
-  if (canonical === e.blockHash!.toLowerCase() && (r.blockHash?.toLowerCase() !== canonical || status !== e.status ||
+  if (replaced && recorded && canonical === recorded) return;
+  if (canonical === recorded && !replaced && (r.blockHash?.toLowerCase() !== canonical || status !== e.status ||
       quantity(r.blockNumber) !== previous)) { coolDown(s); return; }
   const next: Execution = { ...e, status, finalityCheck: undefined, blockHash: r.blockHash };
   const proof = e.raw === '0x' ? recoverPayment(next, await get<Plan>(STORES.plans, e.planId), r) : paymentEvidence(next, r);
   ctx.check();
   await save(e, { status, finalityCheck: undefined,
+    replacementHash: undefined, replacementBlockNumber: undefined, replacementBlockHash: undefined,
     paymentEvidence: proof, blockNumber: Number(quantity(r.blockNumber)),
     blockHash: r.blockHash, receiptStatus: r.status, lastError: undefined, report: undefined,
     gasUsed: r.gasUsed ? quantity(r.gasUsed).toString() : undefined,

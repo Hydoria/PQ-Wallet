@@ -285,6 +285,8 @@ export interface Execution {
   /** 仅终态复核使用，不把交易退回可广播状态。 */
   reviewedAt?: number;
   replacementHash?: string;
+  replacementBlockNumber?: number;
+  replacementBlockHash?: string;
   terminalAt?: number;
   finalityCheck?: 'conflict' | 'checked';
   paymentEvidence?: PaymentEvidence;
