@@ -79,6 +79,7 @@ beforeEach(async () => {
   mocks.rpc.estimateGas.mockResolvedValue(21000n);
   mocks.rpc.sendRawTransaction.mockResolvedValue('0xcd');
   mocks.rpc.getReceipt.mockResolvedValue(null);
+  mocks.rpc.blockNumber.mockResolvedValue(10n);
   mocks.rpc.getTransaction.mockResolvedValue(null);
   mocks.rpc.getLatestNonce.mockResolvedValue(0n);
   mocks.signer.mockImplementation(async (m) => {
@@ -240,12 +241,39 @@ it.each(['reverted', 'dropped', 'pending'] as const)('审计 6：Safe 外层交�
   const p = { id: 'p', vault: A, chainId: 1, tx: { nonce: '0' }, signatures: [{ owner: B, signature: '0xab' }], status: 'executing', execTxHash: '0xcd' } as SafeProposal;
   await kvSet('safeProposals', [p]);
   await put(STORES.executions, execution({ status: state === 'dropped' ? 'dropped' : 'submitted' }));
-  mocks.rpc.getReceipt.mockResolvedValue(state === 'reverted' ? { status: '0x0' } : null);
+  mocks.rpc.getReceipt.mockResolvedValue(state === 'reverted' ? { transactionHash: '0xcd', blockNumber: '0x8', status: '0x0' } : null);
   await refreshProposals({ address: A, chainId: 1 } as Vault, net, 0n);
   const [restored] = (await kvGet<SafeProposal[]>('safeProposals'))!;
   expect(restored!.status).toBe(state === 'pending' ? 'executing' : 'collecting');
   expect(restored!.signatures).toEqual(p.signatures);
   expect(restored!.execTxHash).toBe(state === 'pending' ? '0xcd' : undefined);
+});
+
+it.each(['0x0', '0x1'])('EVM 失败回执在确认前被重组，按新的 %s 回执结算', async status => {
+  const receipt = { transactionHash: '0xcd', blockNumber: '0x9', blockHash: '0xaa', status: '0x0', gasUsed: '0x5208', effectiveGasPrice: '0x1' };
+  await put(STORES.executions, execution());
+  mocks.rpc.getReceipt.mockResolvedValueOnce(receipt);
+  await pollExecutions();
+  const read = () => get<Execution>(STORES.executions, 'e');
+  expect(await read()).toMatchObject({ status: 'included', receiptStatus: '0x0' });
+  expect((await read())?.report).toBeUndefined();
+  mocks.rpc.getTransaction.mockResolvedValueOnce({ hash: '0xcd', blockNumber: null });
+  await pollExecutions();
+  expect(await read()).toMatchObject({ status: 'unknown', blockNumber: undefined, receiptStatus: undefined });
+  mocks.rpc.getReceipt.mockResolvedValue({ ...receipt, status, blockHash: '0xbb', blockNumber: '0xa' });
+  await pollExecutions();
+  expect(await read()).toMatchObject({ status: 'included', blockHash: '0xbb' });
+  mocks.rpc.blockNumber.mockResolvedValue(12n);
+  await pollExecutions();
+  expect(await read()).toMatchObject({ status: status === '0x0' ? 'failed' : 'finalized', receiptStatus: status });
+  expect(mocks.rpc.sendRawTransaction).not.toHaveBeenCalled();
+});
+
+it('EVM 不用其他交易的回执确认当前付款', async () => {
+  await put(STORES.executions, execution());
+  mocks.rpc.getReceipt.mockResolvedValue({ transactionHash: '0xff', blockNumber: '0x8', status: '0x0', gasUsed: '0x1', effectiveGasPrice: '0x1' });
+  await pollExecutions();
+  expect(await get(STORES.executions, 'e')).toMatchObject({ status: 'submitted', lastError: 'INVALID_RECEIPT' });
 });
 
 it.each([false, true])('审计 7：重组后同一字节恢复广播（仍在池中=%s）', async (inPool) => {
@@ -817,9 +845,69 @@ describe('保险箱回执与钱包生命周期', () => {
   const v = { address: A, chainId: 1 } as Vault;
   const proposal = { id, vault: A, chainId: 1, tx: { nonce: '0' }, signatures: [{ owner: B, signature: '0xab' }], status: 'executing', execTxHash: '0xcd' };
   const log = { address: A, topics: [success, id], data: '0x' + '0'.repeat(64) };
-  const receipt = { transactionHash: '0xcd', status: '0x1', logs: [log] };
+  const receipt = { transactionHash: '0xcd', blockNumber: '0x8', status: '0x1', logs: [log] };
   const read = async () => (await kvGet<SafeProposal[]>('safeProposals'))![0]!;
   beforeEach(async () => { await kvSet('safeProposals', [proposal]); });
+
+  it('Safe 换成员等待两块确认，浅层成功回执消失不改变成员', async () => {
+    const vault = { ...v, members: [{ adapter: A }] };
+    await kvSet('safeVaults', [vault]);
+    await kvSet('safeProposals', [{ ...proposal, swap: { old: A, member: { adapter: B } } }]);
+    mocks.rpc.blockNumber.mockResolvedValue(9n);
+    mocks.rpc.getReceipt.mockResolvedValueOnce(receipt);
+    await refreshProposals(v, net, 1n);
+    await refreshProposals(v, net, 0n);
+    expect(await read()).toMatchObject({ status: 'executing', execTxHash: '0xcd' });
+    expect(await kvGet('safeVaults')).toEqual([vault]);
+    expect(mocks.rpc.ethCall).not.toHaveBeenCalled();
+    mocks.rpc.getReceipt.mockResolvedValue({ ...receipt, status: '0x0', logs: [] });
+    await refreshProposals(v, net, 0n);
+    expect((await read()).status).toBe('executing');
+    mocks.rpc.blockNumber.mockResolvedValue(10n);
+    await refreshProposals(v, net, 0n);
+    expect((await read()).status).toBe('collecting');
+    expect(await kvGet('safeVaults')).toEqual([vault]);
+  });
+
+  it('Safe 离线期间连续轮换同一成员，逆序存储也按 nonce 整批对账且保留本地身份', async () => {
+    const C = '0x' + '33'.repeat(20);
+    const D = '0x' + '44'.repeat(20);
+    const keep = { adapter: D, ownerIndex: 7, fingerprint: 'local' };
+    const finalMember = { adapter: C, ownerIndex: 3, fingerprint: 'rotated' };
+    const vault = { ...v, members: [{ adapter: A }, keep] };
+    const first = { ...proposal, swap: { old: A, member: { adapter: B } } };
+    const second = { ...proposal, id: '0x55', tx: { nonce: '1' }, execTxHash: '0xef', swap: { old: B, member: finalMember } };
+    await kvSet('safeVaults', [vault]);
+    await kvSet('safeProposals', [second, first]);
+    const secondReceipt = { ...receipt, transactionHash: '0xef', logs: [{ ...log, topics: [success, second.id] }] };
+    let missing = true;
+    mocks.rpc.getReceipt.mockImplementation(async (_, hash) =>
+      hash === first.execTxHash ? receipt : missing ? null : secondReceipt);
+    const word = (x: string) => x.padStart(64, '0');
+    mocks.rpc.ethCall.mockResolvedValue('0x' + word('20') + word('2') + word(D.slice(2)) + word(C.slice(2)));
+    const view = { ...v };
+    await expect(refreshProposals(view, net, 2n)).rejects.toThrow('SAFE_MEMBERS_STALE');
+    expect(await kvGet('safeVaults')).toEqual([vault]);
+    expect(await kvGet('safeProposals')).toMatchObject([{ status: 'executing' }, { status: 'executing' }]);
+    missing = false;
+    // 上次标记 unverified 会改变数组顺序。显式按倒序再次加载。
+    await kvSet('safeProposals', [second, first]);
+    await refreshProposals(view, net, 2n);
+    expect(mocks.rpc.ethCall).toHaveBeenLastCalledWith(net, expect.any(Object), '0x8');
+    expect(await kvGet('safeVaults')).toEqual([{ ...vault, members: [finalMember, keep] }]);
+    expect(await kvGet('safeProposals')).toMatchObject([{ status: 'executed' }, { status: 'executed' }]);
+    await refreshProposals(view, net, 2n);
+    expect(mocks.rpc.getReceipt).toHaveBeenCalledTimes(4);
+  });
+
+  it('其他设备的 nonce 变化只有在已确认区块也可见才终止收集', async () => {
+    await kvSet('safeProposals', [{ ...proposal, execTxHash: undefined, status: 'collecting' }]);
+    mocks.rpc.ethCall.mockResolvedValueOnce('0x' + '0'.repeat(64)).mockResolvedValueOnce('0x' + '1'.padStart(64, '0'));
+    await refreshProposals(v, net, 1n);
+    expect((await read()).status).toBe('collecting');
+    await refreshProposals(v, net, 1n);
+    expect((await read()).status).toBe('failed');
+  });
 
   it.each(['offline', 'stale', 'abort'])('换成员遇到 %s 时保留执行状态，重试原子更新成员和提案', async fault => {
     const { resumeSafeExecutions } = await import('../../background/safe');

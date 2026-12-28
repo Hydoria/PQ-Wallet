@@ -280,6 +280,9 @@ export const EN_SAFETY: Record<string, string> = {
   '钱包会话已结束，交易已取消。': 'Your wallet session ended. The transaction was canceled.',
   '你已拒绝这笔交易。': 'You rejected this transaction.',
   '确认窗口已关闭，交易已取消。': 'The confirmation window closed. The transaction was canceled.',
+  '请求已批准，请勿重复发起。': 'Already approved. Do not submit again.',
+  '请查看请求记录核对结果。': 'Check the request history for the result.',
+  '无法核对结果，请先查看交易记录。': 'Unable to verify the result. Check your transaction history first.',
   '请求已结束，请重新发起。': 'This request has ended. Start a new request.',
   '无效请求': 'Invalid request',
   // ---- vault (SafeView) ----

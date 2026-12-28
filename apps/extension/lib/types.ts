@@ -277,6 +277,8 @@ export interface Execution {
   createdAt: number;
   updatedAt: number;
   blockNumber?: number;
+  blockHash?: string;
+  receiptStatus?: '0x0' | '0x1';
   gasUsed?: string;
   effectiveGasPrice?: string;
   report?: PostTradeReport;

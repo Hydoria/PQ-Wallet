@@ -146,6 +146,7 @@ export async function sendRawTransaction(net: Network, raw: Hex): Promise<Hex> {
 }
 
 export interface Receipt {
+  blockHash?: string;
   status: '0x1' | '0x0';
   blockNumber: string;
   gasUsed: string;
