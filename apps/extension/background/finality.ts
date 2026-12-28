@@ -1,3 +1,5 @@
+import { kvGet, STORES, update } from '../lib/db';
+import { walletEpoch, checkWallet } from '../lib/wallet-epoch';
 import { receiptEvidence } from '../lib/receipt-evidence';
 import { isHex, quantity, toQuantity } from '../lib/hex';
 import * as rpc from '../lib/rpc';
@@ -43,8 +45,35 @@ export interface ConfirmationContext {
   readonly highest: bigint;
 }
 
+// 按链保存高度与分叉证据，不保存 RPC 地址。节点冷却和后台重启均不能清除分歧。
+interface Checkpoint {
+  highest: bigint;
+  height: bigint;
+  hash: string;
+  dispute?: bigint;
+  revision: string;
+}
+
+export const checkpointKey = (chainId: number) => 'confirmation:' + chainId;
+
+export async function dispute(snapshot: ChainSnapshot, height: bigint): Promise<never> {
+  await update<Checkpoint>(STORES.kv, checkpointKey(snapshot.net.chainId), current => {
+    if (!current) throw new Error('CHAIN_REORG');
+    return { ...current, dispute: current.dispute !== undefined && current.dispute < height ? current.dispute : height,
+      revision: crypto.randomUUID() };
+  }, snapshot.born);
+  throw new Error('CHAIN_REORG');
+}
+
+export function checkpointAllows(checkpoint: Checkpoint | undefined, snapshot: ChainSnapshot) {
+  return !!checkpoint && checkpoint.dispute === undefined &&
+    snapshot.head + finalityPolicy(snapshot.net.chainId).maxLag >= checkpoint.highest &&
+    (checkpoint.height !== snapshot.height || checkpoint.hash === snapshot.hash);
+}
+
 export interface ChainSnapshot {
   readonly context: ConfirmationContext;
+  readonly born: number;
   readonly capability: Capability;
   readonly net: Network;
   readonly head: bigint;
@@ -61,6 +90,9 @@ export async function canonicalHash(net: Network, height: bigint) {
 // 选择可用节点后固定整轮读取。中途失败不能用另一个节点拼接证据。
 export async function chainSnapshot(network: Network, capability: Capability = 'history', minimumHeight = 0n, prior?: ConfirmationContext): Promise<ChainSnapshot> {
   if (prior && prior.chainId !== network.chainId) throw new Error('CHAIN_ID_MISMATCH');
+  const born = walletEpoch();
+  const storageKey = checkpointKey(network.chainId);
+  const previous = await kvGet<Checkpoint>(storageKey);
   const policy = finalityPolicy(network.chainId);
   let last: unknown;
   const now = Date.now();
@@ -94,19 +126,61 @@ export async function chainSnapshot(network: Network, capability: Capability = '
     }
   }));
   const valid = candidates.filter((s): s is NonNullable<typeof s> => !!s);
-  const highest = valid.reduce((h, s) => s.head > h ? s.head : h, prior?.highest ?? 0n);
+  const floor = previous?.highest ?? 0n;
+  const highest = valid.reduce((h, s) => s.head > h ? s.head : h,
+    prior && prior.highest > floor ? prior.highest : floor);
   const fresh = valid.filter(s => s.head + policy.maxLag >= highest);
   fresh.sort((a, b) => until(a.net.rpcUrls[0]!) - until(b.net.rpcUrls[0]!));
-  if (fresh[0]) return { ...fresh[0], context: { chainId: network.chainId, highest } };
-  if (valid.length) throw new Error('RPC_BEHIND');
-  throw last ?? new Error('RPC_NETWORK');
+  const selected = fresh[0];
+  if (!selected) {
+    if (valid.length) throw new Error('RPC_BEHIND');
+    throw last ?? new Error('RPC_NETWORK');
+  }
+  const snapshot = { ...selected, born, context: { chainId: network.chainId, highest } };
+  const common = fresh.reduce((h, node) => node.height < h ? node.height : h, selected.height);
+  const agree = async (height: bigint) => {
+    const hashes = await Promise.all(fresh.map(node =>
+      node.height === height ? node.hash : canonicalHash(node.net, height)));
+    return new Set(hashes).size === 1;
+  };
+  // 分歧必须由独立节点在争议高度及共同确认高度重新达成一致。
+  if (previous?.dispute !== undefined &&
+      (fresh.length < 2 || common < previous.dispute || !await agree(previous.dispute))) throw new Error('CHAIN_REORG');
+  const divided = fresh.length > 1 && !await agree(common);
+  // 缩小到单个见证节点的复查不能覆盖主快照锚点。
+  if (prior && !divided) {
+    checkWallet(born);
+    return snapshot;
+  }
+  if (!divided && previous && previous.hash && previous.height <= selected.height &&
+      fresh.length === 1 && network.rpcUrls.length > 1) {
+    const anchor = selected.height === previous.height ? selected.hash : await canonicalHash(selected.net, previous.height);
+    if (anchor !== previous.hash) return dispute(snapshot, previous.height);
+  }
+  checkWallet(born);
+  await update<Checkpoint>(STORES.kv, storageKey, current => {
+    if (current?.revision !== previous?.revision) {
+      if (!divided && current && current.dispute === undefined && current.height === selected.height &&
+          current.hash === selected.hash && current.highest === highest) return current;
+      if (!divided || !current) throw new Error('CHAIN_REORG');
+      return { ...current, dispute: current.dispute ?? common, revision: crypto.randomUUID() };
+    }
+    const keepAnchor = previous && previous.height > selected.height && !divided;
+    return { highest, height: keepAnchor ? previous.height : selected.height, hash: keepAnchor ? previous.hash : selected.hash,
+      dispute: divided ? common : undefined,
+      revision: crypto.randomUUID() };
+  }, born);
+  if (divided) throw new Error('CHAIN_REORG');
+  return snapshot;
 }
 
 export async function verifySnapshot(snapshot: ChainSnapshot) {
   const [head, hash] = await snapshotRead(snapshot, () => Promise.all([
     rpc.blockNumber(snapshot.net), canonicalHash(snapshot.net, snapshot.height),
   ]));
-  if (head < snapshot.head || hash !== snapshot.hash) {
+  const checkpoint = await kvGet<Checkpoint>(checkpointKey(snapshot.net.chainId));
+  checkWallet(snapshot.born);
+  if (!checkpointAllows(checkpoint, snapshot) || head < snapshot.head || hash !== snapshot.hash) {
     coolDown(snapshot);
     throw new Error('CHAIN_REORG');
   }

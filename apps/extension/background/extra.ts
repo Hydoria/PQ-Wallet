@@ -123,6 +123,8 @@ export async function routeExtra(type: string, msg: any, caller: Caller): Promis
       return safe.safeList();
     case 'safeStatus':
       return safe.vaultStatus(msg.vault);
+    case 'safeReviewReceipt':
+      return safe.reviewReceipt(msg.id);
     case 'safeServiceSync':
       return safe.serviceSync(msg.vault);
     case 'safeMemberExport':

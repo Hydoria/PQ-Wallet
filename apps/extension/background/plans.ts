@@ -5,7 +5,7 @@ import { walletEpoch, checkWallet, walletSignal, currentSessionId, lockTicket, c
 // 计划构建、确认窗口与批准（架构 §9、§10.3）。
 // 计划在后台构建并持久化；确认窗口独立解码待签字节、重新计算摘要与风险；签名由签名 Worker 在核验批准后完成。
 import { loadCore } from '../lib/core';
-import { executionState, reservesNonce } from '../lib/execution-state';
+import { broadcastResult, executionState, reservesNonce } from '../lib/execution-state';
 import { KV, STORES, audit, get, getAll, kvGet, kvSet, put } from '../lib/db';
 import { decodeCall } from '../lib/abi';
 import { isHex, utf8ToHex, type Hex } from '../lib/hex';
@@ -375,7 +375,10 @@ export async function approve(planId: unknown, planDigest: unknown, proof: unkno
     const row = await get<Execution>(STORES.executions, id);
     checkWallet(born);
     if (!row || row.txHash !== result.txHash) throw new Error('EXECUTION_MISMATCH');
-    waiters.get(id)?.resolve(row.txHash);
+    const outcome = broadcastResult(row);
+    if (row.requestedBy.kind === 'dapp' && outcome !== 'accepted') {
+      waiters.get(id)?.reject(new Error(outcome === 'blocked' ? 'BROADCAST_BLOCKED' : 'BROADCAST_UNKNOWN:' + row.txHash));
+    } else waiters.get(id)?.resolve(row.txHash);
     return { txHash: row.txHash, execStatus: row.status, broadcastPhase: row.broadcast?.phase };
   } catch (error) {
     waiters.get(id)?.reject(error as Error);

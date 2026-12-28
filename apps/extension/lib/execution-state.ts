@@ -38,3 +38,13 @@ export function provenUnsent(e: Execution) {
   return e.chain !== 'btc' && e.attempts === 0 && e.broadcast?.sequence === 0 &&
     (e.broadcast.phase === 'prepared' || e.broadcast.phase === 'blocked');
 }
+
+// 交易哈希在签名时已确定，不能单独作为节点接受的证据。
+export function broadcastResult(e: Execution): 'accepted' | 'blocked' | 'unknown' {
+  if (executionState(e).status === 'submitted' || (e.finalityCheck !== 'conflict' &&
+      (e.status === 'included' || e.status === 'finalized' || (e.status === 'failed' && e.blockHash)))) return 'accepted';
+  // prepared 可能正在被另一轮提交，只有持久化的终止记录才能通知网站重新发起。
+  if (e.status === 'failed' && e.raw === '0x' &&
+      (provenUnsent(e) || e.broadcast?.phase === 'superseded')) return 'blocked';
+  return 'unknown';
+}

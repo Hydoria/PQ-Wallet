@@ -602,26 +602,29 @@ export async function resumeSafeExecutions() {
   }
 }
 
-export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, born = walletEpoch()) {
+// 旧隔离记录可能没有 nonce 锚点。人工复查只读取回执，不授予重播权限。
+export async function reviewReceipt(id: unknown) {
+  const born = walletEpoch();
+  const p = (await evidenceViews()).find(row => row.id === id);
+  if (!p?.execTxHash) throw new Error('UNKNOWN_PROPOSAL');
+  const v = await findVault(p.vault, p.chainId);
+  const net = await netOf(v);
+  if (net.chainId !== p.chainId) throw new Error('CHAIN_ID_MISMATCH');
+  checkWallet(born);
+  if (p.unverified) await refreshProposals(v, net, undefined, born, p.swap ? undefined : p.id);
+  const current = (await evidenceViews()).find(row => row.id === id);
+  checkWallet(born);
+  return { verified: !!current && !current.unverified && current.status !== 'executing' };
+}
+
+export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, born = walletEpoch(), target?: Hex) {
   checkWallet(born);
   const swaps: SafeProposal[] = [];
   let snapshot: ChainSnapshot | undefined;
   let confirmedNonce: bigint | undefined;
-  for (const p of (await evidenceViews()).filter(x => sameAddress(x.vault, v.address) && x.chainId === v.chainId)) {
-    if (p.status === 'executed' && needsPaymentReview(p.execPayment) && p.execTxHash) {
-      snapshot ??= await chainSnapshot(net);
-      const pinned = snapshot;
-      const receipt = await snapshotRead(pinned, () => rpc.getReceipt(pinned.net, p.execTxHash!));
-      if (!receipt || await receiptState(receipt, p.execTxHash, pinned) !== 'finalized' ||
-          receipt.blockHash !== p.execBlockHash || Number(BigInt(receipt.blockNumber)) !== p.execBlockNumber ||
-          safeOutcome(p, receipt) !== 'executed') continue;
-      await update<SafeProposal[]>(STORES.kv, PROPOSALS, (rows = []) => {
-        const row = rows.find(x => x.id === p.id);
-        if (row?.status === 'executed' && row.execPlanId === p.execPlanId && row.execTxHash === p.execTxHash &&
-            row.execBlockHash === p.execBlockHash && needsPaymentReview(row.execPayment)) row.execPayment = safePayment(row, receipt);
-        return rows;
-      }, born);
-    }
+  const rows = (await evidenceViews()).filter(x => (!target || x.id === target) &&
+    sameAddress(x.vault, v.address) && x.chainId === v.chainId);
+  for (const p of rows) {
     if (p.status === 'executed' || (p.status === 'failed' && !p.nonceConflict)) continue;
     const expectedTx = p.execTxHash;
     if (!p.execTxHash && !p.nonceConflict && (nonce === undefined || BigInt(p.tx.nonce) >= nonce)) continue;
@@ -730,6 +733,51 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
     swaps.sort((a, b) => Number(BigInt(a.tx.nonce) - BigInt(b.tx.nonce)));
     await applyMemberChanges(v, swaps, snapshot, born);
   }
+  // 历史迁移永远排在活跃交易之后。每条记录独立读取，不复用失败的快照。
+  const due = rows.filter(p => p.status === 'executed' && p.execTxHash && needsPaymentReview(p.execPayment) &&
+    (p.paymentRetryAt ?? 0) <= Date.now()).slice(0, 4);
+  for (const p of due) {
+    checkWallet(born);
+    await reviewSafePayment(p, net, born);
+  }
+}
+
+async function reviewSafePayment(p: SafeProposal, net: Network, born: number) {
+  let action: 'retry' | 'conflict' | 'verified' = 'retry';
+  let payment: SafeProposal['execPayment'];
+  try {
+    const snapshot = await chainSnapshot(net);
+    const receipt = await snapshotRead(snapshot, () => rpc.getReceipt(snapshot.net, p.execTxHash!));
+    if (receipt) {
+      const state = await receiptState(receipt, p.execTxHash!, snapshot);
+      if (state !== 'included') {
+        const valid = state === 'finalized' && receipt.blockHash?.toLowerCase() === p.execBlockHash?.toLowerCase() &&
+          Number(BigInt(receipt.blockNumber)) === p.execBlockNumber && safeOutcome(p, receipt) === 'executed';
+        action = valid ? 'verified' : 'conflict';
+        if (valid) payment = safePayment(p, receipt);
+      }
+    }
+  } catch (error) {
+    checkWallet(born);
+    if (['INVALID_RECEIPT', 'CHAIN_REORG'].includes((error as Error).message)) action = 'conflict';
+  }
+  await update<SafeProposal[]>(STORES.kv, PROPOSALS, (rows = []) => {
+    const row = rows.find(x => x.id === p.id);
+    if (row?.status !== 'executed' || row.execPlanId !== p.execPlanId || row.execTxHash !== p.execTxHash ||
+        row.execBlockHash !== p.execBlockHash || !needsPaymentReview(row.execPayment)) return rows;
+    if (action === 'retry') {
+      row.paymentRetryAt = Date.now() + 60_000;
+    } else {
+      delete row.paymentRetryAt;
+      row.execPayment = payment;
+      if (action === 'conflict') {
+        row.status = 'executing';
+        row.unverified = true;
+        delete row.nonceConflict;
+      }
+    }
+    return rows;
+  }, born);
 }
 
 // 按 Safe nonce 回放已确认的换成员事件，整批与同一个已确认区块的成员集合对账。
@@ -1234,6 +1282,7 @@ export async function importProposal(text: unknown): Promise<{ id: Hex | null; v
 }
 
 interface SafeAuthorization {
+  snapshot: ChainSnapshot;
   threshold: number;
   signatures: SafeProposal['signatures'];
 }
@@ -1274,7 +1323,7 @@ async function safeAuthorization(p: SafeProposal, v: Vault, born: number, curren
   if (signatures.length < threshold) throw new Error('SIGNATURE_INVALID');
   // ERC-1271 验签可能耗时。对同一最新区块复读授权，并确认读取期间头部未被替换。
   await currentAuthority(snapshot, p, v, owners, threshold, born, false);
-  return { threshold, signatures };
+  return { threshold, signatures, snapshot };
 }
 
 export async function validateSafePayment(id: Hex, to: string, chainId: number, data: Hex, current?: Execution) {
@@ -1287,6 +1336,22 @@ export async function validateSafePayment(id: Hex, to: string, chainId: number, 
   const core = await loadCore();
   const sigs = core.safe_encode_signatures(JSON.stringify(auth.signatures));
   if (core.safe_exec_calldata(JSON.stringify(p.tx), sigs) !== data) throw new Error('STALE_PROPOSAL');
+  await verifySnapshot(auth.snapshot);
+  return auth.snapshot;
+}
+
+// 旧记录只有外层成功且内部失败时，额外核实 Safe nonce 和执行区块。
+export async function confirmedFailure(e: Execution, net: Network) {
+  const p = (await proposals()).find(row => attemptFor(e, row));
+  if (!p || p.status !== 'failed' || p.unverified || !p.execPlanId || !p.execTxHash) return;
+  const prior = await get<Execution>(STORES.executions, p.execPlanId);
+  if (!prior || prior.status !== 'finalized' || !matchesExecution(p, prior) || !attemptFor(prior, p)) return;
+  const height = BigInt(prior.blockNumber!);
+  const snapshot = await chainSnapshot(net, 'history', height);
+  const nonce = wordAt(await snapshotCall(snapshot, p.vault, SAFE_SEL.nonce as Hex), 0);
+  if (nonce <= BigInt(p.tx.nonce) || await canonicalHash(snapshot.net, height) !== prior.blockHash?.toLowerCase()) return;
+  await verifySnapshot(snapshot);
+  return { planId: prior.planId, txHash: prior.txHash, blockHash: prior.blockHash };
 }
 
 /** 凑齐门限后由普通账户发出 execTransaction。 */
