@@ -5,7 +5,8 @@ import { walletEpoch, checkWallet, walletSignal, currentSessionId, lockTicket, c
 // 计划构建、确认窗口与批准（架构 §9、§10.3）。
 // 计划在后台构建并持久化；确认窗口独立解码待签字节、重新计算摘要与风险；签名由签名 Worker 在核验批准后完成。
 import { loadCore } from '../lib/core';
-import { KV, STORES, audit, get, getAll, getAllByIndex, kvGet, kvSet, put } from '../lib/db';
+import { reservesNonce } from '../lib/execution-state';
+import { KV, STORES, audit, get, getAll, kvGet, kvSet, put } from '../lib/db';
 import { decodeCall } from '../lib/abi';
 import { isHex, utf8ToHex, type Hex } from '../lib/hex';
 import * as rpc from '../lib/rpc';
@@ -59,8 +60,8 @@ export async function pendingFrom(source: RequestSource): Promise<number> {
 }
 
 async function activeNonces(from: string, chainId: number): Promise<number[]> {
-  const ex = await getAllByIndex<Execution>(STORES.executions, 'from', from);
-  return ex.filter((e) => e.chainId === chainId && ['signed', 'submitted', 'unknown', 'included'].includes(e.status)).map((e) => e.nonce);
+  const ex = await getAll<Execution>(STORES.executions);
+  return ex.filter(e => reservesNonce(e, chainId, from)).map(e => e.nonce);
 }
 
 export interface TxProposal {
@@ -416,10 +417,10 @@ async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown)
   }
   if (p.kind === 'evm-tx') {
     const decoded = JSON.parse(core.evm_decode_unsigned(p.unsignedTx));
-    if (p.safeProposalId) await validateSafePayment(p.safeProposalId, decoded.to, p.chainId, decoded.data);
     // nonce 冲突：期间另一笔交易已占用同一 nonce
     const local = await activeNonces(p.from, p.chainId);
     if (local.includes(decoded.nonce)) throw new Error('NONCE_CONFLICT');
+    if (p.safeProposalId) await validateSafePayment(p.safeProposalId, decoded.to, p.chainId, decoded.data);
     const approval = { planId: p.planId, planRevision: p.revision, planDigest: p.digest, chainId: p.chainId, maxFeeWei: decoded.maxFeeWei, expiresAt: p.expiresAt, proof: proofJson };
     const r = await signer<{ raw: Hex; authRecord: string }>({ op: 'signTx', plan: planJson(p), approval, now: nowSec() });
     if (r.authRecord) await kvSet(KV.authenticator, r.authRecord);

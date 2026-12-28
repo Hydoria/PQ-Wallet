@@ -15,6 +15,7 @@ export function finalityPolicy(chainId: number): FinalityPolicy {
 }
 
 type Capability = 'receipt' | 'history';
+const progress = new Map<string, { head: bigint; since: number }>();
 const failures = new Map<string, number>();
 const key = (net: Network, url: string, capability: Capability) => JSON.stringify([net.chainId, url, capability]);
 
@@ -22,7 +23,9 @@ const key = (net: Network, url: string, capability: Capability) => JSON.stringif
 export function coolDown(snapshot: ChainSnapshot) {
   const { net, capability } = snapshot;
   const policy = finalityPolicy(net.chainId);
-  failures.set(key(net, net.rpcUrls[0]!, capability), Date.now() + policy.cooldownMs);
+  const id = key(net, net.rpcUrls[0]!, capability);
+  progress.delete(id);
+  failures.set(id, Date.now() + policy.cooldownMs);
 }
 
 export async function snapshotRead<T>(snapshot: ChainSnapshot, read: () => Promise<T>): Promise<T> {
@@ -49,10 +52,11 @@ export async function canonicalHash(net: Network, height: bigint) {
 }
 
 // 选择可用节点后固定整轮读取。中途失败不能用另一个节点拼接证据。
-export async function chainSnapshot(network: Network, capability: Capability = 'history'): Promise<ChainSnapshot> {
+export async function chainSnapshot(network: Network, capability: Capability = 'history', minimumHeight = 0n): Promise<ChainSnapshot> {
   const policy = finalityPolicy(network.chainId);
   let last: unknown;
   const now = Date.now();
+  for (const [id, seen] of progress) if (now - seen.since > policy.cooldownMs * 3) progress.delete(id);
   for (const [id, until] of failures) if (until <= now) failures.delete(id);
   const until = (url: string) => failures.get(key(network, url, capability)) ?? 0;
   for (const url of [...network.rpcUrls].sort((a, b) => until(a) - until(b))) {
@@ -60,7 +64,20 @@ export async function chainSnapshot(network: Network, capability: Capability = '
       if (await rpc.getChainId(url) !== network.chainId) throw new Error('CHAIN_ID_MISMATCH');
       const net = { ...network, rpcUrls: [url] };
       const head = await rpc.blockNumber(net);
-      if (head < policy.depth) throw new Error('INSUFFICIENT_CONFIRMATIONS');
+      const id = key(net, url, capability);
+      if (head < minimumHeight + policy.depth) {
+        failures.set(id, now + policy.cooldownMs);
+        throw new Error('INSUFFICIENT_CONFIRMATIONS');
+      }
+      if (network.rpcUrls.length > 1) {
+        const seen = progress.get(id);
+        if (!seen || head > seen.head) progress.set(id, { head, since: now });
+        else if (now - seen.since >= policy.cooldownMs) {
+          failures.set(id, now + policy.cooldownMs);
+          progress.delete(id);
+          throw new Error('RPC_STALLED');
+        }
+      }
       const height = head - policy.depth;
       return { net, capability, head, height, hash: await canonicalHash(net, height) };
     } catch (error) {

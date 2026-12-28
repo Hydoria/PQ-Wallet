@@ -174,3 +174,24 @@ export async function blockNumber(net: Network): Promise<bigint> {
 export async function blockHeader(net: Network, tag: string) {
   return rpcAny<{ number: string; hash: string } | null>(net, 'eth_getBlockByNumber', [tag, false]);
 }
+
+// 只在终态重组且旧哈希不可见时定位消耗该 nonce 的实际交易。
+// 账户计数在区块末尾已推进，二分定位第一次推进的区块，不能只凭计数推断替换。
+export async function transactionAtNonce(net: Network, from: string, nonce: bigint, height: bigint) {
+  let lo = 0n, hi = height;
+  while (lo < hi) {
+    const mid = (lo + hi) / 2n;
+    if (await getLatestNonce(net, from, toQuantity(mid)) > nonce) hi = mid;
+    else lo = mid + 1n;
+  }
+  return transactionInBlock(net, from, nonce, lo);
+}
+
+export async function transactionInBlock(net: Network, from: string, nonce: bigint, height: bigint) {
+  const block = await rpcAny<{ number: string; hash: string; transactions: { from: string; nonce: string; hash: string }[] }>(
+    net, 'eth_getBlockByNumber', [toQuantity(height), true]);
+  if (!block || quantity(block.number) !== height || !Array.isArray(block.transactions)) throw new Error('INVALID_BLOCK');
+  const tx = block.transactions.find(t => t.from.toLowerCase() === from.toLowerCase() && quantity(t.nonce) === nonce);
+  if (!tx || !/^0x[0-9a-f]{64}$/i.test(tx.hash)) throw new Error('UNVERIFIED_REPLACEMENT');
+  return { height, blockHash: block.hash.toLowerCase(), txHash: tx.hash.toLowerCase() };
+}

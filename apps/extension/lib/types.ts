@@ -249,6 +249,7 @@ export interface SafeProposal {
   execPlanId?: string;
   execBlockNumber?: number;
   execBlockHash?: string;
+  execPayment?: PaymentEvidence;
   /** 与 Safe 交易服务的同步状态（只在有官方服务的网络上） */
   service?: { synced: boolean; at: number; error?: string };
   /** 换成员提案：执行后用新成员替换旧适配器 */
@@ -270,6 +271,10 @@ export interface BusinessOutcome {
 }
 
 export interface PaymentEvidence {
+  asset: 'native' | 'erc20';
+  token?: string;
+  amount?: string;
+  blockHash?: string;
   chainId: number;
   payer: string;
   recipient: string;
@@ -279,6 +284,8 @@ export interface PaymentEvidence {
 export interface Execution {
   /** 仅终态复核使用，不把交易退回可广播状态。 */
   reviewedAt?: number;
+  replacementHash?: string;
+  terminalAt?: number;
   finalityCheck?: 'conflict' | 'checked';
   paymentEvidence?: PaymentEvidence;
   safeProposalId?: Hex;

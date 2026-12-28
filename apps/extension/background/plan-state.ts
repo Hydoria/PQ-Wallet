@@ -1,3 +1,4 @@
+import { attemptFor, blocksRetry, reservesNonce } from '../lib/execution-state';
 import { openDb, STORES } from '../lib/db';
 import type { Execution, Plan, SafeProposal } from '../lib/types';
 
@@ -29,7 +30,20 @@ export async function finishPlan(plan: Plan, status: Exclude<Plan['status'], 'aw
           if (ex.planId !== row.planId || ex.digest !== row.digest || ex.chainId !== row.chainId) {
             return abort(new Error('EXECUTION_MISMATCH'));
           }
-          tx.objectStore(STORES.executions).add(ex);
+          const executions = tx.objectStore(STORES.executions);
+          if (row.kind === 'evm-tx') {
+            // 签名期间可能发生重组。在同一写事务内再次验证占用和历史尝试。
+            const prior = executions.getAll();
+            prior.onsuccess = () => {
+              for (const other of prior.result as Execution[]) {
+                if (other.nonce === ex.nonce && reservesNonce(other, ex.chainId, ex.from)) return abort(new Error('NONCE_CONFLICT'));
+                if (row.safeProposalId && ex.counterparty && attemptFor(other, {
+                  id: row.safeProposalId, chainId: row.chainId, vault: ex.counterparty,
+                }) && blocksRetry(other)) return abort(new Error('STALE_PROPOSAL'));
+              }
+            };
+          }
+          executions.add(ex);
           if (row.kind === 'evm-tx' && row.safeProposalId) {
             const kv = tx.objectStore(STORES.kv);
             const read = kv.get('safeProposals');

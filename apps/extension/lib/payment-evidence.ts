@@ -4,40 +4,64 @@ import { isHex } from './hex';
 import { sameAddress } from './address-safety';
 import type { Execution, PaymentEvidence, SafeProposal, Plan } from './types';
 
-function recipient(tx: { to: string | null; data: string; value: bigint } | null) {
-  if (!tx?.to) return;
+import type { Receipt } from './rpc';
+
+const TRANSFER = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+const topic = (address: string) => '0x' + address.slice(2).toLowerCase().padStart(64, '0');
+
+type Call = { to: string | null; data: string; value: bigint };
+type Identity = Pick<PaymentEvidence, 'chainId' | 'payer' | 'txHash'>;
+
+function identify(tx: Call | null, id: Identity, blockHash?: string, receipt?: Receipt, saved?: PaymentEvidence): PaymentEvidence | undefined {
+  if (!tx?.to || !isHex(tx.to, 20)) return;
   const call = decodeCall(tx.data);
-  if (call.kind === 'none' && tx.value > 0n) return tx.to;
-  if (call.kind === 'erc20-transfer' && call.amount > 0n && tx.value === 0n) return call.to;
+  if (call.kind === 'none' && tx.value > 0n && !sameAddress(tx.to, id.payer)) {
+    return { ...id, asset: 'native', recipient: tx.to };
+  }
+  if (call.kind !== 'erc20-transfer' || call.amount <= 0n || tx.value !== 0n ||
+      sameAddress(call.to, id.payer) || !isHex(blockHash, 32)) return;
+  const amount = call.amount.toString();
+  if (!receipt) {
+    if (saved?.asset === 'erc20' && saved.blockHash === blockHash && saved.txHash === id.txHash &&
+        saved.chainId === id.chainId && saved.payer === id.payer && saved.recipient === call.to &&
+        saved.token === tx.to && saved.amount === amount) return saved;
+    return;
+  }
+  if (receipt.status !== '0x1' || receipt.transactionHash.toLowerCase() !== id.txHash.toLowerCase() ||
+      receipt.blockHash?.toLowerCase() !== blockHash.toLowerCase() || !Array.isArray(receipt.logs)) return;
+  const matches = receipt.logs.some(log => isHex(log?.address, 20) && sameAddress(log.address, tx.to!) &&
+    log.topics?.length === 3 && log.topics.every(t => isHex(t, 32)) &&
+    log.topics[0]!.toLowerCase() === TRANSFER && log.topics[1]!.toLowerCase() === topic(id.payer) &&
+    log.topics[2]!.toLowerCase() === topic(call.to) && isHex(log.data, 32) && BigInt(log.data) === call.amount);
+  if (matches) return { ...id, asset: 'erc20', token: tx.to, recipient: call.to, amount, blockHash };
 }
 
-export function safeRecipient(p: SafeProposal) {
+export function safePayment(p: SafeProposal, receipt?: Receipt) {
   const tx = p.tx;
-  if (!tx || tx.operation !== 0 || p.swap || !isHex(tx.data) || !/^\d+$/.test(tx.value)) return;
-  const to = recipient({ ...tx, value: BigInt(tx.value) });
-  return to && !sameAddress(to, p.vault) ? to : undefined;
+  if (!p.execTxHash || !tx || tx.operation !== 0 || p.swap || !isHex(tx.data) || !/^\d+$/.test(tx.value)) return;
+  return identify({ ...tx, value: BigInt(tx.value) }, { payer: p.vault, chainId: p.chainId, txHash: p.execTxHash },
+    p.execBlockHash, receipt, p.execPayment);
 }
 
-// 普通付款只从已签字节提取。Safe 的付款证据由已核验的内部调用生成。
-export function paymentEvidence(e: Execution): PaymentEvidence | undefined {
+export function paymentEvidence(e: Execution, receipt?: Receipt): PaymentEvidence | undefined {
   if (e.chain === 'btc' || e.status !== 'finalized' || e.finalityCheck === 'conflict') return;
   const saved = e.paymentEvidence;
-  if (saved && saved.chainId === e.chainId && saved.txHash === e.txHash &&
-      sameAddress(saved.payer, e.business ? e.counterparty ?? '' : e.from) &&
+  const safe = !!(e.business || e.safeProposalId);
+  if (safe && e.business?.businessStatus !== 'executed') return;
+  if (!receipt && saved && saved.chainId === e.chainId && saved.txHash === e.txHash &&
+      sameAddress(saved.payer, safe ? e.counterparty ?? '' : e.from) &&
       isHex(saved.recipient, 20) && !sameAddress(saved.payer, saved.recipient) &&
-      (!e.safeProposalId && !e.business || e.business?.businessStatus === 'executed')) return saved;
-  if (e.business || e.safeProposalId) return;
-  const to = recipient(decodeSignedEip1559(e.raw));
-  if (!to || !isHex(to, 20) || sameAddress(to, e.from)) return;
-  return { chainId: e.chainId, txHash: e.txHash, payer: e.from, recipient: to };
+      (saved.asset === 'native' || (saved.asset === 'erc20' && isHex(saved.blockHash, 32) && saved.blockHash === e.blockHash))) return saved;
+  if (safe) return;
+  return identify(decodeSignedEip1559(e.raw), { chainId: e.chainId, payer: e.from, txHash: e.txHash }, e.blockHash, receipt);
 }
 
 // 旧版已清理签名原文时，仅从同一笔已批准计划的 EIP-1559 待签字节恢复。
 // 签名和待签编码的前八个字段相同，且收款人必须与当时落库的执行摘要一致。
-export function recoverPayment(e: Execution, p?: Plan): PaymentEvidence | undefined {
+export function recoverPayment(e: Execution, p?: Plan, receipt?: Receipt): PaymentEvidence | undefined {
   if (!p || p.kind !== 'evm-tx' || p.status !== 'approved' || p.safeProposalId || e.safeProposalId ||
       p.planId !== e.planId || p.digest !== e.digest || p.chainId !== e.chainId || p.networkId !== e.networkId ||
       !sameAddress(p.from, e.from) || !e.counterparty || e.raw !== '0x') return;
-  const proof = paymentEvidence({ ...e, raw: p.unsignedTx });
+  const proof = paymentEvidence({ ...e, raw: p.unsignedTx }, receipt);
   return proof && sameAddress(proof.recipient, e.counterparty) ? proof : undefined;
 }

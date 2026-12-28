@@ -222,7 +222,7 @@ export async function pruneHistory(now = Date.now()) {
         if (name === STORES.plans) {
           if (['expired', 'rejected', 'awaiting'].includes(row.status) && row.expiresAt * 1000 < cutoff) c.delete();
         } else if (row.chain !== 'btc' && row.status === 'finalized' && row.raw === '0x' &&
-            !row.paymentEvidence && !row.safeProposalId && row.counterparty && row.finalityCheck !== 'conflict') {
+            !row.paymentEvidence?.asset && !row.safeProposalId && row.counterparty && row.finalityCheck !== 'conflict') {
           const plan = tx.objectStore(STORES.plans).get(row.planId);
           plan.onsuccess = () => {
             const proof = recoverPayment(row, plan.result);
@@ -230,8 +230,7 @@ export async function pruneHistory(now = Date.now()) {
             c.continue();
           };
           return;
-        } else if ((row.chain === 'btc' || row.updatedAt < cutoff) && !row.hold && ['finalized', 'failed', 'dropped'].includes(row.status) && (row.raw !== '0x' || row.signedPsbt)) {
-          if (row.finalityCheck === 'conflict') { c.continue(); return; }
+        } else if ((row.chain === 'btc' || (row.terminalAt ?? row.updatedAt) < cutoff) && !row.hold && ['finalized', 'failed', 'dropped'].includes(row.status) && (row.raw !== '0x' || row.signedPsbt)) {
           const proof = paymentEvidence(row);
           if (proof) row.paymentEvidence = proof;
           delete row.signedPsbt;
