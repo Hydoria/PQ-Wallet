@@ -213,7 +213,7 @@ try {
   await preview(p, MNEMONIC);
   let fromWords = await save(p, B);
   const round1 = await restore(fromWords, B, 1, 0);
-  await id(p, 'phrase').uncheck();
+  await id(p, 'from-file').check();
   assert((await preview(p, C, round1.legacy)).startsWith('keys-only'));
   assert((await preview(p, A, round1.binary)).startsWith('keys-only'));
   const round2 = await restore(round1.binary, A, 1, 0);
@@ -263,8 +263,7 @@ try {
     let r = await preview(p, A, b, expected === 'blocked');
     if (expected === 'blocked') continue;
     if (name === 'six losses') {
-      const gap = JSON.parse(r.split('\n').at(-1));
-      assert.deepEqual(gap, { id: 3, type: 3, missing: 1 });
+      assert.equal(r.split('\n').at(-1), 'Missing · recipients × 1 (#3)');
     }
     console.log(r.replaceAll('\n', ' / '));
     assert(r.startsWith(expected));

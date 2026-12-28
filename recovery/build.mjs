@@ -25,10 +25,20 @@ let dispose;
 function render(){
   dispose?.();
   document.documentElement.lang=zh?'zh':'en';
+  document.querySelector('h1').textContent=zh?'离线备份与恢复':'Offline backup & recovery';
+  document.querySelector('header small').textContent=zh?'仅在本机处理 · 无需联网':'On this device · No connection required';
   button.textContent=zh?'English':'简体中文';
   dispose=recovery(document.querySelector('main'),{load:async()=>wasm_bindgen,zh});
 }
-button.onclick=()=>{zh=!zh;render()};
+button.onclick=()=>{
+  // A blocking dialog pauses the automatic mnemonic concealment timer.
+  document.querySelector('[data-testid="v31-hide"]:not([hidden])')?.click();
+  const pending = [...document.querySelectorAll('main input')].some(el=>el.type!=='radio' && el.type!=='checkbox' && el.value)
+    || !document.querySelector('[data-testid="v31-check"]').hidden;
+  if(pending && !window.confirm(zh?'切换语言将清空本次输入和回读进度。继续吗？':'Changing language clears your entries and verification progress. Continue?')) return;
+  zh=!zh;
+  render();
+};
 render();
 `;
 if (/<\/script/i.test(js)) throw Error('Unexpected script terminator');
@@ -38,14 +48,16 @@ const html = `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PQ Wallet Backup 3.1 · Offline</title>
 <style>
-body{margin:4vh auto;padding:0 18px;max-width:570px;background:#f1f4fa;color:#172139;font:16px/1.5 system-ui}
-header{display:flex;align-items:center;justify-content:space-between}h1{font-size:22px}
-main{background:white;padding:24px;border-radius:18px;box-shadow:0 6px 32px #20376912;display:grid;gap:12px}
-main>*{min-width:0}p,pre{margin:0;overflow-wrap:anywhere;font-size:14px}p:empty,pre:empty{display:none}
-input:not([type=checkbox]){width:100%;padding:10px;box-sizing:border-box;border:1px solid #aab6cb;border-radius:8px;margin-top:4px}
-button{background:#3546ba;border:0;border-radius:9px;padding:11px 16px;color:white;font-weight:600;cursor:pointer}
-button:disabled{opacity:.55}input[type=checkbox]{float:left;margin:5px 10px 0 0}
-[role=status]{font-weight:600;color:#3444a8}pre{background:#f0f4ff;padding:12px}
-</style></head><body><header><h1>PQ Wallet Backup 3.1 · Offline</h1><button></button></header><main></main><script>${js}</script></body></html>`;
+ :root{color-scheme:light;--surface:#fff;--surface-3:#eff1f7;--text:#121b32;--text-2:#424e67;--line:#e0e5f0;--line-strong:#bcc6da;--accent:#5648d8;--accent-hover:#4436c6;--accent-soft:#efedff;--accent-text:#483ac2;--danger:#a32832;--danger-soft:#fff0ef;--warn:#884a00;--warn-soft:#fff4dc;--ok:#11684b;--ok-soft:#e0f7ee}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--surface:#192236;--surface-3:#0f1728;--text:#eef2ff;--text-2:#c3cce0;--line:#303d57;--line-strong:#51617d;--accent-text:#c3bbff;--accent-soft:#322e59;--danger:#ffb7b7;--danger-soft:#48212d;--warn:#ffd99c;--warn-soft:#44341e;--ok:#88ecc1;--ok-soft:#163c33}body{background-color:#0e1525}}
+body{margin:0 auto;max-width:640px;padding:clamp(16px,5vh,54px) 16px 72px;color:var(--text);font:15px/1.5 system-ui;background:var(--surface-3)}
+header{display:flex;gap:12px;align-items:center}
+header b{background:linear-gradient(135deg,#6a5cff,#4a8bff 55%,#22b9c8);color:white;padding:9px;border-radius:14px;font-size:18px;box-shadow:0 5px 14px #5648d82b}
+header strong,header small{display:block}header small{color:var(--text-2)}
+header button{margin-left:auto;border:1px solid var(--line-strong);background:var(--surface);color:var(--text-2);border-radius:20px;padding:8px 13px;white-space:nowrap;cursor:pointer}
+h1{font-size:clamp(23px,5vw,32px);letter-spacing:-.035em;margin:32px 0 18px}
+main section{box-shadow:0 6px 26px #14295408}
+${readFileSync('apps/extension/ui/recovery.css','utf8')}
+</style></head><body><header><b aria-hidden="true">PQ</b><div><strong>PQ Wallet · V3.1</strong><small></small></div><button type="button"></button></header><h1></h1><main></main><script>${js}</script></body></html>`;
 writeFileSync(dir+'/PQ-Wallet-Offline.html',html);
 writeFileSync(dir+'/SHA256SUMS.txt',createHash('sha256').update(html).digest('hex')+'  PQ-Wallet-Offline.html\n');
