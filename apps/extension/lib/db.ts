@@ -1,3 +1,5 @@
+import { paymentEvidence, recoverPayment } from './payment-evidence';
+import { checkWallet, walletEpoch } from './wallet-epoch';
 // IndexedDB 薄封装（架构 §8）。不存明文秘密：密钥库为密文，认证器记录带 MAC。
 // 所有扩展页面与后台共用同一数据库（同源）；写操作集中在后台，页面只读（确认窗口除外：只读）。
 
@@ -78,8 +80,10 @@ export async function getAllByIndex<T>(store: StoreName, index: string, value: I
   return wrap(db.transaction(store).objectStore(store).index(index).getAll(value));
 }
 
-export async function put(store: StoreName, value: unknown, key?: IDBValidKey): Promise<void> {
+export async function put(store: StoreName, value: unknown, key?: IDBValidKey, born = walletEpoch(), signal?: AbortSignal): Promise<void> {
   const db = await openDb();
+  checkWallet(born);
+  if (signal?.aborted) throw new Error('LOCKED');
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(store, 'readwrite');
     tx.objectStore(store).put(value, key);
@@ -110,15 +114,25 @@ export async function clear(store: StoreName): Promise<void> {
 }
 
 /** 原子读改写：在一个 readwrite 事务内完成（用于 nonce 预留等）。 */
-export async function update<T>(store: StoreName, key: IDBValidKey, fn: (cur: T | undefined) => T): Promise<T> {
+export async function update<T>(store: StoreName, key: IDBValidKey, fn: (cur: T | undefined, tx: IDBTransaction) => T,
+    born?: number, options?: { also?: StoreName; guard?: (tx: IDBTransaction) => () => void }): Promise<T> {
   const db = await openDb();
   return new Promise<T>((resolve, reject) => {
-    const tx = db.transaction(store, 'readwrite');
+    const tx = db.transaction(options?.also ? [store, options.also] : store, 'readwrite');
+    const guard = options?.guard?.(tx);
     const os = tx.objectStore(store);
     const r = os.get(key);
     let next: T;
     r.onsuccess = () => {
-      next = fn(r.result as T | undefined);
+      try {
+        if (born !== undefined) checkWallet(born);
+        guard?.();
+        next = fn(r.result as T | undefined, tx);
+      } catch (error) {
+        tx.abort();
+        reject(error);
+        return;
+      }
       if (next === undefined) return;
       if (os.keyPath === null) os.put(next, key);
       else os.put(next);
@@ -156,8 +170,8 @@ export const KV = {
 export async function kvGet<T>(k: string): Promise<T | undefined> {
   return get<T>(STORES.kv, k);
 }
-export async function kvSet(k: string, v: unknown): Promise<void> {
-  return put(STORES.kv, v, k);
+export async function kvSet(k: string, v: unknown, born = walletEpoch(), signal?: AbortSignal): Promise<void> {
+  return put(STORES.kv, v, k, born, signal);
 }
 
 export async function audit(actor: string, action: string, detail: string): Promise<void> {
@@ -212,7 +226,18 @@ export async function pruneHistory(now = Date.now()) {
         const row = c.value;
         if (name === STORES.plans) {
           if (['expired', 'rejected', 'awaiting'].includes(row.status) && row.expiresAt * 1000 < cutoff) c.delete();
-        } else if ((row.chain === 'btc' || row.updatedAt < cutoff) && !row.hold && ['finalized', 'failed', 'dropped'].includes(row.status) && (row.raw !== '0x' || row.signedPsbt)) {
+        } else if (row.chain !== 'btc' && row.status === 'finalized' && row.raw === '0x' &&
+            !row.paymentEvidence?.asset && !row.safeProposalId && row.counterparty && row.finalityCheck !== 'conflict') {
+          const plan = tx.objectStore(STORES.plans).get(row.planId);
+          plan.onsuccess = () => {
+            const proof = recoverPayment(row, plan.result);
+            if (proof) c.update({ ...row, paymentEvidence: proof });
+            c.continue();
+          };
+          return;
+        } else if ((row.chain === 'btc' || (row.terminalAt ?? row.updatedAt) < cutoff) && !row.hold && ['finalized', 'failed', 'dropped'].includes(row.status) && (row.raw !== '0x' || row.signedPsbt)) {
+          const proof = paymentEvidence(row);
+          if (proof) row.paymentEvidence = proof;
           delete row.signedPsbt;
           row.raw = '0x';
           c.update(row);

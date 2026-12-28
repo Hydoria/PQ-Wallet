@@ -3,7 +3,8 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeCall, encodeApprove, encodePermit2Approve, encodeSetApprovalForAll, encodeTransfer } from '../../lib/abi';
 import type { Execution } from '../../lib/types';
-import { decodeSignedEip1559, describeAddress, listApprovals, simulateTransfer, tokenInfo, txDetail } from '../../background/ai-read';
+import { decodeSignedEip1559 } from '../../lib/signed-evm';
+import { describeAddress, listApprovals, simulateTransfer, tokenInfo, txDetail } from '../../background/ai-read';
 import { runTool } from '../../background/tools';
 import { validatePage } from '../../lib/page-dsl';
 import { SCOPE_TOOLS } from '../../lib/ai-scope';
@@ -212,8 +213,28 @@ describe('地址核对', () => {
     expect(t.savedRecipient).toBeNull();
     expect(t.warning).toMatch(/小王.*仿冒/);
   });
+  it('普通 ERC-20 转账必须匹配实际 Transfer，清理原文后仍绑定区块', async () => {
+    const { paymentEvidence } = await import('../../lib/payment-evidence');
+    const blockHash = word(8n);
+    const e = exec({ counterparty: SPENDER, raw: signed(TOKEN, '', encodeTransfer(SPENDER, 7n)), blockHash });
+    const event = { address: TOKEN, data: word(7n), topics: [
+      '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef', word(BigInt(ME)), word(BigInt(SPENDER)),
+    ] };
+    const receipt = { status: '0x1' as const, blockHash, blockNumber: '0x8', transactionHash: e.txHash,
+      gasUsed: '0x1', effectiveGasPrice: '0x1', logs: [event] };
+    expect(paymentEvidence(e, { ...receipt, logs: [] })).toBeUndefined();
+    expect(paymentEvidence(e, { ...receipt, logs: [{ ...event, data: word(6n) }] })).toBeUndefined();
+    const proof = paymentEvidence(e, receipt);
+    expect(proof).toMatchObject({ asset: 'erc20', payer: ME, recipient: SPENDER, token: TOKEN, amount: '7' });
+    const pruned = { ...e, paymentEvidence: proof, raw: '0x' as const };
+    m.history = [e, pruned, { ...pruned, blockHash: word(9n) }];
+    expect((await describeAddress(SPENDER, net, 0)).paidBefore).toBe(1);
+  });
   it('统计以前成功付过几次；合约地址标出', async () => {
-    m.history = [exec({ counterparty: SPENDER }), exec({ planId: 'x2', counterparty: SPENDER, status: 'failed' }), exec({ planId: 'x3', counterparty: SPENDER, from: OTHER })];
+    const paid = { counterparty: SPENDER, raw: signed(SPENDER, '01', '') };
+    m.history = [exec(paid), exec({ ...paid, status: 'failed' }), exec({ ...paid, from: OTHER }),
+      exec({ ...paid, chainId: 56 }), exec({ ...paid, status: 'included' }),
+      exec({ ...paid, raw: signed(SPENDER, '', '') }), exec({ ...paid, raw: signed(TOKEN, '', encodeApprove(SPENDER, 1n)) })];
     m.rpc.getCode.mockResolvedValue('0x6000');
     expect(await describeAddress(SPENDER, net, 0)).toMatchObject({ paidBefore: 1, isContract: true });
   });

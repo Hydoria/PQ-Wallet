@@ -112,8 +112,23 @@ test('X4/X5 转账给收款人：确认窗口 → 密码批准 → 上链 → �
   assert.equal(await c.textContent(tid('amount')).then((t) => t.includes('1.5')), true);
   assert.match(await c.textContent(tid('source')), /钱包/);
   assert.equal(await c.$(tid('tail-input')), null, '已保存的收款人不需要尾号核对');
+  // 丢弃已实际完成的批准回包，核对页面只恢复结果，不再提供签名入口。
+  await c.evaluate(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = async (...args) => {
+      const reply = await send(...args);
+      if (args[0]?.type === 'approve' && reply?.result?.txHash) throw new Error('NO_RESPONSE');
+      return reply;
+    };
+  });
   const r = await approveWithPassword(c);
   assert.match(r, /0x[0-9a-f]{64}/);
+  await c.waitForSelector(tid('approved-result'));
+  assert.equal(await c.locator(tid('approve')).count(), 0);
+  await c.reload();
+  await c.waitForSelector(tid('approved-result'));
+  assert.ok((await c.textContent(tid('result'))).includes(r.match(/0x[0-9a-f]{64}/)[0]));
+  await c.close();
   await tab('history');
   await wallet.waitForSelector('[data-testid="history-row"][data-status="finalized"]', { timeout: 60_000 });
   assert.equal((await balance(ACC1)) - before1, 1500000000000000000n);
@@ -229,9 +244,37 @@ test('X6 DApp：未连接拒绝、连接授权、交易与 personal_sign、拒�
   const st = await bg('state');
   const acc2 = st.result.accounts[1].address;
   await d.evaluate(() => { window.__changed = []; window.ethereum.on('accountsChanged', (a) => window.__changed.push(a)); });
+  const staleRequest = req('personal_sign', [msg, ACC0]);
+  const stale = await ctx.waitForEvent('page', { predicate: p => p.url().includes('/confirm.html?plan=') });
+  await stale.bringToFront();
+  await stale.click(tid('approve'));
+  await stale.fill(tid('confirm-password'), 'discard-on-outage');
+  // 模拟一次后台通信中断，不实际停止仍持有网站回调的 Worker。
+  await stale.evaluate(() => {
+    const original = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = (...args) => {
+      if (args[0]?.type === 'getPlan') {
+        chrome.runtime.sendMessage = original;
+        return Promise.reject(new Error('NO_RESPONSE'));
+      }
+      return original(...args);
+    };
+    window.dispatchEvent(new Event('focus'));
+  });
+  await stale.waitForSelector(tid('request-recovering'));
+  assert.equal(await stale.locator('input,button').count(), 0);
+  await stale.waitForSelector(tid('message'));
+  await stale.click(tid('approve'));
+  assert.equal(await stale.inputValue(tid('confirm-password')), '');
+  await stale.fill(tid('confirm-password'), 'discard-on-grant-change');
+  await wallet.bringToFront();
   await tab('connections');
   await wallet.waitForSelector(tid('connection-address'));
   await wallet.selectOption(tid('connection-address'), 'a:1');
+  await stale.waitForSelector(tid('request-ended'));
+  assert.equal(await stale.locator('input,button').count(), 0);
+  assert.ok((await staleRequest).code);
+  await stale.close();
   await d.waitForFunction(() => window.__changed.length > 0, null, { timeout: 10_000 });
   assert.equal((await d.evaluate(() => window.__changed.at(-1)[0])).toLowerCase(), acc2.toLowerCase());
   assert.equal((await req('eth_accounts')).r[0].toLowerCase(), acc2.toLowerCase());

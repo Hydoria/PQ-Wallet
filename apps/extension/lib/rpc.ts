@@ -92,8 +92,8 @@ export async function getPendingNonce(net: Network, addr: string) {
   return crossCheckedQuantity(net, 'eth_getTransactionCount', [addr, 'pending'], 'max');
 }
 
-export async function getLatestNonce(net: Network, addr: string): Promise<bigint> {
-  return quantity(await rpcAny<string>(net, 'eth_getTransactionCount', [addr, 'latest']));
+export async function getLatestNonce(net: Network, addr: string, block = 'latest'): Promise<bigint> {
+  return quantity(await rpcAny<string>(net, 'eth_getTransactionCount', [addr, block]));
 }
 
 export interface FeeSuggestion {
@@ -142,16 +142,20 @@ export async function ethCall(net: Network, tx: { from?: string; to: string; dat
 }
 
 export async function sendRawTransaction(net: Network, raw: Hex): Promise<Hex> {
-  return rpcAny<Hex>(net, 'eth_sendRawTransaction', [raw]);
+  if (net.rpcUrls.length !== 1) throw new Error('BROADCAST_ENDPOINT_REQUIRED');
+  return rpcCall<Hex>(net.rpcUrls[0]!, 'eth_sendRawTransaction', [raw]);
 }
 
 export interface Receipt {
+  blockHash?: string;
   status: '0x1' | '0x0';
   blockNumber: string;
   gasUsed: string;
   effectiveGasPrice: string;
   transactionHash: string;
-  logs: Array<{ address: string; topics: string[]; data: string }>;
+  transactionIndex?: string;
+  logs: Array<{ address: string; topics: string[]; data: string; removed?: boolean;
+    transactionHash?: string; blockHash?: string; blockNumber?: string; transactionIndex?: string; logIndex?: string }>;
 }
 
 export async function getReceipt(net: Network, hash: Hex): Promise<Receipt | null> {
@@ -168,4 +172,29 @@ export async function getCode(net: Network, addr: string): Promise<Hex> {
 
 export async function blockNumber(net: Network): Promise<bigint> {
   return quantity(await rpcAny<string>(net, 'eth_blockNumber'));
+}
+
+export async function blockHeader(net: Network, tag: string) {
+  return rpcAny<{ number: string; hash: string } | null>(net, 'eth_getBlockByNumber', [tag, false]);
+}
+
+// 只在终态重组且旧哈希不可见时定位消耗该 nonce 的实际交易。
+// 账户计数在区块末尾已推进，二分定位第一次推进的区块，不能只凭计数推断替换。
+export async function transactionAtNonce(net: Network, from: string, nonce: bigint, height: bigint) {
+  let lo = 0n, hi = height;
+  while (lo < hi) {
+    const mid = (lo + hi) / 2n;
+    if (await getLatestNonce(net, from, toQuantity(mid)) > nonce) hi = mid;
+    else lo = mid + 1n;
+  }
+  return transactionInBlock(net, from, nonce, lo);
+}
+
+export async function transactionInBlock(net: Network, from: string, nonce: bigint, height: bigint) {
+  const block = await rpcAny<{ number: string; hash: string; transactions: { from: string; nonce: string; hash: string }[] }>(
+    net, 'eth_getBlockByNumber', [toQuantity(height), true]);
+  if (!block || quantity(block.number) !== height || !Array.isArray(block.transactions)) throw new Error('INVALID_BLOCK');
+  const tx = block.transactions.find(t => t.from.toLowerCase() === from.toLowerCase() && quantity(t.nonce) === nonce);
+  if (!tx || !/^0x[0-9a-f]{64}$/i.test(tx.hash)) throw new Error('UNVERIFIED_REPLACEMENT');
+  return { height, blockHash: block.hash.toLowerCase(), txHash: tx.hash.toLowerCase() };
 }

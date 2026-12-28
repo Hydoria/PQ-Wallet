@@ -1,3 +1,4 @@
+import type { WalletContext } from '../lib/wallet-epoch';
 // 工具执行（内置 AI 与自定义页面共用同一套工具与校验，架构 §10.9 接口一致性）。
 // 数据最小化：地址以短标签表示；数字由钱包计算后原样返回。
 import { encodeApprove, encodePermit2Approve, encodeSetApprovalForAll } from '../lib/abi';
@@ -57,7 +58,7 @@ export interface ToolResult {
 }
 
 /** 执行一次工具调用。参数先经 Schema 严格校验，失败返回 AI_OUTPUT_INVALID（不做尽力猜测）。 */
-export async function runTool(name: string, args: unknown, source: RequestSource, allowed: ReadonlySet<string>, scope?: AiScope, onlyAccounts?: readonly number[]): Promise<ToolResult> {
+export async function runTool(name: string, args: unknown, source: RequestSource, allowed: ReadonlySet<string>, scope?: AiScope, onlyAccounts?: readonly number[], ctx?: WalletContext): Promise<ToolResult> {
   const def = toolByName(name);
   if (!def || !allowed.has(name)) throw new ToolError('TOOL_NOT_ALLOWED');
   // 对话绑定了账户：由钱包注入，覆盖模型给出的任何值（模型无法操作别的账户）
@@ -110,6 +111,7 @@ export async function runTool(name: string, args: unknown, source: RequestSource
         if (!t) throw new ToolError('UNKNOWN_ASSET');
         token = t.address;
       }
+      ctx?.check();
       const { planId } = await proposeTransfer({ accountIndex: a.accountIndex, to: to.address, amount: a.amount, token, note: a.note, networkId: net.id }, { ...source, label: to.viaRecipient ? tr('收款人记录：{label}', { label: to.label }) : source.label });
       return { data: { status: 'awaiting_user_confirmation', note: tr('已打开可信确认窗口，等待用户核对与批准') }, planId };
     }
@@ -117,6 +119,7 @@ export async function runTool(name: string, args: unknown, source: RequestSource
       const net = evmNet ? await networkById(evmNet) : await currentNetwork();
       const tx =
         a.kind === 'nft' ? { to: a.token, data: encodeSetApprovalForAll(a.spender, false) } : a.kind === 'permit2' ? { to: PERMIT2, data: encodePermit2Approve(a.token, a.spender, 0n, 0n) } : { to: a.token, data: encodeApprove(a.spender, 0n) };
+      ctx?.check();
       const { planId } = await proposeTx({ networkId: net.id, accountIndex: a.accountIndex, to: tx.to, value: 0n, data: tx.data, source });
       return { data: { status: 'awaiting_user_confirmation' }, planId };
     }
@@ -136,6 +139,7 @@ export async function runTool(name: string, args: unknown, source: RequestSource
       if (a.op === 'transfer' && !a.to) throw new ToolError('AI_OUTPUT_INVALID: to required for transfer');
       if (a.op === 'move' && !a.domain) throw new ToolError('AI_OUTPUT_INVALID: domain required for move');
       const to = a.to ? await resolveRecipient(a.to) : undefined;
+      ctx?.check();
       const { planId } = await proposeHydoria({ accountIndex: a.accountIndex, op: a.op, domain: a.op === 'move' ? a.domain : undefined, to: to?.address, amount: a.amount, note: a.note, networkId: hydNet, source: { ...source, label: to?.viaRecipient ? tr('收款人记录：{label}', { label: to.label }) : source.label } });
       return { data: { status: 'awaiting_user_confirmation', note: tr('已打开可信确认窗口，等待用户核对与批准') }, planId };
     }
@@ -144,6 +148,7 @@ export async function runTool(name: string, args: unknown, source: RequestSource
       return { data: { network: tr('比特币 {network}', { network: o.config.network }), balanceBTC: formatUnits(BigInt(o.balance), 8), nextReceiveAddress: o.receive.p2wpkh ? short(o.receive.p2wpkh) : null, usedAddresses: o.used.length } };
     }
     case 'createBtcTransferIntent': {
+      ctx?.check();
       const { planId } = await proposeBtc({ accountIndex: a.accountIndex, to: a.to, amount: a.amount, note: a.note, source });
       return { data: { status: 'awaiting_user_confirmation', note: tr('已打开可信确认窗口，等待用户核对与批准') }, planId };
     }
@@ -168,6 +173,7 @@ export async function runTool(name: string, args: unknown, source: RequestSource
     case 'createVaultPaymentProposal': {
       if (scope?.chain !== 'vault') throw new ToolError('TOOL_NOT_ALLOWED');
       const to = await resolveRecipient(a.to);
+      ctx?.check();
       const { id, done } = await proposePayment({ vault: scope.vault, to: to.address, amount: a.amount, token: a.asset ?? 'native', note: a.note }, source).catch((e) => {
         throw new ToolError(String((e as Error).message));
       });
@@ -220,7 +226,8 @@ export function summarizeExecution(e: Execution) {
     id: txId(e),
     time: new Date(e.createdAt).toISOString(),
     status: e.status,
-    counterparty: e.counterparty ? short(e.counterparty) : null,
+    business: e.business,
+    counterparty: e.paymentRecipient ? short(e.paymentRecipient) : e.counterparty ? short(e.counterparty) : null,
     report: e.report
       ? {
           feeNative: formatUnits(BigInt(e.report.feeWei), e.report.feeDecimals ?? 18),

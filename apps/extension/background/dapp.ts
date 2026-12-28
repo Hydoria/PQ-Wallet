@@ -1,14 +1,15 @@
+import { walletEpoch, checkWallet, walletSignal } from '../lib/wallet-epoch';
 // DApp 接入（架构 §10.8，ADR-009 首发：EIP-1193、EIP-6963、EIP-155、EIP-712）。
 // - 来源取浏览器给出的 sender.origin（TM-01）；只接受顶层框架（TM-06）；
 // - 连接（读取地址）与签名分别授权；DApp 只能提议，批准只在可信确认窗口；
 // - 只读 RPC 方法按白名单代理。
 import { isEvmAddress, sameAddress } from '../lib/address-safety';
-import { STORES, audit, del, get, getAll, put } from '../lib/db';
+import { STORES, audit, get, getAll, openDb } from '../lib/db';
 import { isHex, quantity, toQuantity, type Hex } from '../lib/hex';
 import type { Caller } from '../lib/messages';
 import * as rpc from '../lib/rpc';
-import type { DappConnection } from '../lib/types';
-import { proposeMessage, proposeTx } from './plans';
+import type { DappConnection, Plan } from '../lib/types';
+import { cancelWaiter, proposeMessage, proposeTx } from './plans';
 import * as safe from './safe';
 import { dappNetworkInfo, proposeDappIntent } from './hydoria';
 import { accounts, allNetworks, getNetwork, getSettings } from './settings';
@@ -28,6 +29,7 @@ const READ_METHODS = new Set([
 
 // 待用户批准的连接请求
 interface ConnectRequest {
+  born: number;
   id: string;
   origin: string;
   resolve: (accounts: string[]) => void;
@@ -54,15 +56,64 @@ async function emit(origin: string, event: 'accountsChanged' | 'chainChanged', d
   }
 }
 
+// 授权变更与批准共用锁；读取旧连接后做异步准备的调用必须再次比对授权版本。
+async function changeGrant(origin: string, born: number, previous?: DappConnection, next?: DappConnection, request?: ConnectRequest) {
+  await navigator.locks.request('wallet-initialization', async () => {
+    const db = await openDb();
+    checkWallet(born);
+    if (request && connectRequests.get(request.id) !== request) throw new Error('UNKNOWN_REQUEST');
+    if (request) connectRequests.delete(request.id);
+    const cancelled: string[] = [];
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([STORES.connections, STORES.plans], 'readwrite', { durability: 'strict' });
+      const connections = tx.objectStore(STORES.connections);
+      const read = connections.get(origin);
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new ProviderError(4100, 'Connection changed.'));
+      read.onsuccess = () => {
+        const current: DappConnection | undefined = read.result;
+        if (previous && (!current || previous.grantId !== current.grantId || previous.connectedAt !== current.connectedAt)) {
+          return tx.abort();
+        }
+        if (next) {
+          next.grantId = crypto.randomUUID();
+          connections.put(next);
+        } else {
+          connections.delete(origin);
+        }
+        const rows = tx.objectStore(STORES.plans).openCursor();
+        rows.onsuccess = () => {
+          const cursor = rows.result;
+          if (!cursor) return;
+          const p: Plan = cursor.value;
+          if (p.status === 'awaiting' && p.requestedBy.kind === 'dapp' && p.requestedBy.origin === origin) {
+            cursor.update({ ...p, status: 'rejected', endReason: 'CONNECTION_CHANGED', endedAt: Date.now() });
+            cancelled.push(p.planId);
+          }
+          cursor.continue();
+        };
+      };
+    });
+    for (const id of cancelled) cancelWaiter(id);
+    if (request && next) request.resolve(next.accounts);
+  });
+}
+
 export async function revokeConnection(origin: unknown): Promise<void> {
   if (typeof origin !== 'string') return;
-  await del(STORES.connections, origin);
+  for (const request of connectRequests.values()) {
+    if (request.origin !== origin) continue;
+    connectRequests.delete(request.id);
+    request.reject(new ProviderError(4100, 'Connection revoked.'));
+  }
+  await changeGrant(origin, walletEpoch(), undefined);
   await audit('wallet-ui', 'revokeConnection', origin);
   await emit(origin, 'accountsChanged', []);
 }
 
 /** 在钱包页把已连接网站换成另一个账户或保险箱地址（用户在可信钱包页操作），并通知网站 accountsChanged。 */
 export async function switchConnection(origin: unknown, accountIndex: unknown, vault?: unknown): Promise<DappConnection> {
+  const born = walletEpoch();
   if (typeof origin !== 'string') throw new Error('UNKNOWN_CONNECTION');
   const c = await connection(origin);
   if (!c) throw new Error('UNKNOWN_CONNECTION');
@@ -76,7 +127,7 @@ export async function switchConnection(origin: unknown, accountIndex: unknown, v
     address = acc.address;
   }
   const next: DappConnection = { ...c, accounts: [address] };
-  await put(STORES.connections, next);
+  await changeGrant(origin, born, c, next);
   await audit('wallet-ui', 'switchConnection', `${origin} ${address}`);
   await emit(origin, 'accountsChanged', next.accounts);
   return next;
@@ -92,27 +143,33 @@ export function getConnectRequest(id: unknown) {
 export async function answerConnect(id: unknown, approve: boolean, accountIndex: unknown, vault?: unknown): Promise<void> {
   const r = typeof id === 'string' ? connectRequests.get(id) : undefined;
   if (!r) throw new Error('UNKNOWN_REQUEST');
-  connectRequests.delete(r.id);
+  checkWallet(r.born);
   if (!approve) {
+    connectRequests.delete(r.id);
     r.reject(new ProviderError(4001, 'User rejected the request.'));
     await audit(`dapp:${r.origin}`, 'connectRejected', '');
     return;
   }
-  const s = await getSettings();
-  let address: string;
-  if (typeof vault === 'string' && vault) {
-    // 向网站暴露抗量子保险箱地址（ADR-006 修订 2）：交易转为保险箱提案
-    const net = await getNetwork(s.networkId);
-    address = (await safe.findVault(vault, net?.chainId)).address;
-  } else {
-    const acc = (await accounts()).find((a) => a.index === accountIndex);
-    if (!acc) throw new Error('UNKNOWN_ACCOUNT');
-    address = acc.address;
+  try {
+    const s = await getSettings();
+    let address: string;
+    if (typeof vault === 'string' && vault) {
+      // 向网站暴露抗量子保险箱地址（ADR-006 修订 2）：交易转为保险箱提案
+      const net = await getNetwork(s.networkId);
+      address = (await safe.findVault(vault, net?.chainId)).address;
+    } else {
+      const acc = (await accounts()).find((a) => a.index === accountIndex);
+      if (!acc) throw new Error('UNKNOWN_ACCOUNT');
+      address = acc.address;
+    }
+    const c: DappConnection = { origin: r.origin, accounts: [address], networkId: s.networkId, connectedAt: Date.now() };
+    await changeGrant(r.origin, r.born, undefined, c, r);
+    await audit(`dapp:${r.origin}`, 'connect', address);
+  } catch (error) {
+    connectRequests.delete(r.id);
+    r.reject(new ProviderError(4900, 'Disconnected'));
+    throw error;
   }
-  const c: DappConnection = { origin: r.origin, accounts: [address], networkId: s.networkId, connectedAt: Date.now() };
-  await put(STORES.connections, c);
-  await audit(`dapp:${r.origin}`, 'connect', address);
-  r.resolve(c.accounts);
 }
 
 export function onConnectWindowRemoved(windowId: number) {
@@ -125,14 +182,29 @@ export function onConnectWindowRemoved(windowId: number) {
 }
 
 async function requestConnect(origin: string): Promise<string[]> {
+  const born = walletEpoch();
   if ([...connectRequests.values()].filter((r) => r.origin === origin).length >= MAX_CONNECT_PENDING) {
     throw new ProviderError(-32002, 'Request already pending.');
   }
   const id = crypto.randomUUID();
-  const p = new Promise<string[]>((resolve, reject) => connectRequests.set(id, { id, origin, resolve, reject }));
-  const w = await chrome.windows.create({ url: chrome.runtime.getURL(`/confirm.html?connect=${id}`), type: 'popup', width: 460, height: 620, focused: true });
-  const r = connectRequests.get(id);
-  if (r && w?.id !== undefined) r.windowId = w.id;
+  const signal = walletSignal(born);
+  const p = new Promise<string[]>((resolve, reject) => connectRequests.set(id, { id, origin, resolve, reject, born }));
+  const cancel = () => {
+    const request = connectRequests.get(id);
+    connectRequests.delete(id);
+    request?.reject(new ProviderError(4900, 'Wallet changed.'));
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  const cleanup = () => signal.removeEventListener('abort', cancel);
+  void p.then(cleanup, cleanup);
+  try {
+    const w = await chrome.windows.create({ url: chrome.runtime.getURL(`/confirm.html?connect=${id}`), type: 'popup', width: 460, height: 620, focused: true });
+    const r = connectRequests.get(id);
+    if (r && w?.id !== undefined) r.windowId = w.id;
+  } catch (error) {
+    cancel();
+    throw error;
+  }
   return p;
 }
 
@@ -153,6 +225,7 @@ function asBigint(v: unknown, field: string): bigint {
 
 /** EIP-1193 request 处理。 */
 export async function handleDapp(caller: Caller, method: unknown, params: unknown): Promise<unknown> {
+  const born = walletEpoch();
   if (!caller.topFrame) throw new ProviderError(4100, 'Requests from iframes are not allowed.'); // TM-06
   if (typeof method !== 'string' || method.length > 64) throw new ProviderError(-32602, 'Invalid method');
   const origin = caller.origin;
@@ -166,6 +239,7 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
   const net = (conn && (await getNetwork(conn.networkId))) || (await getNetwork((await getSettings()).networkId));
   if (!net) throw new ProviderError(4900, 'Disconnected');
 
+  checkWallet(born);
   switch (method) {
     case 'eth_chainId':
       return toQuantity(net.chainId);
@@ -189,8 +263,8 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
       const target = (await allNetworks()).find((n) => BigInt(n.chainId) === want);
       if (!target) throw new ProviderError(4902, 'Unrecognized chain ID. Add it in the wallet settings first.');
       if (conn) {
-        conn.networkId = target.id;
-        await put(STORES.connections, conn);
+        if (target.id === conn.networkId) return null;
+        await changeGrant(origin, born, conn, { ...conn, networkId: target.id });
         await emit(origin, 'chainChanged', toQuantity(target.chainId));
       }
       return null;
@@ -214,7 +288,8 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
         // 保险箱：生成 Safe 提案并请本机成员签名；凑齐签名后在钱包中执行，无法立即返回交易哈希
         if (to === null) throw new ProviderError(4200, 'Contract creation from the PQ vault is not supported.');
         try {
-          const { done } = await safe.propose({ vault: vault.address, to, value: asBigint(tx.value, 'value').toString(), data, note: tr('来自网站 {origin}', { origin }) }, { kind: 'dapp', origin });
+          checkWallet(born);
+          const { done } = await safe.propose({ vault: vault.address, to, value: asBigint(tx.value, 'value').toString(), data, note: tr('来自网站 {origin}', { origin }) }, { kind: 'dapp', origin, grantId: conn.grantId, connectedAt: conn.connectedAt });
           await done;
         } catch (e) {
           throw toProviderError(e);
@@ -223,6 +298,7 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
       }
       const idx = accountIndexOf(tx.from, await accounts());
       try {
+        checkWallet(born);
         const { done } = await proposeTx({
           networkId: net.id,
           accountIndex: idx,
@@ -230,7 +306,7 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
           value: asBigint(tx.value, 'value'),
           data: data as Hex,
           gasHint: tx.gas !== undefined ? asBigint(tx.gas, 'gas') : undefined,
-          source: { kind: 'dapp', origin },
+          source: { kind: 'dapp', origin, grantId: conn.grantId, connectedAt: conn.connectedAt },
         });
         return await done;
       } catch (e) {
@@ -244,7 +320,9 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
       if (typeof addr !== 'string' || !conn.accounts.some((a) => sameAddress(a, addr))) throw new ProviderError(4100, 'Unauthorized account');
       if (typeof data !== 'string' || !isHex(data)) throw new ProviderError(-32602, 'Invalid message');
       try {
-        const { done } = await proposeMessage({ networkId: net.id, accountIndex: accountIndexOf(addr, await accounts()), messageKind: 'personal', payload: data, source: { kind: 'dapp', origin } });
+        const accountIndex = accountIndexOf(addr, await accounts());
+        checkWallet(born);
+        const { done } = await proposeMessage({ networkId: net.id, accountIndex, messageKind: 'personal', payload: data, source: { kind: 'dapp', origin, grantId: conn.grantId, connectedAt: conn.connectedAt } });
         return await done;
       } catch (e) {
         throw toProviderError(e);
@@ -258,7 +336,9 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
       const json = typeof td === 'string' ? td : JSON.stringify(td);
       if (!json || json.length > 64 * 1024) throw new ProviderError(-32602, 'Invalid typed data');
       try {
-        const { done } = await proposeMessage({ networkId: net.id, accountIndex: accountIndexOf(addr, await accounts()), messageKind: 'typedDataV4', payload: json, source: { kind: 'dapp', origin } });
+        const accountIndex = accountIndexOf(addr, await accounts());
+        checkWallet(born);
+        const { done } = await proposeMessage({ networkId: net.id, accountIndex, messageKind: 'typedDataV4', payload: json, source: { kind: 'dapp', origin, grantId: conn.grantId, connectedAt: conn.connectedAt } });
         return await done;
       } catch (e) {
         throw toProviderError(e);
@@ -274,7 +354,8 @@ export async function handleDapp(caller: Caller, method: unknown, params: unknow
       const a0 = args[0] as unknown;
       const canonicalIntent = typeof a0 === 'string' ? a0 : (a0 as { canonicalIntent?: unknown } | undefined)?.canonicalIntent;
       try {
-        const { done } = await proposeDappIntent({ canonicalIntent, allowed: conn.accounts, origin, mode: method === 'hydoria_signNativeIntent' ? 'sign' : 'submit' });
+        checkWallet(born);
+        const { done } = await proposeDappIntent({ canonicalIntent, allowed: conn.accounts, origin, grantId: conn.grantId, connectedAt: conn.connectedAt, mode: method === 'hydoria_signNativeIntent' ? 'sign' : 'submit' });
         const r = await done;
         return method === 'hydoria_signNativeIntent' ? JSON.parse(r) : { actionId: r };
       } catch (e) {
@@ -309,6 +390,9 @@ function toProviderError(e: unknown): ProviderError {
   if (e instanceof ProviderError) return e;
   const m = String((e as Error)?.message ?? e);
   if (m === 'USER_REJECTED' || m === 'WINDOW_CLOSED') return new ProviderError(4001, 'User rejected the request.');
+  if (m === 'BROADCAST_BLOCKED') return new ProviderError(-32003, 'Transaction was not broadcast.');
+  if (m.startsWith('BROADCAST_UNKNOWN:')) return new ProviderError(-32000,
+    'Broadcast result unknown. Do not resubmit. Check wallet activity for ' + m.slice('BROADCAST_UNKNOWN:'.length));
   if (m === 'TOO_MANY_PENDING') return new ProviderError(-32002, 'Too many pending requests.');
   return new ProviderError(-32603, m.slice(0, 200));
 }

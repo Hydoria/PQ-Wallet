@@ -1,4 +1,6 @@
 // 设置、网络、代币、账户的读写（后台独占写入）。
+import { walletEpoch, checkWallet, type WalletContext } from '../lib/wallet-epoch';
+import { signer } from './signer-host';
 import { DEFAULT_WEB, normalizeWeb, type WebSettings } from '../lib/web-access';
 import { KV, kvGet, kvSet } from '../lib/db';
 import { BUILTIN_NETWORKS, DEFAULT_NETWORK_ID } from '../lib/networks';
@@ -38,10 +40,24 @@ export async function getSettings(): Promise<Settings> {
   return { ...DEFAULT_SETTINGS, ...((await kvGet<Partial<Settings>>(KV.settings)) ?? {}) };
 }
 
-export async function setSettings(patch: Partial<Settings>): Promise<Settings> {
-  const next = settingsWithPatch(await getSettings(), patch, await allNetworks());
-  await kvSet(KV.settings, next);
-  return next;
+export async function setSettings(patch: Partial<Settings>, session?: WalletContext): Promise<Settings> {
+  const born = walletEpoch();
+  return navigator.locks.request('wallet-initialization', async () => {
+    checkWallet(born);
+    session?.check();
+    const previous = await getSettings();
+    const next = settingsWithPatch(previous, patch, await allNetworks());
+    const changed = previous.idleMinutes !== next.idleMinutes;
+    try {
+      if (changed) await signer({ op: 'setIdle', idleMs: next.idleMinutes * 60_000 });
+      session?.check();
+      await kvSet(KV.settings, next, born, session?.signal);
+    } catch (error) {
+      if (changed) await (await import('./wallet')).lock();
+      throw error;
+    }
+    return next;
+  });
 }
 
 export function settingsWithPatch(cur: Settings, patch: Partial<Settings>, networks: Network[]): Settings {
@@ -71,7 +87,11 @@ export async function allNetworks(): Promise<Network[]> {
 }
 
 export async function getNetwork(id: string): Promise<Network | undefined> {
-  return (await allNetworks()).find((n) => n.id === id);
+  return configuredNetwork(id, await customNetworks());
+}
+
+export function configuredNetwork(id: string, custom: Network[] = []) {
+  return custom.find(n => n.id === id) ?? BUILTIN_NETWORKS.find(n => n.id === id);
 }
 
 export async function currentNetwork(): Promise<Network> {

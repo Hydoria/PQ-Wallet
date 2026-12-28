@@ -360,6 +360,11 @@ test('A 导入 B 的签名并执行：链上转账 1.2 ETH', async () => {
   steps.push({ step: 'execTransaction（2 个混合签名：ECDSA + ML-DSA-44，各经 ERC-1271 验证）', hash: hashFrom(r) });
   await waitFor(async () => (await proposals(A)).find((x) => x.status === 'executed'), '执行完成');
   assert.equal((await balance(ACC1)) - before1, 1_200_000_000_000_000_000n);
+  await waitFor(async () => {
+    const tx = (await send(A, { type: 'history' })).result.find(e => e.txHash === hashFrom(r));
+    return tx?.status === 'finalized' && tx.business?.outerStatus === 'finalized' && tx.business.businessStatus === 'executed' &&
+      tx.paymentRecipient?.toLowerCase() === ACC1.toLowerCase();
+  }, '外层付款和保险箱执行均已确认');
 });
 
 test('本机成员升级为纯 ML-DSA：A 发起、B 签名、A 执行，之后用纯签名仍可转账', async () => {
@@ -549,6 +554,12 @@ test('ERC-20 代币（6 位小数，模仿 USDT）：保险箱显示代币余额
   const before = await tokenBal(ACC1);
   await soloFinish(p.id, solo.address, ACC1);
   assert.equal((await tokenBal(ACC1)) - before, 25_500_000n);
+  const evidence = (await send(A, { type: 'history' })).result.find(e => e.safeProposalId === p.id)?.paymentEvidence;
+  assert.equal(evidence?.asset, 'erc20');
+  assert.equal(evidence.token.toLowerCase(), token.toLowerCase());
+  assert.equal(evidence.payer.toLowerCase(), solo.address.toLowerCase());
+  assert.equal(evidence.recipient.toLowerCase(), ACC1.toLowerCase());
+  assert.equal(evidence.amount, '25500000');
 });
 
 test('DApp 可选择保险箱地址：交易进入待签队列，消息签名被拒绝', async () => {
@@ -752,6 +763,9 @@ test('4 人保险箱：向导加成员 D、只能选 2/4 或 3/4；创建 2/4 �
   await quadSignAndExec(r.result.id, 2, quad.address, quad.address);
   await waitFor(async () => BigInt(await rpc(anvil.url, 'eth_call', [{ to: quad.address, data: '0xe75235b8' }, 'latest'])) === 3n, '链上门限 3');
   const st = await waitFor(async () => { const x = await send(A, { type: 'safeStatus', vault: quad.address }); return x.result?.vault.threshold === 3 && x.result; }, '本机同步 3/4');
+  const thresholdProposal = (await send(A, { type: 'safeList' })).result.proposals.find(x => x.id === r.result.id);
+  const thresholdReceipt = await rpc(anvil.url, 'eth_getTransactionReceipt', [thresholdProposal.execTxHash]);
+  assert.ok(BigInt(await rpc(anvil.url, 'eth_blockNumber', [])) - BigInt(thresholdReceipt.blockNumber) >= 2n, '同步门限须满足确认深度');
   assert.equal(st.checkOk, true, '3/4 自检通过');
   // 3/4 下：两个签名不够执行，第三个签名后执行成功
   const p = await send(A, { type: 'safePropose', vault: quad.address, to: ACC1, value: '10000000000000000', data: '0x' });

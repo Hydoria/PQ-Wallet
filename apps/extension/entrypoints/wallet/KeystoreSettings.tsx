@@ -49,6 +49,7 @@ export function KeystoreSettings({ currentAddress, reload }: { currentAddress?: 
         <Modal title={tr('导入 Keystore 文件')} onClose={() => setOpen(false)} testid="keystore-modal">
           <KeystoreImport currentAddress={currentAddress} onBack={() => setOpen(false)} onDone={(r) => {
             setOpen(false);
+            if (r.needsUnlock) { reload(); return; }
             toast(r.sameWallet ? tr('同一个钱包：已换成 keystore 的密码，其它数据保留') : tr('已导入 keystore 钱包'));
             if (r.weakPassword) toast(tr('这个 keystore 的密码偏弱，建议在“安全与隐私”里修改钱包密码'), 'info');
             reload();
@@ -60,7 +61,7 @@ export function KeystoreSettings({ currentAddress, reload }: { currentAddress?: 
 }
 
 /** 导入表单。currentAddress 有值表示本机已有钱包：需要当前密码，并在换成另一个钱包前确认。 */
-export function KeystoreImport({ currentAddress, onDone, onBack }: { currentAddress?: string; onDone: (r: { sameWallet: boolean; replaced: boolean; weakPassword: boolean }) => void; onBack: () => void }) {
+export function KeystoreImport({ currentAddress, onDone, onBack }: { currentAddress?: string; onDone: (r: { sameWallet: boolean; replaced: boolean; weakPassword: boolean; needsUnlock?: boolean }) => void; onBack: () => void }) {
   const [text, setText] = useState('');
 
   const [pw, setPw] = useState('');
@@ -115,7 +116,7 @@ export function KeystoreImport({ currentAddress, onDone, onBack }: { currentAddr
           setBusy(true);
           setErr(undefined);
           try {
-            const r = await call<{ sameWallet: boolean; replaced: boolean; weakPassword: boolean }>('importKeystore', { text, password: pw, currentPassword: exists ? cur : undefined });
+            const r = await call<{ sameWallet: boolean; replaced: boolean; weakPassword: boolean; needsUnlock?: boolean }>('importKeystore', { text, password: pw, currentPassword: exists ? cur : undefined });
             setPw('');
             setCur('');
             onDone(r);

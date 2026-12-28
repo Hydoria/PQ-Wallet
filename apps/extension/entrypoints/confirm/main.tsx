@@ -1,9 +1,11 @@
+import type { BusinessOutcome } from '@/lib/types';
+import { businessLabel, broadcastLabel } from '@/lib/business-label';
 import { SessionBoundary } from '@/ui/session';
 // 可信确认窗口（架构 §10.3，ADR-004）。
 // 显示内容只来自：待签字节的解码（WASM）、本窗口重新计算的计划摘要、风险引擎与本地记录。
 // AI 或 DApp 的说明折叠显示，并标明不作为确认依据。
 import { watchBackground } from '@/ui/stale';
-import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../ui/ui.css';
 import './confirm.css';
@@ -12,9 +14,11 @@ document.title = tr('PQ Wallet · 可信确认');
 import { decodeCall, type DecodedCall, type VaultDeployCall } from '@/lib/abi';
 import { SAFE_DEPLOYMENTS } from '@/lib/safe-deployments.gen';
 import { assessAddress, type AddressContext } from '@/lib/address-safety';
-import { call } from '@/lib/client';
+import { call, onEvent, WalletError } from '@/lib/client';
 import { loadCore } from '@/lib/core';
-import { STORES, getAll } from '@/lib/db';
+import { paymentHistory, reconcileOutcome } from '@/background/business-outcome';
+import type { SafeProposal } from '@/lib/types';
+import { STORES, getAll, kvGet } from '@/lib/db';
 import { hexToBytes } from '@/lib/hex';
 import { assessPersonal, assessTx, assessTypedData, confirmMode, maxLevel, type DecodedTx, type TypedDataInfo } from '@/lib/risk';
 import { sanitizeText } from '@/lib/text-safety';
@@ -355,16 +359,17 @@ function HydoriaDetails({ v }: { v: View }) {
   );
 }
 
-async function addressContext(accounts: Account[]): Promise<AddressContext & { recipientsList: Recipient[] }> {
+async function addressContext(accounts: Account[], plan: Plan): Promise<AddressContext & { recipientsList: Recipient[] }> {
   const recipients = await getAll<Recipient>(STORES.recipients);
   const ex = await getAll<Execution>(STORES.executions);
+  const proposals = await kvGet<SafeProposal[]>('safeProposals') ?? [];
   const vs = await call<{ vaults: Vault[] }>('safeList').then((r) => r.vaults).catch(() => [] as Vault[]);
   return {
     vaultMembers: vs.flatMap((v) => v.members.map((m) => m.adapter)),
     recipients,
     recipientsList: recipients,
     ownAccounts: accounts.map((a) => a.address),
-    history: [...new Set(ex.filter((e) => e.counterparty && ['included', 'finalized'].includes(e.status)).map((e) => e.counterparty!))],
+    history: [...new Set(paymentHistory(ex.map(e => reconcileOutcome(e, proposals)), plan.chainId, plan.from))],
   };
 }
 
@@ -382,7 +387,7 @@ async function buildView(plan: Plan, accounts: Account[], networks: Network[]): 
 
 async function buildViewBase(plan: Plan, accounts: Account[], networks: Network[]): Promise<View> {
   const core = await loadCore();
-  const ctx = await addressContext(accounts);
+  const ctx = await addressContext(accounts, plan);
   if (plan.kind === 'btc-tx') return buildBtcView(plan, ctx);
   if (plan.kind === 'safe-owner') return buildSafeView(plan, ctx, networks);
   if (plan.kind === 'hydoria-native') return buildHydoriaView(plan, accounts, ctx);
@@ -683,7 +688,13 @@ function MessageDetails({ v }: { v: View }) {
   );
 }
 
-function PlanConfirm({ planId }: { planId: string }) {
+type OnUnavailable = (error: unknown) => void;
+
+type PlanReply = { plan: Plan; outcome?: { business?: BusinessOutcome; execStatus?: string; broadcastPhase?: import('@/lib/types').BroadcastAttempt['phase']; txHash?: string } };
+
+function PlanConfirm({ planId, unavailable, onClosed, submitting }: {
+  planId: string; unavailable: OnUnavailable; onClosed: (reply: PlanReply) => void; submitting: { current: boolean };
+}) {
   const [v, setV] = useState<View>();
   const [err, setErr] = useState<string>();
   const [acks, setAcks] = useState<Record<string, boolean>>({});
@@ -694,14 +705,24 @@ function PlanConfirm({ planId }: { planId: string }) {
   const [needPassword, setNeedPassword] = useState<'unlock' | 'approve' | null>(null);
   const [password, setPassword] = useState('');
   const [hasAuth, setHasAuth] = useState<boolean>();
+  const lifetime = useRef<AbortController>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
   const shownAt = useRef(Date.now());
 
   useEffect(() => {
     (async () => {
-      const st = await call('state');
+      const st = await call('state').catch(unavailable);
+      if (!st) return;
       if (syncPrefs(st.settings)) return;
       setHasAuth(!!st.hasAuthenticator);
-      const { plan } = await call<{ plan: Plan }>('getPlan', { planId });
+      const reply = await call<PlanReply>('getPlan', { planId }).catch(unavailable);
+      if (!reply) return;
+      const { plan } = reply;
+      if (plan.status !== 'awaiting') return onClosed(reply);
       setV(await buildView(plan, st.accounts, st.networks));
     })().catch((e) => setErr(describeError(e)));
   }, [planId]);
@@ -746,10 +767,20 @@ function PlanConfirm({ planId }: { planId: string }) {
     setBusy(true);
     setErr(undefined);
     try {
+      const signal = lifetime.current!.signal;
+      const reply = await call<PlanReply>('getPlan', { planId }).catch(unavailable);
+      if (!reply) return;
+      const { plan } = reply;
+      signal.throwIfAborted();
+      if (plan.status !== 'awaiting') return onClosed(reply);
+      if (plan.digest !== v.plan.digest) {
+        setPassword('');
+        return setErr(tr('无法核对结果，请先查看交易记录。'));
+      }
       let proof: object;
       if (hasAuth) {
         const { credentialId } = await call('authenticatorOptions');
-        proof = await assertWithDigest(credentialId, v.plan.digest);
+        proof = await assertWithDigest(credentialId, v.plan.digest, signal);
       } else {
         if (!password) {
           setNeedPassword('approve');
@@ -758,8 +789,19 @@ function PlanConfirm({ planId }: { planId: string }) {
         }
         proof = { kind: 'password', password };
       }
-      const r = await call('approve', { planId: v.plan.planId, planDigest: v.plan.digest, proof });
-      setResult(v.plan.kind === 'hydoria-native' ? (v.plan.hydoria.mode === 'sign' ? tr('已签名，已交给网站（由网站提交）') : tr('已签名并提交到 Hydoria 网关，请求 {txHash}', { txHash: r.txHash })) : r.txHash ? tr('已签名并提交，交易哈希 {txHash}', { txHash: r.txHash }) : v.plan.kind === 'safe-owner' ? tr('已签名，签名已在链上验证并加入提案') : tr('已签名'));
+      signal.throwIfAborted();
+      submitting.current = true;
+      const r = await call('approve', { planId: v.plan.planId, planDigest: v.plan.digest, proof }).catch(error => {
+        submitting.current = false;
+        if (error instanceof WalletError && error.code !== 'NO_RESPONSE' && error.message !== 'PLAN_NOT_AWAITING') throw error;
+        // 回包丢失时只查询持久化结果，不重发批准。
+        unavailable(error);
+      });
+      if (!r) return;
+      const evmStatus = v.plan.kind === 'evm-tx' && r.txHash
+        ? broadcastLabel(r.execStatus, r.broadcastPhase) ?? (r.execStatus === 'submitted' ? tr('已广播，等待上链') : undefined)
+        : undefined;
+      setResult(evmStatus ? evmStatus + ' · ' + r.txHash : v.plan.kind === 'hydoria-native' ? (v.plan.hydoria.mode === 'sign' ? tr('已签名，已交给网站（由网站提交）') : tr('已签名并提交到 Hydoria 网关，请求 {txHash}', { txHash: r.txHash })) : r.txHash ? tr('已签名，交易哈希 {txHash}，请在记录中核对广播结果', { txHash: r.txHash }) : v.plan.kind === 'safe-owner' ? tr('已签名，签名已在链上验证并加入提案') : tr('已签名'));
       setPassword('');
       setTimeout(() => window.close(), 1500);
     } catch (e) {
@@ -874,7 +916,7 @@ function PlanConfirm({ planId }: { planId: string }) {
   );
 }
 
-function ConnectConfirm({ id }: { id: string }) {
+function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavailable }) {
   const [info, setInfo] = useState<{ origin: string }>();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [vaults, setVaults] = useState<Vault[]>([]);
@@ -883,10 +925,12 @@ function ConnectConfirm({ id }: { id: string }) {
   const [err, setErr] = useState<string>();
   useEffect(() => {
     (async () => {
-      const r = await call('getPlan', { connect: id });
-      setInfo(r.connect);
-      const st = await call('state');
+      const r = await call('getPlan', { connect: id }).catch(unavailable);
+      if (!r) return;
+      const st = await call('state').catch(unavailable);
+      if (!st) return;
       if (syncPrefs(st.settings)) return;
+      setInfo(r.connect);
       setAccounts(st.accounts);
       const net = st.networks.find((n: Network) => n.id === st.settings.networkId);
       const list = await call<{ vaults: Vault[] }>('safeList').catch(() => ({ vaults: [] as Vault[] }));
@@ -933,11 +977,80 @@ function ConnectConfirm({ id }: { id: string }) {
   );
 }
 
+function ApprovedResult({ outcome }: { outcome: PlanReply['outcome'] }) {
+  const labels: Record<string, string> = {
+    signed: tr('已签名'), submitted: tr('已发出'), included: tr('已上链，等待最终确认'),
+    finalized: tr('已确认'), failed: tr('执行失败'), dropped: tr('已作废'), unknown: tr('核对中'),
+  };
+  return <div className="page" role="status" data-testid="approved-result" data-status={outcome?.execStatus ?? 'approved'}>
+    <h2>{tr('请求已批准，请勿重复发起。')}</h2>
+    <p data-testid="result" style={{ overflowWrap: 'anywhere' }}>
+      {businessLabel(outcome?.business) ?? broadcastLabel(outcome?.execStatus, outcome?.broadcastPhase) ?? labels[outcome?.execStatus ?? ''] ?? tr('请查看请求记录核对结果。')} {outcome?.txHash}
+    </p>
+    <button onClick={() => window.close()}>{tr('关闭')}</button>
+  </div>;
+}
+
 function App() {
   const planId = params.get('plan');
   const connect = params.get('connect');
-  if (connect) return <ConnectConfirm id={connect} />;
-  if (planId) return <PlanConfirm planId={planId} />;
+  const [ended, setEnded] = useState<string>();
+  const submitting = useRef(false);
+  const [approved, setApproved] = useState<PlanReply>();
+  const onClosed = useCallback((reply: PlanReply) => {
+    if (reply.plan.status === 'approved') setApproved(reply);
+    else setEnded(reply.plan.endReason ?? reply.plan.status);
+  }, []);
+  const [recovering, setRecovering] = useState(false);
+  const unavailable = useCallback((error: unknown) => {
+    if (error instanceof Error && ['UNKNOWN_PLAN', 'UNKNOWN_REQUEST'].includes(error.message)) setEnded('unknown');
+    else setRecovering(true);
+  }, []);
+  useEffect(() => {
+    if (ended || (!connect && !planId)) return;
+    if (approved && (!approved.outcome?.execStatus || ['finalized', 'failed', 'dropped'].includes(approved.outcome.execStatus))) return;
+    let disposed = false;
+    let pending = false;
+    const check = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const reply = await call('getPlan', connect ? { connect } : { planId });
+        const { plan } = reply;
+        if (disposed) return;
+        if (plan && plan.status !== 'awaiting') {
+          if (plan.status !== 'approved' || recovering || !submitting.current) onClosed(reply);
+          setRecovering(false);
+        }
+        else if (recovering) setRecovering(false);
+      } catch (error) {
+        if (!disposed) unavailable(error);
+      } finally {
+        pending = false;
+      }
+    };
+    const off = onEvent(e => {
+      if (planId && e.event === 'planClosed' && e.planId === planId) setEnded(String(e.reason));
+      if (e.event === 'changed') void check();
+    });
+    window.addEventListener('focus', check);
+    const timer = setInterval(check, 2000);
+    return () => {
+      disposed = true;
+      off();
+      clearInterval(timer);
+      window.removeEventListener('focus', check);
+    };
+  }, [connect, planId, ended, recovering, unavailable, onClosed, approved]);
+  if (approved) return <ApprovedResult outcome={approved.outcome} />;
+  if (ended) return <div className="page" data-testid="request-ended">{
+    ended === 'PLAN_EXPIRED' || ended === 'expired' ? tr('确认窗口已过期，没有发出。可以重新发起。') :
+    ended === 'USER_REJECTED' ? tr('你已拒绝这笔交易。') :
+    ended === 'unknown' ? tr('无法核对结果，请先查看交易记录。') : tr('请求已结束，请重新发起。')
+  }</div>;
+  if (recovering) return <div className="page" role="status" data-testid="request-recovering">{tr('暂时无法核对请求，正在重试…')}</div>;
+  if (connect) return <ConnectConfirm id={connect} unavailable={unavailable} />;
+  if (planId) return <PlanConfirm planId={planId} unavailable={unavailable} onClosed={onClosed} submitting={submitting} />;
   return <p>{tr('无效请求')}</p>;
 }
 

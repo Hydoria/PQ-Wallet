@@ -1,3 +1,4 @@
+import { walletContext, invalidateSession, lockTicket, checkTicket } from '../lib/wallet-epoch';
 // 后台 Service Worker：消息路由、调用方判定、权限检查、任务恢复（架构 §3）。
 // 不持有解锁会话；秘密只在签名 Worker 中。
 import { BUILD_ID } from '@/lib/build';
@@ -6,15 +7,23 @@ import { ALLOWED, classifySender, type Caller } from '@/lib/messages';
 import type { Execution } from '@/lib/types';
 import * as assets from '@/background/assets';
 import * as dapp from '@/background/dapp';
-import { history, pollExecutions } from '@/background/executor';
+import { history, needsReview, pollExecutions } from '@/background/executor';
 import * as plans from '@/background/plans';
 import { resolveLang, setLang } from '@/lib/i18n';
 import { getSettings, setSettings, allNetworks } from '@/background/settings';
 import * as wallet from '@/background/wallet';
 import { routeExtra } from '@/background/extra';
+import { resumeSafeExecutions } from '@/background/safe';
 import { resumeHydoria } from '@/background/hydoria';
 
 export default defineBackground(() => {
+  let startup: Promise<void> | undefined;
+  function ready() {
+    return startup ??= plans.sweepPlans(true).catch(error => {
+      startup = undefined;
+      throw error;
+    });
+  }
   const extBase = chrome.runtime.getURL('/');
   const extOrigin = extBase.replace(/\/$/, '');
 
@@ -25,12 +34,22 @@ export default defineBackground(() => {
 
   async function handle(msg: any, caller: Caller): Promise<unknown> {
     const type = msg?.type;
+    const ticket = lockTicket();
+    const ctx = type === 'lock' ? undefined : walletContext();
     // 后台生成的文字（风险提示、自检项、报错说明）按用户设置的语言
-    setLang(resolveLang((await getSettings()).language));
+    if (type !== 'lock') {
+      await ready();
+      setLang(resolveLang((await getSettings()).language));
+    }
     if (typeof type !== 'string' || !ALLOWED[caller.kind].has(type)) {
       // DApp 以外的未授权请求记录审计，便于发现同源页面被攻破（威胁模型 TM-27）
       if (caller.kind !== 'dapp') await audit(caller.kind, 'forbidden', String(type).slice(0, 40));
       throw new Error('FORBIDDEN');
+    }
+    ctx?.check();
+    if (['unlock', 'createWallet', 'importWallet', 'importBackup', 'importKeystore',
+      'chatSend', 'chatWebDecision', 'chatConsentDecision', 'chatList', 'chatGet', 'approve'].includes(type)) {
+      checkTicket(ticket);
     }
     switch (type) {
       // ---- 钱包状态与生命周期 ----
@@ -50,9 +69,11 @@ export default defineBackground(() => {
       }
       case 'unlock':
         await navigator.locks.request('wallet-initialization', async () => {
-          await wallet.unlock(msg.password);
+          await wallet.unlock(msg.password, ticket);
+          const active = lockTicket();
           try {
             await import('@/background/btc').then(btc => btc.migrateHeldTransactions());
+            checkTicket(active);
           } catch (error) {
             await wallet.lock();
             throw error;
@@ -136,7 +157,11 @@ export default defineBackground(() => {
       // ---- 确认窗口 ----
       case 'getPlan':
         if (typeof msg.connect === 'string') return { connect: dapp.getConnectRequest(msg.connect) };
-        return { plan: await plans.getPlan(msg.planId) };
+        {
+          const plan = await plans.currentPlan(msg.planId);
+          const outcome = plan.status === 'approved' ? await plans.planOutcome(plan.planId) : undefined;
+          return { plan, outcome };
+        }
       case 'approve':
         try {
           if (typeof msg.connect === 'string') {
@@ -167,6 +192,7 @@ export default defineBackground(() => {
   }
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg?.type === 'event' && msg.event === 'locked' && sender.url === chrome.runtime.getURL('offscreen.html')) invalidateSession(msg.sessionId);
     if (msg?.target === 'offscreen' || msg?.type === 'event') return false; // 不是发给后台的
     const caller = classifySender(sender, extBase, chrome.runtime.id);
     handle(msg, caller).then(
@@ -181,7 +207,7 @@ export default defineBackground(() => {
 
   // 系统锁屏或休眠时立即锁定钱包，不等空闲计时器（审计 L-7）。'idle' 权限不触发安装警告。
   chrome.idle?.onStateChanged.addListener((state) => {
-    if (state === 'locked') void wallet.lock();
+    if (state === 'locked') void wallet.lock().catch(() => console.error('LOCK_UNCONFIRMED'));
   });
 
   chrome.windows.onRemoved.addListener((id) => {
@@ -192,22 +218,25 @@ export default defineBackground(() => {
   // 执行恢复：启动时与定时轮询（架构 §9：休眠、重启后恢复，不盲目重复付款）
   chrome.alarms.create('poll-executions', { periodInMinutes: 0.5 });
   chrome.alarms.onAlarm.addListener((a) => {
-    if (a.name === 'poll-executions') void pollPending();
+    if (a.name === 'poll-executions') void pollPending().catch(() => {});
   });
   async function pollPending() {
+    await ready();
+    await Promise.allSettled([plans.sweepPlans(), resumeSafeExecutions(), resumeHydoria(), pollTransfers()]);
+  }
+  async function pollTransfers() {
     // 定时器唤醒时没有经过 handle：这里也按设置取语言（交易后总结里的文字）
     setLang(resolveLang((await getSettings()).language));
-    const pending = (await getAll<Execution>(STORES.executions)).some((e) => ['signed', 'submitted', 'unknown', 'included'].includes(e.status));
+    const pending = (await getAll<Execution>(STORES.executions)).some((e) => needsReview(e) || ['signed', 'submitted', 'unknown', 'included'].includes(e.status));
     if (pending) await pollExecutions();
   }
-  chrome.runtime.onStartup.addListener(() => void pollPending());
+  chrome.runtime.onStartup.addListener(() => void pollPending().catch(() => {}));
 
   // 旧版本的保险箱额度付款轮询：已移除（用户决定不设额度），清掉遗留的定时器与角标
   void chrome.alarms.clear('poll-vault-payments');
   void chrome.action?.setBadgeText({ text: '' });
-  void pollPending();
+  void pollPending().catch(() => {});
   void pruneHistory().catch(() => undefined);
-  void resumeHydoria().catch(() => undefined);
 
   chrome.runtime.onInstalled.addListener((d) => {
     if (d.reason === 'install') void chrome.tabs.create({ url: chrome.runtime.getURL('/wallet.html') });
