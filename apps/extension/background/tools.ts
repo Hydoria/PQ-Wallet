@@ -226,6 +226,7 @@ export function summarizeExecution(e: Execution) {
     id: txId(e),
     time: new Date(e.createdAt).toISOString(),
     status: e.status,
+    business: e.business,
     counterparty: e.counterparty ? short(e.counterparty) : null,
     report: e.report
       ? {

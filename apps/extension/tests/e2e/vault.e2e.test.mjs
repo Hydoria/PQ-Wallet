@@ -359,6 +359,10 @@ test('A 导入 B 的签名并执行：链上转账 1.2 ETH', async () => {
   steps.push({ step: 'execTransaction（2 个混合签名：ECDSA + ML-DSA-44，各经 ERC-1271 验证）', hash: hashFrom(r) });
   await waitFor(async () => (await proposals(A)).find((x) => x.status === 'executed'), '执行完成');
   assert.equal((await balance(ACC1)) - before1, 1_200_000_000_000_000_000n);
+  await waitFor(async () => {
+    const tx = (await send(A, { type: 'history' })).result.find(e => e.txHash === hashFrom(r));
+    return tx?.status === 'finalized' && tx.business?.outerStatus === 'finalized' && tx.business.businessStatus === 'executed';
+  }, '外层付款和保险箱执行均已确认');
 });
 
 test('本机成员升级为纯 ML-DSA：A 发起、B 签名、A 执行，之后用纯签名仍可转账', async () => {

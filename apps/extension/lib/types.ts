@@ -262,7 +262,15 @@ export type ExecStatus =
   | 'failed' // 上链但执行失败
   | 'dropped'; // nonce 已被其他交易占用
 
+export interface BusinessOutcome {
+  outerStatus: ExecStatus;
+  businessStatus: 'pending' | 'executed' | 'failed';
+}
+
 export interface Execution {
+  safeProposalId?: Hex;
+  /** 仅供展示。执行器始终读取原始外层状态。 */
+  business?: BusinessOutcome;
   planId: string;
   digest: Hex;
   networkId: string;
