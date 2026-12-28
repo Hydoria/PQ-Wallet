@@ -1,4 +1,5 @@
-import { walletEpoch, checkWallet, walletSignal } from '../lib/wallet-epoch';
+import { finishPlan } from './plan-state';
+import { walletEpoch, checkWallet, walletSignal, currentSessionId, lockTicket, checkTicket } from '../lib/wallet-epoch';
 // 计划构建、确认窗口与批准（架构 §9、§10.3）。
 // 计划在后台构建并持久化；确认窗口独立解码待签字节、重新计算摘要与风险；签名由签名 Worker 在核验批准后完成。
 import { loadCore } from '../lib/core';
@@ -146,7 +147,7 @@ async function buildTx(p: TxProposal): Promise<{ planId: string; done: Promise<s
     unsignedTx,
     tokenHint: p.tokenHint,
   };
-  await put(STORES.plans, plan, undefined, born);
+  await stagePlan(plan, born);
   await audit(sourceKey(p.source), 'proposeTx', `${planId} to=${p.to}`);
   return { planId, done: (await openConfirm(plan, born)).done };
 }
@@ -202,29 +203,49 @@ async function buildMessage(p: MessageProposal): Promise<{ planId: string; done:
     messageKind: p.messageKind,
     payload,
   };
-  await put(STORES.plans, plan, undefined, born);
+  await stagePlan(plan, born);
   await audit(sourceKey(p.source), 'proposeMessage', `${planId} ${p.messageKind}`);
   return { planId, done: (await openConfirm(plan, born)).done };
 }
 
-async function checkConnection(plan: Plan) {
-  const source = plan.requestedBy;
+export async function checkSource(source: RequestSource, from: string, network: string | null) {
+  if (source.kind === 'chat' && source.chatSession !== currentSessionId()) throw new Error('LOCKED');
   if (source.kind !== 'dapp') return;
   const conn = source.origin && await get<DappConnection>(STORES.connections, source.origin);
-  if (!conn || source.connectedAt === undefined || conn.connectedAt !== source.connectedAt ||
-      !conn.accounts.some(a => a.toLowerCase() === plan.from.toLowerCase()) ||
-      (plan.kind !== 'hydoria-native' && conn.networkId !== plan.networkId)) {
+  if (!conn || conn.grantId !== source.grantId || source.connectedAt === undefined || conn.connectedAt !== source.connectedAt ||
+      !conn.accounts.some(a => a.toLowerCase() === from.toLowerCase()) ||
+      (network !== null && conn.networkId !== network)) {
     throw new Error('CONNECTION_CHANGED');
   }
+}
+
+function checkConnection(plan: Plan) {
+  return checkSource(plan.requestedBy, plan.from, plan.kind === 'hydoria-native' ? null : plan.networkId);
+}
+
+export async function stagePlan(plan: Plan, born: number) {
+  checkWallet(born);
+  await checkConnection(plan);
+  await put(STORES.plans, plan, undefined, born);
 }
 
 /** 打开确认窗口。返回包装对象：直接返回 Promise 会被 async 展开，导致调用方一直等到用户批准。 */
 export async function openConfirm(plan: Plan, born: number): Promise<{ done: Promise<string> }> {
   const { planId } = plan;
   checkWallet(born);
-  await checkConnection(plan);
   const signal = walletSignal(born);
-  const done = new Promise<string>((resolve, reject) => waiters.set(planId, { resolve, reject }));
+  let done!: Promise<string>;
+  try {
+    await navigator.locks.request('wallet-initialization', async () => {
+      await checkConnection(plan);
+      checkWallet(born);
+      done = new Promise<string>((resolve, reject) => waiters.set(planId, { resolve, reject }));
+      void done.catch(() => {});
+    });
+  } catch (error) {
+    await reject(planId, 'CONNECTION_CHANGED').catch(() => {});
+    throw error;
+  }
   const cancel = () => {
     waiters.get(planId)?.reject(new Error('WALLET_CHANGED'));
     waiters.delete(planId);
@@ -232,8 +253,10 @@ export async function openConfirm(plan: Plan, born: number): Promise<{ done: Pro
   signal.addEventListener('abort', cancel, { once: true });
   const cleanup = () => signal.removeEventListener('abort', cancel);
   void done.then(cleanup, cleanup);
-  done.catch(() => {}); // 调用方可能不等待结果（AI、自定义页面），避免未处理的拒绝
+  if (signal.aborted) cancel();
   try {
+    checkWallet(born);
+    if (!waiters.has(planId)) throw new Error('CONNECTION_CHANGED');
     const w = await chrome.windows.create({
       url: chrome.runtime.getURL(`/confirm.html?plan=${planId}`),
       type: 'popup',
@@ -245,6 +268,7 @@ export async function openConfirm(plan: Plan, born: number): Promise<{ done: Pro
     if (w?.id !== undefined) windows.set(w.id, planId);
   } catch (error) {
     cancel();
+    await reject(planId, 'WINDOW_CLOSED').catch(() => {});
     throw error;
   }
   return { done };
@@ -255,9 +279,7 @@ export function onWindowRemoved(windowId: number) {
   const planId = windows.get(windowId);
   if (!planId) return;
   windows.delete(windowId);
-  void get<Plan>(STORES.plans, planId).then(async (p) => {
-    if (p && p.status === 'awaiting') await reject(planId, 'WINDOW_CLOSED');
-  });
+  void reject(planId, 'WINDOW_CLOSED').catch(() => {});
 }
 
 export async function getPlan(planId: unknown): Promise<Plan> {
@@ -269,12 +291,23 @@ export async function getPlan(planId: unknown): Promise<Plan> {
 
 export async function reject(planId: string, reason = 'USER_REJECTED'): Promise<void> {
   const born = walletEpoch();
-  const p = await getPlan(planId);
-  if (p.status !== 'awaiting') return;
-  p.status = 'rejected';
-  await put(STORES.plans, p, undefined, born);
-  await audit(sourceKey(p.requestedBy), 'reject', `${planId} ${reason}`);
+  await navigator.locks.request('wallet-initialization', async () => {
+    checkWallet(born);
+    const p = await getPlan(planId);
+    if (p.status === 'awaiting') await cancelPlan(p, reason);
+  });
+}
+
+async function cancelPlan(p: Plan, reason: string) {
+  const { planId } = p;
+  await finishPlan(p, reason === 'PLAN_EXPIRED' ? 'expired' : 'rejected');
   waiters.get(planId)?.reject(new Error(reason));
+  waiters.delete(planId);
+  await audit(sourceKey(p.requestedBy), 'reject', planId + ' ' + reason).catch(() => {});
+}
+
+export function cancelWaiter(planId: string) {
+  waiters.get(planId)?.reject(new Error('CONNECTION_CHANGED'));
   waiters.delete(planId);
 }
 
@@ -289,7 +322,11 @@ function planJson(p: TxPlan | MessagePlan) {
  */
 export async function approve(planId: unknown, planDigest: unknown, proof: unknown): Promise<{ txHash?: string; signature?: string }> {
   // 首次写入已签记录与重置、替换互斥。网络广播不占用此锁。
-  return navigator.locks.request('wallet-initialization', () => approvePlan(planId, planDigest, proof));
+  const ticket = lockTicket();
+  return navigator.locks.request('wallet-initialization', () => {
+    checkTicket(ticket);
+    return approvePlan(planId, planDigest, proof);
+  });
 }
 
 async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown): Promise<{ txHash?: string; signature?: string }> {
@@ -297,11 +334,16 @@ async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown)
   const p = await getPlan(planId);
   if (p.status !== 'awaiting') throw new Error('PLAN_NOT_AWAITING');
   if (nowSec() >= p.expiresAt) {
-    p.status = 'expired';
-    await put(STORES.plans, p);
+    await cancelPlan(p, 'PLAN_EXPIRED');
     throw new Error('PLAN_EXPIRED');
   }
-  await checkConnection(p);
+  try {
+    await checkConnection(p);
+  } catch (error) {
+    const reason = (error as Error).message;
+    if (reason === 'CONNECTION_CHANGED' || reason === 'LOCKED') await cancelPlan(p, reason);
+    throw error;
+  }
   if (planDigest !== p.digest) throw new Error('DIGEST_MISMATCH');
   if (!proof || typeof proof !== 'object') throw new Error('PROOF_REQUIRED');
   const pr = proof as Record<string, unknown>;
@@ -315,27 +357,21 @@ async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown)
 
   if (p.kind === 'btc-tx') {
     const r = await approveBtc(p, proofJson);
-    p.status = 'approved';
-    await put(STORES.plans, p);
-    await audit(sourceKey(p.requestedBy), 'approve', `${p.planId} btc=${r.txid}`);
+    await audit(sourceKey(p.requestedBy), 'approve', `${p.planId} btc=${r.txid}`).catch(() => {});
     waiters.get(p.planId)?.resolve(r.txid);
     waiters.delete(p.planId);
     return { txHash: r.txid };
   }
   if (p.kind === 'safe-owner') {
     const r = await approveSafe(p, proofJson);
-    p.status = 'approved';
-    await put(STORES.plans, p);
-    await audit(sourceKey(p.requestedBy), 'approveSafe', `${p.planId} ${p.safe} ${p.safeTxHash}`);
+    await audit(sourceKey(p.requestedBy), 'approveSafe', `${p.planId} ${p.safe} ${p.safeTxHash}`).catch(() => {});
     waiters.get(p.planId)?.resolve(r.signature);
     waiters.delete(p.planId);
     return { signature: r.signature };
   }
   if (p.kind === 'hydoria-native') {
     const r = await approveHydoria(p, proofJson);
-    p.status = 'approved';
-    await put(STORES.plans, p);
-    await audit(sourceKey(p.requestedBy), 'approve', `${p.planId} hydoria=${r.actionId}`);
+    await audit(sourceKey(p.requestedBy), 'approve', `${p.planId} hydoria=${r.actionId}`).catch(() => {});
     waiters.get(p.planId)?.resolve(r.result ?? r.actionId);
     waiters.delete(p.planId);
     return { txHash: r.actionId };
@@ -368,10 +404,8 @@ async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown)
       counterparty: counterparty ?? undefined,
     };
     // 广播前持久化已签交易（架构 §9）
-    await put(STORES.executions, ex);
-    p.status = 'approved';
-    await put(STORES.plans, p);
-    await audit(sourceKey(p.requestedBy), 'approve', `${p.planId} tx=${signed.txHash}`);
+    await finishPlan(p, 'approved', { execution: ex });
+    await audit(sourceKey(p.requestedBy), 'approve', `${p.planId} tx=${signed.txHash}`).catch(() => {});
     waiters.get(p.planId)?.resolve(signed.txHash);
     waiters.delete(p.planId);
     void submitExecution(p.planId);
@@ -380,9 +414,8 @@ async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown)
   const approval = { planId: p.planId, planRevision: p.revision, planDigest: p.digest, chainId: p.chainId, maxFeeWei: '0', expiresAt: p.expiresAt, proof: proofJson };
   const r = await signer<{ signature: string; authRecord: string }>({ op: 'signMessage', plan: planJson(p), approval, now: nowSec() });
   if (r.authRecord) await kvSet(KV.authenticator, r.authRecord);
-  p.status = 'approved';
-  await put(STORES.plans, p);
-  await audit(sourceKey(p.requestedBy), 'approveMessage', p.planId);
+  await finishPlan(p, 'approved');
+  await audit(sourceKey(p.requestedBy), 'approveMessage', p.planId).catch(() => {});
   waiters.get(p.planId)?.resolve(r.signature);
   waiters.delete(p.planId);
   return { signature: r.signature };

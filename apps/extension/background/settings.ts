@@ -1,5 +1,5 @@
 // 设置、网络、代币、账户的读写（后台独占写入）。
-import { walletEpoch, checkWallet } from '../lib/wallet-epoch';
+import { walletEpoch, checkWallet, type WalletContext } from '../lib/wallet-epoch';
 import { signer } from './signer-host';
 import { DEFAULT_WEB, normalizeWeb, type WebSettings } from '../lib/web-access';
 import { KV, kvGet, kvSet } from '../lib/db';
@@ -40,16 +40,18 @@ export async function getSettings(): Promise<Settings> {
   return { ...DEFAULT_SETTINGS, ...((await kvGet<Partial<Settings>>(KV.settings)) ?? {}) };
 }
 
-export async function setSettings(patch: Partial<Settings>): Promise<Settings> {
+export async function setSettings(patch: Partial<Settings>, session?: WalletContext): Promise<Settings> {
   const born = walletEpoch();
   return navigator.locks.request('wallet-initialization', async () => {
     checkWallet(born);
+    session?.check();
     const previous = await getSettings();
     const next = settingsWithPatch(previous, patch, await allNetworks());
     const changed = previous.idleMinutes !== next.idleMinutes;
     try {
       if (changed) await signer({ op: 'setIdle', idleMs: next.idleMinutes * 60_000 });
-      await kvSet(KV.settings, next, born);
+      session?.check();
+      await kvSet(KV.settings, next, born, session?.signal);
     } catch (error) {
       if (changed) await (await import('./wallet')).lock();
       throw error;

@@ -1,4 +1,4 @@
-import { walletEpoch } from '../lib/wallet-epoch';
+import { walletEpoch, lockTicket } from '../lib/wallet-epoch';
 // 后量子凭证（ADR-009 首发：生成、备份、导出公钥）与备份文件 v1（架构 §8）。
 import { parseHydoriaNetwork, type HydoriaNetwork } from '../lib/hydoria';
 import { btcConfig, parseBtcConfig, type BtcConfig } from './btc';
@@ -11,7 +11,7 @@ import { sanitizeText } from '../lib/text-safety';
 import type { Account, Network, Recipient, Token } from '../lib/types';
 import { accounts, customNetworks, getSettings, settingsWithPatch, type Settings } from './settings';
 import { signer } from './signer-host';
-import { hasWallet, lock } from './wallet';
+import { hasWallet, lock, unlockHost } from './wallet';
 import { tr } from '@/lib/i18n';
 
 /** 抗量子套件目录（ADR-010），由 Rust 核心给出；界面与校验都以它为准，不在前端写死。 */
@@ -194,10 +194,11 @@ export async function exportBackup(): Promise<BackupV3> {
 /** 恢复：只在本机没有钱包时允许；校验完整性；用密码解锁后重新派生地址并与备份核对。 */
 export async function importBackup(text: unknown, password: unknown): Promise<{ accounts: number; pqCredentials: number; warnings: string[] }> {
   // 创建、助记词导入与备份恢复共用签名会话，不能并发切换种子。
-  return navigator.locks.request('wallet-initialization', () => restoreBackup(text, password));
+  const ticket = lockTicket();
+  return navigator.locks.request('wallet-initialization', () => restoreBackup(text, password, ticket));
 }
 
-async function restoreBackup(text: unknown, password: unknown): Promise<{ accounts: number; pqCredentials: number; warnings: string[] }> {
+async function restoreBackup(text: unknown, password: unknown, ticket: number): Promise<{ accounts: number; pqCredentials: number; warnings: string[] }> {
   if (await hasWallet()) throw new Error('WALLET_EXISTS');
   if (typeof text !== 'string' || text.length > MAX_BACKUP_BYTES || new Blob([text]).size > MAX_BACKUP_BYTES) throw new Error('BACKUP_FORMAT');
   let b: BackupV1 | BackupV3;
@@ -211,7 +212,7 @@ async function restoreBackup(text: unknown, password: unknown): Promise<{ accoun
   const legacy = b.formatVersion === 1;
   if (!encrypted && !legacy && b.formatVersion !== 2) throw new Error('BACKUP_VERSION_UNSUPPORTED');
   if (typeof b.vault !== 'string' || !b.vault || b.vault.length > 16384) throw new Error('BACKUP_FORMAT');
-  const unlock = () => signer({ op: 'unlock', vault: b.vault, password: String(password ?? ''), idleMs });
+  const unlock = () => unlockHost({ vault: b.vault, password: String(password ?? ''), idleMs }, ticket);
   const idleMs = (await getSettings()).idleMinutes * 60_000;
   const warnings: string[] = [];
   const creds: PqCredential[] = [];

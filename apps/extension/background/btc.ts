@@ -1,3 +1,5 @@
+import { requireSession } from './session';
+import { finishPlan } from './plan-state';
 import { saveExecution as save } from './execution-store';
 // Bitcoin（X7，ADR-009）：Esplora 查询、地址发现（间隔上限 20）、选币、计划构建、签名后广播与状态跟踪。
 // 地址默认 P2WPKH（花费前不暴露公钥）；P2TR 在链上暴露公钥，界面标注。金额一律用聪（bigint / 十进制字符串）。
@@ -8,7 +10,7 @@ import { rpcUrlAllowed } from '../lib/networks';
 import type { BtcKind, BtcNetworkName, BtcPlan, BtcPlanJson, Execution, RequestSource } from '../lib/types';
 import { parseUnits } from '../lib/units';
 import { walletEpoch, walletContext, type WalletContext } from '../lib/wallet-epoch';
-import { PLAN_TTL_SEC, POLICY_VERSION, nowSec, openConfirm, sourceKey, withPendingSlot } from './plans';
+import { PLAN_TTL_SEC, POLICY_VERSION, nowSec, stagePlan, openConfirm, sourceKey, withPendingSlot } from './plans';
 import { signer, signerStatus } from './signer-host';
 import { maybeNarrate } from './ai';
 
@@ -344,7 +346,7 @@ async function storeBtcPlan(born: number, btc: BtcPlanJson, source: RequestSourc
     feeRate,
     psbt,
   };
-  await put(STORES.plans, plan, undefined, born);
+  await stagePlan(plan, born);
   await audit(sourceKey(source), psbt ? 'importPsbt' : 'proposeBtc', `${planId} to=${btc.outputs.filter((o) => !o.changeKind).map((o) => o.address).join(',')}`);
   return { planId, done: (await openConfirm(plan, born)).done };
 }
@@ -363,7 +365,7 @@ export function proposeBtc(p: BtcProposal): Promise<{ planId: string; done: Prom
 
 /** 按发送参数生成未签 PSBT（不签名、不保存计划），供外部钱包查看或协作。需要解锁。 */
 export async function btcExportPsbt(p: BtcProposal): Promise<{ psbt: string }> {
-  const ctx = walletContext().forSession();
+  const ctx = await requireSession();
   const { btc } = await buildBtcPlanJson(p, ctx);
   ctx.check();
   const r = await signer<{ psbt: string }>({ op: 'btcPlanPsbt', plan: btc });
@@ -492,7 +494,7 @@ export async function approveBtc(p: BtcPlan, proof: object): Promise<{ txid: str
     ex.hold = !p.psbt.broadcast;
     if (ex.hold) await protectHold(ex);
   }
-  await put(STORES.executions, ex); // 广播前持久化（架构 §9）
+  await finishPlan(p, 'approved', { execution: ex }); // 广播前持久化（架构 §9）
   if (!ex.hold) void submitBtc(p.planId);
   return { txid: r.txid };
 }

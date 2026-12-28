@@ -1,4 +1,4 @@
-import { walletContext, invalidateSession } from '../lib/wallet-epoch';
+import { walletContext, invalidateSession, lockTicket, checkTicket } from '../lib/wallet-epoch';
 // 后台 Service Worker：消息路由、调用方判定、权限检查、任务恢复（架构 §3）。
 // 不持有解锁会话；秘密只在签名 Worker 中。
 import { BUILD_ID } from '@/lib/build';
@@ -26,6 +26,7 @@ export default defineBackground(() => {
 
   async function handle(msg: any, caller: Caller): Promise<unknown> {
     const type = msg?.type;
+    const ticket = lockTicket();
     const ctx = type === 'lock' ? undefined : walletContext();
     // 后台生成的文字（风险提示、自检项、报错说明）按用户设置的语言
     if (type !== 'lock') setLang(resolveLang((await getSettings()).language));
@@ -35,6 +36,10 @@ export default defineBackground(() => {
       throw new Error('FORBIDDEN');
     }
     ctx?.check();
+    if (['unlock', 'createWallet', 'importWallet', 'importBackup', 'importKeystore',
+      'chatSend', 'chatWebDecision', 'chatConsentDecision', 'chatList', 'chatGet', 'approve'].includes(type)) {
+      checkTicket(ticket);
+    }
     switch (type) {
       // ---- 钱包状态与生命周期 ----
       case 'state': {
@@ -53,9 +58,11 @@ export default defineBackground(() => {
       }
       case 'unlock':
         await navigator.locks.request('wallet-initialization', async () => {
-          await wallet.unlock(msg.password);
+          await wallet.unlock(msg.password, ticket);
+          const active = lockTicket();
           try {
             await import('@/background/btc').then(btc => btc.migrateHeldTransactions());
+            checkTicket(active);
           } catch (error) {
             await wallet.lock();
             throw error;

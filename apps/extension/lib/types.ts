@@ -31,6 +31,8 @@ export interface Token {
 
 /** 请求来源：由宿主判定，不取请求自报值（TM-01）。 */
 export interface RequestSource {
+  chatSession?: string;
+  grantId?: string;
   connectedAt?: number;
   kind: 'wallet-ui' | 'chat' | 'custom-page' | 'dapp';
   origin?: string;
@@ -316,6 +318,7 @@ export interface DappConnection {
   origin: string;
   accounts: string[];
   networkId: string;
+  grantId?: string;
   connectedAt: number;
 }
 

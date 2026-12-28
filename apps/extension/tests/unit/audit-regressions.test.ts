@@ -1,4 +1,4 @@
-import { walletContext, bumpWalletEpoch } from '../../lib/wallet-epoch';
+import { confirmSession, lockTicket, walletContext, bumpWalletEpoch } from '../../lib/wallet-epoch';
 import 'fake-indexeddb/auto';
 import * as workerThreads from 'node:worker_threads';
 import { createHash } from 'node:crypto';
@@ -66,6 +66,7 @@ beforeEach(async () => {
   vi.stubGlobal('chrome', { runtime: { sendMessage: vi.fn(async () => ({})), getURL: (s: string) => s }, windows: { create: vi.fn(async () => ({ id: 1 })) } });
   for (const s of Object.values(STORES)) await clear(s);
   vi.resetAllMocks();
+  confirmSession(lockTicket());
   mocks.status.mockResolvedValue({ unlocked: true });
   mocks.host.mockResolvedValue(false);
   clearBtcOverviewCache();
@@ -80,6 +81,7 @@ beforeEach(async () => {
   mocks.rpc.getTransaction.mockResolvedValue(null);
   mocks.rpc.getLatestNonce.mockResolvedValue(0n);
   mocks.signer.mockImplementation(async (m) => {
+    if (m.op === 'unlock') return { unlocked: true };
     if (m.op === 'lock') return { unlocked: false };
     if (m.op === 'addresses') return { addresses: [A] };
     if (m.op === 'backupMac') return { mac: fakeMac(m.data) };
@@ -281,6 +283,7 @@ it('审计 9：派生失败关闭临时会话，已有配置不被修改', async
   const text = await backup({ pqCredentials: [{ suite: 'test-suite', account: 0 }] });
   await kvSet('preserve', 'original');
   mocks.signer.mockImplementation(async (m) => {
+    if (m.op === 'unlock') return { unlocked: true };
     if (m.op === 'lock') return { unlocked: false };
     if (m.op === 'addresses') return { addresses: [A] };
     if (m.op === 'pqPublicKey') throw new Error('DERIVATION_FAILED');
@@ -581,7 +584,7 @@ it.each(['create', 'import', 'changePassword'])('%s 最后一笔写入中断后�
   const password = 'R!ver-Lantern-774';
   const old = op === 'changePassword' ? 'old-vault' : undefined;
   if (old) await kvSet(KV.vault, old);
-  mocks.signer.mockImplementation(async m => m.op === 'addresses' ? { addresses: [B] } : { vault: 'new-vault' });
+  mocks.signer.mockImplementation(async m => m.op === 'addresses' ? { addresses: [B] } : { vault: 'new-vault', unlocked: true });
   const putRow = IDBObjectStore.prototype.put;
   vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
     const request = putRow.call(this, value, key);
@@ -996,4 +999,221 @@ it('Safe 部署在适配器查询期间切换钱包，停止后续成员查询�
   expect(await getAll(STORES.plans)).toEqual([]);
   expect(mocks.rpc.getCode).toHaveBeenCalledOnce();
   expect(chrome.windows.create).not.toHaveBeenCalled();
+});
+
+describe('交易计划与连接授权的状态转换', () => {
+  const proof = { kind: 'password', password: 'fixture' };
+  const origin = 'https://site.invalid';
+  const grant = { origin, accounts: [A], networkId: net.id, connectedAt: 42, grantId: 'first' };
+  const request = { kind: 'dapp' as const, origin, connectedAt: 42, grantId: 'first' };
+
+  it('批准已进入签名阶段时关闭窗口，批准与执行结果保持一致', async () => {
+    const { openConfirm, onWindowRemoved } = await import('../../background/plans');
+    const p = plan('closing');
+    await put(STORES.plans, p);
+    const { done } = await openConfirm(p, walletContext().born);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    mocks.signer.mockImplementationOnce(async () => {
+      await gate;
+      return { raw: JSON.stringify({ from: A, nonce: 0, txHash: '0xcd' }) };
+    });
+    const accepted = approve(p.planId, p.digest, proof);
+    await vi.waitFor(() => expect(mocks.signer).toHaveBeenCalledOnce());
+    onWindowRemoved(1);
+    release();
+    await accepted;
+    await navigator.locks.request('wallet-initialization', () => {});
+    await expect(done).resolves.toBe('0xcd');
+    expect(await get(STORES.plans, p.planId)).toMatchObject({ status: 'approved' });
+    await expect.poll(async () => (await get<Execution>(STORES.executions, p.planId))?.status).toBe('submitted');
+  });
+
+  it('拒绝在先时批准不能签名或广播', async () => {
+    const { reject } = await import('../../background/plans');
+    await put(STORES.plans, plan('reject-first'));
+    const denied = reject('reject-first');
+    const accepted = approve('reject-first', 'reject-first', proof);
+    await denied;
+    await expect(accepted).rejects.toThrow('PLAN_NOT_AWAITING');
+    expect(mocks.signer).not.toHaveBeenCalled();
+    expect(await getAll(STORES.executions)).toEqual([]);
+  });
+
+  it('过期计划的调用方也收到终态', async () => {
+    const { openConfirm } = await import('../../background/plans');
+    const p = { ...plan('expired'), expiresAt: 1 };
+    await put(STORES.plans, p);
+    const { done } = await openConfirm(p, walletContext().born);
+    await expect(approve(p.planId, p.digest, proof)).rejects.toThrow('PLAN_EXPIRED');
+    await expect(done).rejects.toThrow('PLAN_EXPIRED');
+    expect(await get(STORES.plans, p.planId)).toMatchObject({ status: 'expired' });
+  });
+
+  it('执行记录写入失败时批准回滚且不广播', async () => {
+    await put(STORES.plans, plan('rollback'));
+    const add = IDBObjectStore.prototype.add;
+    vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (this: IDBObjectStore, value, key) {
+      const r = add.call(this, value, key);
+      if (this.name === STORES.executions) r.onsuccess = () => this.transaction.abort();
+      return r;
+    });
+    await expect(approve('rollback', 'rollback', proof)).rejects.toThrow();
+    expect(await get(STORES.plans, 'rollback')).toMatchObject({ status: 'awaiting' });
+    expect(await getAll(STORES.executions)).toEqual([]);
+    expect(mocks.rpc.sendRawTransaction).not.toHaveBeenCalled();
+  });
+
+  it('授权撤销与待批准计划共同终止，并通知网站', async () => {
+    const { openConfirm } = await import('../../background/plans');
+    const { revokeConnection } = await import('../../background/dapp');
+    await put(STORES.connections, grant);
+    const p = { ...plan('revoke'), requestedBy: request };
+    await put(STORES.plans, p);
+    await put(STORES.plans, plan('other'));
+    const { done } = await openConfirm(p, walletContext().born);
+    await revokeConnection(origin);
+    await expect(done).rejects.toThrow('CONNECTION_CHANGED');
+    expect(await get(STORES.connections, origin)).toBeUndefined();
+    expect(await get(STORES.plans, 'revoke')).toMatchObject({ status: 'rejected' });
+    expect(await get(STORES.plans, 'other')).toMatchObject({ status: 'awaiting' });
+  });
+
+  it('异步账户查询不能在撤销后恢复连接', async () => {
+    const { revokeConnection, switchConnection } = await import('../../background/dapp');
+    const settings = await import('../../background/settings');
+    await put(STORES.connections, grant);
+    vi.spyOn(settings, 'accounts').mockImplementationOnce(async () => {
+      await revokeConnection(origin);
+      return [{ index: 0, address: B, label: 'B' }];
+    });
+    await expect(switchConnection(origin, 0)).rejects.toThrow('Connection changed');
+    expect(await get(STORES.connections, origin)).toBeUndefined();
+  });
+
+  it('时间戳与地址相同也不能复用旧授权', async () => {
+    await put(STORES.connections, { ...grant, grantId: 'second' });
+    await put(STORES.plans, { ...plan('grant'), requestedBy: request });
+    await expect(approve('grant', 'grant', proof)).rejects.toThrow('CONNECTION_CHANGED');
+    expect(mocks.signer).not.toHaveBeenCalled();
+  });
+});
+
+describe('会话锁定优先级', () => {
+  const scope = { chain: 'evm', networkId: net.id, accountIndex: 0 };
+  const config = { provider: 'openai', baseUrl: 'https://ai.invalid', model: 'test', hasKey: false };
+
+  it('锁定后新建的上下文没有解锁权限，迟到的状态不能恢复会话', async () => {
+    const { lock } = await import('../../background/wallet');
+    const { requireSession } = await import('../../background/session');
+    mocks.status.mockImplementationOnce(async () => {
+      await lock();
+      return { unlocked: true };
+    });
+    await expect(requireSession()).rejects.toThrow('LOCKED');
+    expect(() => walletContext().forSession()).toThrow('LOCKED');
+    await expect(requireSession()).rejects.toThrow('LOCKED');
+  });
+
+  it('签名宿主已锁定时拒绝无密钥对话、联网决定和隐私授权', async () => {
+    const { chatWebDecision, chatConsentDecision } = await import('../../background/ai');
+    mocks.status.mockResolvedValue({ unlocked: false });
+    await kvSet(KV.aiConfig, config);
+    vi.stubGlobal('fetch', vi.fn());
+    await expect(chatSend(null, 'test', scope)).rejects.toThrow('LOCKED');
+    await expect(chatWebDecision('c', 't', 'once')).rejects.toThrow('LOCKED');
+    await expect(chatConsentDecision('c', 't', 'allow')).rejects.toThrow('LOCKED');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(mocks.signer).not.toHaveBeenCalled();
+  });
+
+  it('锁定再解锁也不能恢复进行中的模型工具调用', async () => {
+    const { lock, unlock } = await import('../../background/wallet');
+    await kvSet(KV.vault, 'fixture');
+    await kvSet(KV.aiConfig, config);
+    let signal: AbortSignal | undefined;
+    vi.stubGlobal('fetch', vi.fn(async (_url, options) => {
+      signal = options.signal;
+      await lock();
+      await unlock('pw');
+      return Response.json({ choices: [{ message: { content: '', tool_calls: [
+        { id: 'tc', type: 'function', function: { name: 'getBalances', arguments: '{}' } },
+      ] } }] });
+    }));
+    await expect(chatSend(null, 'test', scope)).rejects.toThrow('LOCKED');
+    expect(signal?.aborted).toBe(true);
+    expect(mocks.rpc.getBalance).not.toHaveBeenCalled();
+    expect(await getAll(STORES.conversations)).toEqual([]);
+    expect(walletContext().forSession().signal.aborted).toBe(false);
+  });
+
+  it('锁定发生在解锁回包之前，过期解锁必须再次关闭宿主', async () => {
+    const { lock, unlock } = await import('../../background/wallet');
+    await kvSet(KV.vault, 'fixture');
+    let open = false;
+    mocks.signer.mockImplementation(async m => {
+      if (m.op === 'unlock') {
+        await lock();
+        open = true;
+      } else if (m.op === 'lock') open = false;
+      return { unlocked: open };
+    });
+    await expect(unlock('pw')).rejects.toThrow('LOCKED');
+    expect(open).toBe(false);
+    expect(mocks.signer.mock.calls.map(([m]) => m.op)).toEqual(['unlock', 'lock', 'lock']);
+    expect(() => walletContext().forSession()).toThrow('LOCKED');
+  });
+
+  it('等待 Web Lock 的解锁请求在手动锁定后不得启动宿主', async () => {
+    const { lock, unlock } = await import('../../background/wallet');
+    await kvSet(KV.vault, 'fixture');
+    const ticket = lockTicket();
+    await lock();
+    await expect(unlock('pw', ticket)).rejects.toThrow('LOCKED');
+    expect(mocks.signer.mock.calls.map(([m]) => m.op)).toEqual(['lock']);
+  });
+});
+
+it('会话失效时，排队中的 AI 网站信任授权不落盘', async () => {
+  const { lock } = await import('../../background/wallet');
+  const ctx = walletContext().forSession();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const holding = navigator.locks.request('wallet-initialization', () => gate);
+  const web = (await getSettings()).web;
+  const queued = setSettings({ web: { ...web, trusted: ['https://site.invalid'] } }, ctx);
+  await lock();
+  release();
+  await holding;
+  await expect(queued).rejects.toThrow('LOCKED');
+  expect((await getSettings()).web).toEqual(web);
+});
+
+it('锁定再解锁后旧 AI 计划不可批准，等待者收到明确终态', async () => {
+  const { currentSessionId } = await import('../../lib/wallet-epoch');
+  const { openConfirm } = await import('../../background/plans');
+  const { lock, unlock } = await import('../../background/wallet');
+  await kvSet(KV.vault, 'fixture');
+  const p = plan('chat-session');
+  p.requestedBy = { kind: 'chat', chatSession: currentSessionId() };
+  await put(STORES.plans, p);
+  const { done } = await openConfirm(p, walletContext().born);
+  await lock();
+  await unlock('pw');
+  await expect(approve(p.planId, p.digest, { kind: 'password', password: 'pw' })).rejects.toThrow('LOCKED');
+  await expect(done).rejects.toThrow('LOCKED');
+  expect(await get(STORES.plans, p.planId)).toMatchObject({ status: 'rejected' });
+  expect(await getAll(STORES.executions)).toEqual([]);
+});
+
+it('Safe 和 Hydoria 关联记录写入失败时，计划也必须回滚', async () => {
+  const { finishPlan } = await import('../../background/plan-state');
+  for (const key of ['safeProposals', KV.hydoriaActions]) {
+    const p = plan(key);
+    await put(STORES.plans, p);
+    await kvSet(key, ['original']);
+    await expect(finishPlan(p, 'approved', { key, apply: () => { throw new Error('STALE_RECORD'); } })).rejects.toThrow('STALE_RECORD');
+    expect(await get(STORES.plans, key)).toMatchObject({ status: 'awaiting' });
+    expect(await kvGet(key)).toEqual(['original']);
+  }
 });
