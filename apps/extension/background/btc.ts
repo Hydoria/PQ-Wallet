@@ -315,7 +315,7 @@ async function buildBtcPlanJson(p: BtcProposal): Promise<{ btc: BtcPlanJson; fee
 }
 
 /** 保存计划并打开确认窗口。 */
-async function storeBtcPlan(btc: BtcPlanJson, source: RequestSource, feeRate: number, note?: string, psbt?: BtcPlan['psbt']): Promise<{ planId: string; done: Promise<string> }> {
+async function storeBtcPlan(born: number, btc: BtcPlanJson, source: RequestSource, feeRate: number, note?: string, psbt?: BtcPlan['psbt']): Promise<{ planId: string; done: Promise<string> }> {
   const core = await loadCore();
   const { planId, expiresAt } = btc;
   const digest = core.btc_plan_digest(JSON.stringify(btc)) as `0x${string}`;
@@ -338,15 +338,16 @@ async function storeBtcPlan(btc: BtcPlanJson, source: RequestSource, feeRate: nu
     feeRate,
     psbt,
   };
-  await put(STORES.plans, plan);
+  await put(STORES.plans, plan, undefined, born);
   await audit(sourceKey(source), psbt ? 'importPsbt' : 'proposeBtc', `${planId} to=${btc.outputs.filter((o) => !o.changeKind).map((o) => o.address).join(',')}`);
   return { planId, done: (await openConfirm(planId)).done };
 }
 
 export function proposeBtc(p: BtcProposal): Promise<{ planId: string; done: Promise<string> }> {
+  const born = walletEpoch();
   return withPendingSlot(p.source, async () => {
     const { btc, feeRate } = await buildBtcPlanJson(p);
-    return storeBtcPlan(btc, p.source, feeRate, p.note);
+    return storeBtcPlan(born, btc, p.source, feeRate, p.note);
   });
 }
 
@@ -375,6 +376,7 @@ export function btcImportPsbt(o: { psbt: string; broadcast: boolean; source: Req
 }
 
 async function importPsbt(o: { psbt: string; broadcast: boolean; source: RequestSource }): Promise<{ planId: string; done: Promise<string> }> {
+  const born = walletEpoch();
   const text = String(o.psbt ?? '').trim();
   if (!text || text.length > 2_000_000) throw new Error('PSBT_BASE64');
   const core = await loadCore();
@@ -392,7 +394,7 @@ async function importPsbt(o: { psbt: string; broadcast: boolean; source: Request
   const btc: BtcPlanJson = { planId: crypto.randomUUID(), revision: 1, network: cfg.network, accountIndex: imp.accountIndex, inputs: imp.inputs, outputs: imp.outputs, lockTime: imp.lockTime, expiresAt: nowSec() + PLAN_TTL_SEC, policyVersion: POLICY_VERSION };
   const d = JSON.parse(core.btc_describe_plan(JSON.stringify(btc)));
   const feeRate = Math.ceil(Number(d.fee) / d.vsize);
-  return storeBtcPlan(btc, o.source, feeRate, undefined, { original: text, broadcast: !!o.broadcast });
+  return storeBtcPlan(born, btc, o.source, feeRate, undefined, { original: text, broadcast: !!o.broadcast });
 }
 
 async function protectHold(e: Execution) {

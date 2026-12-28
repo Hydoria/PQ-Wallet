@@ -1,3 +1,4 @@
+import { walletEpoch, checkWallet } from '../lib/wallet-epoch';
 // Hydoria 公链（原生接入）。
 // - 钱包账户 = 以太坊地址：Native/Spot/Perp/EVM 四个资金域里是同一个 20 字节账户；
 // - Native 账本控制（转账、把 HYDO 移到 Spot/Perp/EVM）由钱包对 EIP-712 Action 签名，组装成 NUP7 提交网关；
@@ -50,8 +51,9 @@ export async function selected(): Promise<HydoriaNetwork | undefined> {
 }
 
 export async function select(id: unknown): Promise<void> {
+  const born = walletEpoch();
   if (!(await networks()).some((n) => n.id === id)) throw new Error('HYDORIA_UNKNOWN_NETWORK');
-  await kvSet(KV.hydoriaSelected, id);
+  await kvSet(KV.hydoriaSelected, id, born);
 }
 
 function client(n: HydoriaNetwork) {
@@ -85,23 +87,26 @@ function gatewayError(e: unknown): Error {
  * 调用前钱包页已向用户申请对网关与 RPC 地址的访问权限。
  */
 export async function addHydoriaNetwork(input: unknown, override?: { gateway?: string }): Promise<HydoriaNetwork> {
+  const born = walletEpoch();
   const n = parseHydoriaNetwork(input, override ?? {});
   await verifiedDomain(n);
   if (n.evmRpc) {
     const id = Number(BigInt(await rpcCall<string>(n.evmRpc, 'eth_chainId')));
     if (id !== n.evmChainId) throw new Error('HYDORIA_CHAIN_ID_MISMATCH');
+    checkWallet(born);
     const evm = await addNetwork({ name: `${n.name} EVM`, rpcUrl: n.evmRpc, chainId: n.evmChainId, nativeSymbol: 'HYDO', testnet: n.kind !== 'mainnet' });
     n.evmNetworkId = evm.id;
   }
   const rest = (await networks()).filter((x) => x.id !== n.id);
-  await kvSet(KV.hydoriaNetworks, [...rest, n]);
-  await kvSet(KV.hydoriaSelected, n.id);
+  await kvSet(KV.hydoriaNetworks, [...rest, n], born);
+  await kvSet(KV.hydoriaSelected, n.id, born);
   await audit('wallet-ui', 'hydoriaAddNetwork', `${n.id} ${n.gateway}`);
   return n;
 }
 
 export async function removeHydoriaNetwork(id: unknown): Promise<void> {
-  await kvSet(KV.hydoriaNetworks, (await networks()).filter((x) => x.id !== id));
+  const born = walletEpoch();
+  await kvSet(KV.hydoriaNetworks, (await networks()).filter((x) => x.id !== id), born);
 }
 
 /** 读取网关发布的链身份（用于“从网关读取”：仍需与官方公布的值核对后再保存）。 */
@@ -259,6 +264,7 @@ async function evmReturn(p: HydoriaProposal) {
 }
 
 async function buildPlan(p: HydoriaProposal): Promise<{ planId: string; done: Promise<string> }> {
+  const born = walletEpoch();
   const n = await networkFor(p.networkId);
   if (!n) throw new Error('HYDORIA_NO_NETWORK');
   const acc = (await accounts()).find((a) => a.index === Number(p.accountIndex));
@@ -273,7 +279,7 @@ async function buildPlan(p: HydoriaProposal): Promise<{ planId: string; done: Pr
     const [nonce, bal] = await Promise.all([freshNonce(c, account), c.balance(p.fromDomain, account, n.nativeAsset)]);
     if (bal.amount < amount) throw new Error('INSUFFICIENT_FUNDS');
     const returnMove = { from: p.fromDomain, amount: amount.toString(), asset: n.nativeAsset, evmChainId: n.evmChainId };
-    return createPlan({ n, acc, prepared: prepareReturn(returnMove, domain, account, nonce), returnMove,
+    return createPlan(born, { n, acc, prepared: prepareReturn(returnMove, domain, account, nonce), returnMove,
       source: p.source, mode: 'submit', balanceBefore: bal.amount.toString() });
   }
   let prepared: PreparedNativeIntentV2;
@@ -307,14 +313,15 @@ async function buildPlan(p: HydoriaProposal): Promise<{ planId: string; done: Pr
     throw e instanceof LaneGatewayErrorV3 || /fetch/i.test(String((e as Error)?.message)) ? gatewayError(e) : e;
   }
 
-  return createPlan({ n, acc, prepared, source: p.source, note: p.note, mode: 'submit', balanceBefore });
+  return createPlan(born, { n, acc, prepared, source: p.source, note: p.note, mode: 'submit', balanceBefore });
 }
 
 /**
  * 由已准备好的意图生成确认计划。独立核对：钱包自己的 EIP-712 实现算出的摘要必须等于 SDK 的 signingDigest；
  * 解码结果必须是白名单内的操作、账户与签名者一致。
  */
-async function createPlan(x: { returnMove?: ReturnMove; n: HydoriaNetwork; acc: { index: number; address: string }; prepared: PreparedNativeIntentV2; source: RequestSource; note?: string; mode: 'submit' | 'sign'; balanceBefore?: string }): Promise<{ planId: string; done: Promise<string> }> {
+async function createPlan(born: number, x: { returnMove?: ReturnMove; n: HydoriaNetwork; acc: { index: number; address: string }; prepared: PreparedNativeIntentV2; source: RequestSource; note?: string; mode: 'submit' | 'sign'; balanceBefore?: string }): Promise<{ planId: string; done: Promise<string> }> {
+  checkWallet(born);
   const { n, acc, prepared, balanceBefore } = x;
   await requireOwner(n, acc.address);
   const account = acc.address.toLowerCase();
@@ -365,7 +372,7 @@ async function createPlan(x: { returnMove?: ReturnMove; n: HydoriaNetwork; acc: 
       mode: x.mode,
     },
   };
-  await put(STORES.plans, plan);
+  await put(STORES.plans, plan, undefined, born);
   await audit(sourceKey(x.source), 'hydoriaPropose', `${planId} ${x.mode} ${summarize(plan)}`);
   return { planId, done: (await openConfirm(planId)).done };
 }
@@ -375,6 +382,7 @@ async function createPlan(x: { returnMove?: ReturnMove; n: HydoriaNetwork; acc: 
  * mode=sign 只签名并返回已签帧，由网站自己提交；mode=submit 由钱包提交并跟踪。
  */
 export function proposeDappIntent(x: { canonicalIntent: unknown; allowed: string[]; origin: string; mode: 'sign' | 'submit' }): Promise<{ planId: string; done: Promise<string> }> {
+  const born = walletEpoch();
   const source: RequestSource = { kind: 'dapp', origin: x.origin };
   return withPendingSlot(source, async () => {
     const hex = String(x.canonicalIntent ?? '').toLowerCase().replace(/^0x/, '');
@@ -397,7 +405,7 @@ export function proposeDappIntent(x: { canonicalIntent: unknown; allowed: string
     } catch {
       balanceBefore = undefined;
     }
-    return createPlan({ n, acc, prepared, source, mode: x.mode, balanceBefore });
+    return createPlan(born, { n, acc, prepared, source, mode: x.mode, balanceBefore });
   });
 }
 

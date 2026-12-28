@@ -1,5 +1,5 @@
 // 钱包生命周期：创建、导入、解锁、锁定、认证器登记、账户派生。
-import { bumpWalletEpoch } from '../lib/wallet-epoch';
+import { replaceWallet, walletEpoch } from '../lib/wallet-epoch';
 import { KV, STORES, audit, openDb, kvGet, kvSet } from '../lib/db';
 import type { Account } from '../lib/types';
 import { accounts, getSettings } from './settings';
@@ -36,11 +36,11 @@ function checkNewPassword(pw: unknown): string {
   return pw as string;
 }
 
-async function deriveAccounts(count: number): Promise<Account[]> {
+async function deriveAccounts(count: number, born = walletEpoch()): Promise<Account[]> {
   const prev = await accounts();
   const r = await signer<{ addresses: string[] }>({ op: 'addresses', indices: [...Array(count).keys()] });
   const list = r.addresses.map((address, index) => ({ index, address, label: prev[index]?.label ?? tr('账户 {0}', { 0: index + 1 }) }));
-  await kvSet(KV.accounts, list);
+  await kvSet(KV.accounts, list, born);
   return list;
 }
 
@@ -122,13 +122,15 @@ export async function lock(): Promise<void> {
 }
 
 export async function addAccount(): Promise<Account[]> {
+  const born = walletEpoch();
   const n = (await accounts()).length;
   if (n >= 20) throw new Error('TOO_MANY_ACCOUNTS');
-  return deriveAccounts(n + 1);
+  return deriveAccounts(n + 1, born);
 }
 
 /** 修改账户名称（仅本机显示用，1–24 个字符）。 */
 export async function renameAccount(index: unknown, label: unknown): Promise<Account[]> {
+  const born = walletEpoch();
   if (typeof index !== 'number' || typeof label !== 'string') throw new Error('BAD_INPUT');
   const name = label.trim();
   if (!name || [...name].length > 24 || /[\u0000-\u001f]/.test(name)) throw new Error('ACCOUNT_NAME');
@@ -136,12 +138,13 @@ export async function renameAccount(index: unknown, label: unknown): Promise<Acc
   const a = list.find((x) => x.index === index);
   if (!a) throw new Error('BAD_INPUT');
   a.label = name;
-  await kvSet(KV.accounts, list);
+  await kvSet(KV.accounts, list, born);
   return list;
 }
 
 /** 登记平台认证器（钱包页完成 navigator.credentials.create 后提交公钥）。 */
 export async function registerAuthenticator(m: { password: unknown; credentialId: unknown; spki: unknown }, extOrigin: string) {
+  const born = walletEpoch();
   if (await kvGet<string>(KV.authenticator)) throw new Error('ALREADY_REGISTERED');
   if (typeof m.credentialId !== 'string' || typeof m.spki !== 'string') throw new Error('BAD_INPUT');
   const r = await signer<{ authRecord: string }>({
@@ -151,8 +154,8 @@ export async function registerAuthenticator(m: { password: unknown; credentialId
     spki: m.spki,
     origin: extOrigin,
   });
-  await kvSet(KV.authenticator, r.authRecord);
-  await kvSet(KV.authenticatorCredentialId, m.credentialId);
+  await kvSet(KV.authenticator, r.authRecord, born);
+  await kvSet(KV.authenticatorCredentialId, m.credentialId, born);
   await audit('wallet-ui', 'registerAuthenticator', '');
 }
 
@@ -176,9 +179,10 @@ export async function changePassword(oldPw: unknown, newPw: unknown): Promise<vo
 export async function resetWallet(): Promise<void> {
   await navigator.locks.request('wallet-initialization', async () => {
     const current = await kvGet<string>(KV.vault);
-    await lock();
-    bumpWalletEpoch();
-    await commitVault(current, {}, true);
+    await replaceWallet(async () => {
+      await lock();
+      await commitVault(current, {}, true);
+    });
     await chrome.runtime.sendMessage({ type: 'event', event: 'walletReplaced' }).catch(() => {});
   });
 }

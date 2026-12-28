@@ -1,3 +1,4 @@
+import { walletEpoch } from '../lib/wallet-epoch';
 // 后量子凭证（ADR-009 首发：生成、备份、导出公钥）与备份文件 v1（架构 §8）。
 import { parseHydoriaNetwork, type HydoriaNetwork } from '../lib/hydoria';
 import { btcConfig, parseBtcConfig, type BtcConfig } from './btc';
@@ -80,13 +81,14 @@ export async function pqCredentials(): Promise<PqCredential[]> {
 const MAX_PQ_CREDENTIALS = 200;
 
 export async function createPqCredential(suite: unknown): Promise<PqCredential> {
+  const born = walletEpoch();
   if (typeof suite !== 'string' || !(await credentialSuites()).includes(suite)) throw new Error('UNSUPPORTED_SUITE');
   const list = await pqCredentials();
   const account = list.filter((c) => c.suite === suite).length;
   if (account >= 10) throw new Error('TOO_MANY_CREDENTIALS');
   const r = await signer<{ publicKey: string }>({ op: 'pqPublicKey', suite, account });
   const c: PqCredential = { id: crypto.randomUUID(), suite, account, publicKey: r.publicKey, fingerprint: await pkFingerprint(r.publicKey), createdAt: Date.now() };
-  await kvSet(KV.pqCredentials, [...list, c]);
+  await kvSet(KV.pqCredentials, [...list, c], born);
   await audit('wallet-ui', 'createPqCredential', `${suite}#${account}`);
   return c;
 }
@@ -296,6 +298,9 @@ async function restoreBackup(text: unknown, password: unknown): Promise<{ accoun
         if (!ids.has(b.hydoria.selected)) throw new Error('BACKUP_FORMAT');
         extra.push([KV.hydoriaSelected, b.hydoria.selected]);
       }
+    }
+    if (settings.idleMinutes * 60_000 !== idleMs) {
+      await signer({ op: 'setIdle', idleMs: settings.idleMinutes * 60_000 });
     }
     const entries: [string, unknown][] = [
       ...extra,

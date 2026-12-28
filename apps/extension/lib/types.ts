@@ -236,6 +236,7 @@ export interface SafeProposal {
   note?: string;
   createdAt: number;
   requestedBy: RequestSource;
+  unverified?: boolean;
   execTxHash?: Hex;
   /** 与 Safe 交易服务的同步状态（只在有官方服务的网络上） */
   service?: { synced: boolean; at: number; error?: string };

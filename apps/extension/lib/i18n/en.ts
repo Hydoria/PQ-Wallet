@@ -5,6 +5,7 @@
 import { EN_SAFETY } from './en-safety';
 
 const GENERAL: Record<string, string> = {
+  '执行结果待核实，暂未取得匹配的保险箱执行事件。': 'Execution unverified. No matching vault execution event yet.',
   '请切回签名时的比特币网络后重新广播。': 'Switch back to the Bitcoin network used for signing before broadcasting again.',
   '节点返回的交易编号不匹配，请核对链上状态。': 'The node returned a different transaction ID. Check the on-chain status.',
   'Keystore 已导入。自动解锁失败，请使用导入文件的密码解锁。': 'Keystore imported. Automatic unlock failed. Use the imported file’s password to unlock.',

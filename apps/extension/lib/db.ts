@@ -1,3 +1,4 @@
+import { checkWallet, walletEpoch } from './wallet-epoch';
 // IndexedDB 薄封装（架构 §8）。不存明文秘密：密钥库为密文，认证器记录带 MAC。
 // 所有扩展页面与后台共用同一数据库（同源）；写操作集中在后台，页面只读（确认窗口除外：只读）。
 
@@ -78,8 +79,9 @@ export async function getAllByIndex<T>(store: StoreName, index: string, value: I
   return wrap(db.transaction(store).objectStore(store).index(index).getAll(value));
 }
 
-export async function put(store: StoreName, value: unknown, key?: IDBValidKey): Promise<void> {
+export async function put(store: StoreName, value: unknown, key?: IDBValidKey, born = walletEpoch()): Promise<void> {
   const db = await openDb();
+  checkWallet(born);
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(store, 'readwrite');
     tx.objectStore(store).put(value, key);
@@ -110,7 +112,7 @@ export async function clear(store: StoreName): Promise<void> {
 }
 
 /** 原子读改写：在一个 readwrite 事务内完成（用于 nonce 预留等）。 */
-export async function update<T>(store: StoreName, key: IDBValidKey, fn: (cur: T | undefined) => T): Promise<T> {
+export async function update<T>(store: StoreName, key: IDBValidKey, fn: (cur: T | undefined) => T, born?: number): Promise<T> {
   const db = await openDb();
   return new Promise<T>((resolve, reject) => {
     const tx = db.transaction(store, 'readwrite');
@@ -118,7 +120,14 @@ export async function update<T>(store: StoreName, key: IDBValidKey, fn: (cur: T 
     const r = os.get(key);
     let next: T;
     r.onsuccess = () => {
-      next = fn(r.result as T | undefined);
+      try {
+        if (born !== undefined) checkWallet(born);
+        next = fn(r.result as T | undefined);
+      } catch (error) {
+        tx.abort();
+        reject(error);
+        return;
+      }
       if (next === undefined) return;
       if (os.keyPath === null) os.put(next, key);
       else os.put(next);
@@ -154,8 +163,8 @@ export const KV = {
 export async function kvGet<T>(k: string): Promise<T | undefined> {
   return get<T>(STORES.kv, k);
 }
-export async function kvSet(k: string, v: unknown): Promise<void> {
-  return put(STORES.kv, v, k);
+export async function kvSet(k: string, v: unknown, born = walletEpoch()): Promise<void> {
+  return put(STORES.kv, v, k, born);
 }
 
 export async function audit(actor: string, action: string, detail: string): Promise<void> {
