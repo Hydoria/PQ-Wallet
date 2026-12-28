@@ -9,7 +9,7 @@ import { Assets, Audit, Connections, History, Receive, Recipients, Send } from '
 import { SettingsView } from './SettingsView';
 import { PqView } from './PqView';
 import { BTC_NETS, BtcAccountAddress, BtcAssets, BtcSend, type BtcConfig } from './BtcView';
-import { HydoriaAssets, HydoriaDev, HydoriaHistory, HydoriaSend, type HydoriaNetworksData, type SendPreset } from './HydoriaView';
+import { HydoriaAssets, HydoriaDev, HydoriaHistory, HydoriaSend, type HydoriaNetworksData, type HydoriaDraft, type SendPreset } from './HydoriaView';
 import { VaultCompact, VaultHome, VaultMembers, VaultPending, VaultSend, VaultSetup, type SafeListData } from './SafeView';
 import { tr } from '@/lib/i18n';
 import { syncPrefs } from '@/ui/prefs';
@@ -163,7 +163,7 @@ function NetworkSwitcher({ options, value, onPick }: { options: NetOption[]; val
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const cur = options.find((o) => o.value === value);
-  const shown = options.filter((o) => o.value === 'hyd:add' || !q || `${o.name} ${o.group}`.toLowerCase().includes(q.toLowerCase()));
+  const shown = options.filter((o) => !q || `${o.name} ${o.group}`.toLowerCase().includes(q.toLowerCase()));
   const groups = [...new Set(shown.map((o) => o.group))];
   return (
     <Popover open={open} setOpen={(v) => { setOpen(v); if (!v) setQ(''); }} trigger={
@@ -192,7 +192,7 @@ function NetworkSwitcher({ options, value, onPick }: { options: NetOption[]; val
   );
 }
 
-export function App({ compact = false }: { compact?: boolean } = {}) {
+export function App({ compact = false, initialDraft }: { compact?: boolean; initialDraft?: HydoriaDraft } = {}) {
   const { data: st, error, reload } = useAsync<WalletState>(() => call('state'), []);
   useEffect(() => { syncPrefs(st?.settings); }, [st?.settings.language, st?.settings.theme]);
   const btc = useAsync<BtcConfig>(() => call('btcConfig'), [st?.unlocked]);
@@ -204,7 +204,22 @@ export function App({ compact = false }: { compact?: boolean } = {}) {
   const hydNet = hyd.data?.networks.find((n) => n.id === hyd.data?.selected);
   const [hydPreset, setHydPreset] = useState<Partial<SendPreset>>();
   const [tab, setTab] = useState<Tab>(() => (location.hash.slice(1) as Tab) || 'assets');
-  const [account, setAccount] = useState(0);
+  const [account, setAccount] = useState(initialDraft?.account ?? 0);
+  const [draft, setDraft] = useState(initialDraft);
+  const [resumeId, setResumeId] = useState<string>();
+  const owner = st?.accounts.find(a => a.index === account)?.address;
+  const ownDraft = draft && draft.account === account && draft.address === owner ? draft : undefined;
+  useEffect(() => {
+    if (!st) return;
+    if (chain === 'hydoria' && resumeId && hydNet && tab === 'hdev' && ownDraft && st.unlocked) {
+      setTab(hydNet.id === resumeId ? 'hsend' : 'hassets');
+      return;
+    }
+    if (!st.unlocked || !ownDraft || chain !== 'hydoria' || !['hdev', 'hsend'].includes(tab) || hydNet) {
+      setDraft(undefined);
+      setResumeId(undefined);
+    }
+  }, [st, ownDraft, chain, tab, hydNet, resumeId]);
   const [acctOpen, setAcctOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [authHintOff, setAuthHintOff] = useState(() => localStorage.getItem('pqw.authHintOff') === '1');
@@ -269,6 +284,7 @@ export function App({ compact = false }: { compact?: boolean } = {}) {
   }
   if (!st.unlocked) return <><Unlock onDone={reload} compact={compact} /><Toasts /></>;
 
+  const sendPreset = !hydNet || hydNet.id === resumeId ? ownDraft ?? hydPreset : hydPreset;
   const netOptions: NetOption[] = [
     ...(hyd.data?.networks ?? []).map((n) => ({ value: `hyd:${n.id}`, name: `Hydoria ${n.name}`, group: tr('Hydoria 公链'), testnet: n.kind !== 'mainnet' })),
     ...(!hydNet ? [{ value: 'hyd:offline', name: 'Hydoria', group: tr('Hydoria 公链'), sub: tr('未连接网络') }] : []),
@@ -278,6 +294,23 @@ export function App({ compact = false }: { compact?: boolean } = {}) {
     ...BTC_NETS.map(([k, l]) => ({ value: `btc:${k}`, name: tr('比特币 {l}', { l }), group: tr('比特币'), testnet: k !== 'bitcoin' })),
   ];
   const netValue = chain === 'btc' && btc.data ? `btc:${btc.data.network}` : chain === 'hydoria' ? (hydNet ? `hyd:${hydNet.id}` : 'hyd:offline') : st.settings.networkId;
+  const configureHydoria = () => {
+    if (!compact) return setTab('hdev');
+    if (!ownDraft || hydNet || tab !== 'hsend') return openFull('hdev');
+    // 先在后台创建完整页，收到草稿后再激活，避免弹窗提前关闭。
+    const channel = new BroadcastChannel(crypto.randomUUID());
+    const timeout = setTimeout(() => channel.close(), 10000);
+    channel.onmessage = () => {
+      channel.postMessage(ownDraft);
+      channel.close();
+      clearTimeout(timeout);
+    };
+    void chrome.tabs.create({ active: false, url: chrome.runtime.getURL('/wallet.html#hdev/' + channel.name) }).catch((error) => {
+      channel.close();
+      clearTimeout(timeout);
+      throw error;
+    });
+  };
   const pickNetwork = async (v: string) => {
     if (v === 'hyd:offline') {
       setChain('hydoria');
@@ -286,9 +319,7 @@ export function App({ compact = false }: { compact?: boolean } = {}) {
     }
     if (v === 'hyd:add') {
       setChain('hydoria');
-      if (compact) return openFull('hdev');
-      setTab('hdev');
-      return;
+      return configureHydoria();
     }
     if (v.startsWith('hyd:')) {
       await call('hydoriaSelect', { id: v.slice(4) });
@@ -414,16 +445,20 @@ export function App({ compact = false }: { compact?: boolean } = {}) {
           {chain === 'btc' && tab === 'send' && btc.data && <BtcSend key={`${account}/${btc.data.network}/${btc.data.esploraUrl}`} account={account} config={btc.data} compact={compact} />}
           {chain === 'hydoria' && !hydNet && hyd.data && ['hassets', 'hsend', 'hhistory'].includes(tab) &&
             <div className="row wrap"><span className="muted small">{tr('未连接网络')}</span>
-              <button className="small" onClick={() => compact ? openFull('hdev') : setTab('hdev')}>{tr('添加 Hydoria 网络')}</button>
+              <button className="small" data-testid="hydoria-configure" onClick={configureHydoria}>{tr('添加 Hydoria 网络')}</button>
             </div>}
           {chain === 'hydoria' && hyd.data && tab === 'hassets' && <HydoriaAssets key={JSON.stringify([account, hydNet?.id])} address={acc.address} account={account} net={hydNet} onNav={(t, p) => { setHydPreset(p); go(t); }} />}
           {chain === 'hydoria' && tab === 'hreceive' && <Receive account={acc} state={st} hydoriaName={hydNet?.name ?? 'Hydoria'} />}
-          {chain === 'hydoria' && hyd.data && tab === 'hsend' && <HydoriaSend key={`${account}/${hydNet?.id}/${JSON.stringify(hydPreset)}`} account={account} net={hydNet} preset={hydPreset} />}
+          {chain === 'hydoria' && hyd.data && tab === 'hsend' && <HydoriaSend key={`${account}/${hydNet?.id}/${JSON.stringify(hydPreset)}`} account={account} address={acc.address} net={hydNet} preset={sendPreset} onDraft={setDraft} />}
           {chain === 'hydoria' && hyd.data && tab === 'hhistory' && <>
             <HydoriaHistory key={JSON.stringify([account, hydNet?.id])} address={acc.address} net={hydNet} />
             {hydNet?.evmNetworkId && <><h3>Hydoria EVM</h3><History state={st} chain="evm" networkId={hydNet.evmNetworkId} address={acc.address} /></>}
           </>}
-          {chain === 'hydoria' && tab === 'hdev' && hyd.data && <HydoriaDev data={hyd.data} onChanged={() => { hyd.reload(); reload(); }} onAdded={() => setTab('hassets')} />}
+          {chain === 'hydoria' && tab === 'hdev' && hyd.data && <HydoriaDev data={hyd.data} onChanged={() => { hyd.reload(); reload(); }} onAdded={(n) => {
+              if (ownDraft && !hydNet) {
+                setResumeId(n.id);
+              } else setTab('hassets');
+            }} />}
           {chain !== 'hydoria' && !vaultMode && tab === 'history' && <History key={`${chain}:${st.settings.networkId}:${account}`} state={st} chain={chain} />}
           {chain === 'evm' && !vaultMode && tab === 'recipients' && <Recipients />}
           {chain === 'evm' && !vaultMode && tab === 'connections' && <Connections state={st} />}

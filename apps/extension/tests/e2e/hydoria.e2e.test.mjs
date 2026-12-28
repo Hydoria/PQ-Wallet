@@ -67,7 +67,7 @@ async function propose(fill) {
   return nextConfirm(ctx, () => wallet.click(tid('hydoria-submit')), wallet);
 }
 
-test('H1 导入钱包后从网络选择器进入“添加 Hydoria 网络”', async () => {
+test('H1 网络搜索过滤、离线草稿交接、切链清空及配置页往返', async () => {
   wallet = await ctx.newPage();
   await wallet.goto(ext('wallet.html'));
   await wallet.click(tid('go-import'));
@@ -89,6 +89,13 @@ test('H1 导入钱包后从网络选择器进入“添加 Hydoria 网络”', as
     assert.equal(await page.locator(tid('hydoria-config')).count(), 0);
     assert.match(await page.textContent(tid('hydoria-bal-native')), /—/);
     assert.equal((await networkOptions(page))[0][0], 'hyd:offline');
+    await page.click(tid('network'));
+    for (const query of ['ethereum', '比特币', 'hYdOrIa']) {
+      await page.fill('.menu-search', query);
+      assert.ok(await page.locator('[data-net]').count());
+      assert.equal(await page.locator('[data-net="hyd:add"]').count(), query === 'hYdOrIa' ? 1 : 0);
+    }
+    await page.keyboard.press('Escape');
     await page.click(tid('tab-hreceive'));
     assert.ok(await page.isVisible(tid('receive-copy')));
     assert.equal((await page.textContent(tid('receive-address'))).toLowerCase(), a0);
@@ -109,7 +116,33 @@ test('H1 导入钱包后从网络选择器进入“添加 Hydoria 网络”', as
     await page.click(tid('tab-hhistory'));
     await page.getByText('还没有记录。', {exact: true}).waitFor({timeout: 5000});
   }
+  await popup.click(tid('tab-hsend'));
+  await popup.click(tid('hydoria-op-move'));
+  await popup.selectOption(tid('hydoria-from'), 'perp');
+  await popup.fill(tid('hydoria-amount'), '2.75');
+  const opened = ctx.waitForEvent('page', {timeout: 5000});
+  await popup.click(tid('hydoria-configure'));
+  const full = await opened;
+  await full.waitForSelector(tid('hydoria-add'), {timeout: 8000});
+  assert.equal(full.url(), ext('wallet.html#hdev'));
+  await full.click(tid('tab-hsend'));
+  assert.equal(await full.inputValue(tid('hydoria-amount')), '2.75');
+  assert.equal(await full.inputValue(tid('hydoria-from')), 'perp');
+  assert.ok(await full.isDisabled(tid('hydoria-submit')));
+  await pickNetwork(full, 'eip155:1');
+  await full.waitForSelector(tid('tab-assets'), {timeout: 5000});
+  await pickNetwork(full, 'hyd:offline');
+  await full.click(tid('tab-hsend'));
+  assert.equal(await full.inputValue(tid('hydoria-amount')), '');
+  assert.ok(await full.isChecked(tid('hydoria-op-transfer')));
+  await full.close();
   await popup.close();
+  await tab('hsend');
+  await wallet.fill(tid('hydoria-to'), ACC1);
+  await wallet.fill(tid('hydoria-amount'), '1.25');
+  await tab('hdev');
+  await tab('hsend');
+  assert.equal(await wallet.inputValue(tid('hydoria-to')), ACC1);
   await pickNetwork(wallet, 'hyd:add');
   await wallet.waitForSelector(tid('hydoria-add'));
   assert.ok(await wallet.isVisible(tid('tab-hdev')));
@@ -133,9 +166,16 @@ test('H3 “从网关读取”只填写网关报告的值，nativeAsset 仍需�
   assert.match(await wallet.textContent(tid('hydoria-probe-result')), /nativeAsset/);
 });
 
-test('H4 添加网络：核对通过，显示四个资金域余额，EVM 域自动加为 EVM 网络', async () => {
+test('H4 配置失败重试后恢复草稿，显示四个资金域余额并添加 EVM 网络', async () => {
   await wallet.fill(tid('hydoria-config'), JSON.stringify(gw.config({ name: 'Test Hydoria' })));
   await wallet.click(tid('hydoria-save'));
+  await wallet.waitForSelector(tid('hydoria-amount'), {timeout: 5000});
+  assert.equal(await wallet.inputValue(tid('hydoria-amount')), '1.25');
+  assert.equal(await wallet.inputValue(tid('hydoria-to')), ACC1);
+  await tab('hassets');
+  await tab('hsend');
+  assert.equal(await wallet.inputValue(tid('hydoria-amount')), '');
+  await tab('hassets');
   await wallet.waitForSelector(tid('hydoria-balances'), { timeout: 15_000 });
   assert.match(await wallet.textContent(tid('hydoria-bal-native')), /^100 HYDO/);
   assert.match(await wallet.textContent(tid('hydoria-bal-spot')), /^0 HYDO/);
