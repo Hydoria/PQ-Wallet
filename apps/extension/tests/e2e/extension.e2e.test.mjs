@@ -233,6 +233,24 @@ test('X6 DApp：未连接拒绝、连接授权、交易与 personal_sign、拒�
   const stale = await ctx.waitForEvent('page', { predicate: p => p.url().includes('/confirm.html?plan=') });
   await stale.bringToFront();
   await stale.click(tid('approve'));
+  await stale.fill(tid('confirm-password'), 'discard-on-outage');
+  // 模拟一次后台通信中断，不实际停止仍持有网站回调的 Worker。
+  await stale.evaluate(() => {
+    const original = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = (...args) => {
+      if (args[0]?.type === 'getPlan') {
+        chrome.runtime.sendMessage = original;
+        return Promise.reject(new Error('NO_RESPONSE'));
+      }
+      return original(...args);
+    };
+    window.dispatchEvent(new Event('focus'));
+  });
+  await stale.waitForSelector(tid('request-recovering'));
+  assert.equal(await stale.locator('input,button').count(), 0);
+  await stale.waitForSelector(tid('message'));
+  await stale.click(tid('approve'));
+  assert.equal(await stale.inputValue(tid('confirm-password')), '');
   await stale.fill(tid('confirm-password'), 'discard-on-grant-change');
   await wallet.bringToFront();
   await tab('connections');

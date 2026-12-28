@@ -87,7 +87,7 @@ async function changeGrant(origin: string, born: number, previous?: DappConnecti
           if (!cursor) return;
           const p: Plan = cursor.value;
           if (p.status === 'awaiting' && p.requestedBy.kind === 'dapp' && p.requestedBy.origin === origin) {
-            cursor.update({ ...p, status: 'rejected' });
+            cursor.update({ ...p, status: 'rejected', endReason: 'CONNECTION_CHANGED', endedAt: Date.now() });
             cancelled.push(p.planId);
           }
           cursor.continue();

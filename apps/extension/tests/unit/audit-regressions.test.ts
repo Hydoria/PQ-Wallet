@@ -7,7 +7,8 @@ import { KV, STORES, clear, get, getAll, kvGet, kvSet, openDb, put } from '../..
 import type { Execution, HydoriaAction, SafeProposal, TxPlan, Vault } from '../../lib/types';
 import { approve, proposeTx } from '../../background/plans';
 import { pollExecutions } from '../../background/executor';
-import { saveAction } from '../../background/hydoria';
+import { LaneGatewayClientV3 } from '../../vendor/hydoria-sdk/index.js';
+import { resumeHydoria, saveAction } from '../../background/hydoria';
 import { btcImportPsbt, btcOverview, clearBtcOverviewCache, btcReceiveOffline, selectCoins, submitBtc, btcBroadcast, pollBtcExecutions } from '../../background/btc';
 import { refreshProposals } from '../../background/safe';
 import { exportBackup, importBackup } from '../../background/pq-backup';
@@ -143,6 +144,67 @@ it('审计 4：真实 IndexedDB 并发保存不会丢失任何已签帧', async 
   await kvSet(KV.hydoriaActions, [action('old'), ...Array.from({ length: 200 }, (_, i) => ({ ...action(String(i)), state: 'executed' }))]);
   await saveAction(action('new'));
   expect((await kvGet<HydoriaAction[]>(KV.hydoriaActions))!.some((x) => x.actionId === 'old')).toBe(true);
+});
+
+it('Hydoria 超过 60 轮仍会恢复，按持久化时间重试，终态清除帧和重试状态', async () => {
+  const a = { actionId: 'recover', networkId: 'local', state: 'pending', frame: '0x1234', retryCount: 60 };
+  await kvSet(KV.hydoriaNetworks, [{ id: 'local', gateway: 'https://gateway.invalid' }]);
+  await kvSet(KV.hydoriaActions, [a]);
+  const status = vi.spyOn(LaneGatewayClientV3.prototype, 'status')
+    .mockRejectedValueOnce(new Error('OFFLINE'))
+    .mockResolvedValueOnce({ state: 'executed', height: 2 } as never);
+  const submit = vi.spyOn(LaneGatewayClientV3.prototype, 'submit');
+  await resumeHydoria();
+  const [retry] = (await kvGet<HydoriaAction[]>(KV.hydoriaActions))!;
+  expect(retry).toMatchObject({ ...a, retryCount: 61, error: 'OFFLINE' });
+  expect(retry!.nextCheckAt).toBeGreaterThan(Date.now());
+  await resumeHydoria();
+  expect(status).toHaveBeenCalledTimes(1);
+  await kvSet(KV.hydoriaActions, [{ ...retry, nextCheckAt: 1 }]);
+  await Promise.all([resumeHydoria(), resumeHydoria()]);
+  await resumeHydoria();
+  expect(status).toHaveBeenCalledTimes(2);
+  expect(submit).not.toHaveBeenCalled();
+  const [done] = (await kvGet<HydoriaAction[]>(KV.hydoriaActions))!;
+  expect(done).toMatchObject({ state: 'executed', frame: '', height: 2 });
+  expect(done?.nextCheckAt).toBeUndefined();
+  expect(done?.retryCount).toBeUndefined();
+  expect(done?.error).toBeUndefined();
+});
+
+it('Hydoria 网关超时释放轮询占用，下一轮先查询且不重复提交', async () => {
+  const a = { actionId: 'timeout', networkId: 'local', state: 'pending', frame: '0x1234' };
+  await kvSet(KV.hydoriaNetworks, [{ id: 'local', gateway: 'https://gateway.invalid' }]);
+  await kvSet(KV.hydoriaActions, [a]);
+  const timeout = new AbortController();
+  vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(timeout.signal);
+  const status = vi.spyOn(LaneGatewayClientV3.prototype, 'status').mockImplementationOnce(async (_, signal) => {
+    timeout.abort(new Error('TIMEOUT'));
+    signal!.throwIfAborted();
+    throw new Error('MISSING_TIMEOUT');
+  }).mockResolvedValueOnce({ state: 'executed' } as never);
+  const submit = vi.spyOn(LaneGatewayClientV3.prototype, 'submit');
+  await resumeHydoria();
+  const [pending] = (await kvGet<HydoriaAction[]>(KV.hydoriaActions))!;
+  expect(pending).toMatchObject({ ...a, error: 'TIMEOUT' });
+  await kvSet(KV.hydoriaActions, [{ ...pending, nextCheckAt: 1 }]);
+  await resumeHydoria();
+  expect(status).toHaveBeenCalledTimes(2);
+  expect(submit).not.toHaveBeenCalled();
+  expect(await kvGet(KV.hydoriaActions)).toMatchObject([{ state: 'executed', frame: '' }]);
+});
+
+it('Hydoria 旧钱包的状态回复不能覆盖替换后的同名请求', async () => {
+  const a = { actionId: 'same', networkId: 'local', state: 'pending', frame: '0x1234' };
+  await kvSet(KV.hydoriaNetworks, [{ id: 'local', gateway: 'https://gateway.invalid' }]);
+  await kvSet(KV.hydoriaActions, [a]);
+  vi.spyOn(LaneGatewayClientV3.prototype, 'status').mockImplementationOnce(async () => {
+    bumpWalletEpoch();
+    await kvSet(KV.hydoriaActions, [{ ...a, frame: '0x5678' }]);
+    return { state: 'executed' } as never;
+  });
+  await resumeHydoria();
+  expect(await kvGet(KV.hydoriaActions)).toEqual([{ ...a, frame: '0x5678' }]);
 });
 
 it('审计 5：切网后自动与手动广播均不向错误端点发送，切回可恢复', async () => {
@@ -759,6 +821,37 @@ describe('保险箱回执与钱包生命周期', () => {
   const read = async () => (await kvGet<SafeProposal[]>('safeProposals'))![0]!;
   beforeEach(async () => { await kvSet('safeProposals', [proposal]); });
 
+  it.each(['offline', 'stale', 'abort'])('换成员遇到 %s 时保留执行状态，重试原子更新成员和提案', async fault => {
+    const { resumeSafeExecutions } = await import('../../background/safe');
+    const old = { ...v, networkId: net.id, members: [{ adapter: A }], label: 'latest' };
+    const swap = { old: A, member: { adapter: B } };
+    await kvSet('safeVaults', [old]);
+    await kvSet('safeProposals', [{ ...proposal, swap }]);
+    const word = (x: string) => x.padStart(64, '0');
+    const owners = (account: string) => '0x' + word('20') + word('1') + word(account.slice(2));
+    mocks.rpc.getReceipt.mockResolvedValue(receipt);
+    mocks.rpc.ethCall.mockResolvedValueOnce('0x' + word('1'));
+    if (fault === 'offline') mocks.rpc.ethCall.mockRejectedValueOnce(new Error('OFFLINE'));
+    else mocks.rpc.ethCall.mockResolvedValueOnce(owners(fault === 'stale' ? A : B));
+    const original = IDBObjectStore.prototype.put;
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+      const request = original.call(this, value, key);
+      if (fault === 'abort' && key === 'safeProposals') request.onsuccess = () => this.transaction.abort();
+      return request;
+    });
+    await resumeSafeExecutions();
+    if (fault === 'abort') expect(spy).toHaveBeenCalledWith(expect.any(Array), 'safeVaults');
+    spy.mockRestore();
+    expect(await read()).toMatchObject({ status: 'executing', execTxHash: '0xcd' });
+    expect(await kvGet('safeVaults')).toEqual([old]);
+    mocks.rpc.ethCall.mockResolvedValueOnce('0x' + word('1')).mockResolvedValueOnce(owners(B));
+    await resumeSafeExecutions();
+    await resumeSafeExecutions();
+    expect((await read()).status).toBe('executed');
+    expect(await kvGet('safeVaults')).toEqual([{ ...old, members: [swap.member] }]);
+    expect(mocks.rpc.sendRawTransaction).not.toHaveBeenCalled();
+  });
+
   it('重启恢复先保留断网执行，恢复联网按事件确认，不重新广播', async () => {
     const { resumeSafeExecutions } = await import('../../background/safe');
     await kvSet('safeVaults', [{ ...v, networkId: net.id }]);
@@ -1091,7 +1184,7 @@ describe('交易计划与连接授权的状态转换', () => {
     await revokeConnection(origin);
     await expect(done).rejects.toThrow('CONNECTION_CHANGED');
     expect(await get(STORES.connections, origin)).toBeUndefined();
-    expect(await get(STORES.plans, 'revoke')).toMatchObject({ status: 'rejected' });
+    expect(await get(STORES.plans, 'revoke')).toMatchObject({ status: 'rejected', endReason: 'CONNECTION_CHANGED', endedAt: expect.any(Number) });
     expect(await get(STORES.plans, 'other')).toMatchObject({ status: 'awaiting' });
   });
 
@@ -1277,9 +1370,21 @@ it('普通扫描保留有效请求，后台重启仅终止孤立请求，已签�
   expect(await get(STORES.plans, 'live')).toMatchObject({ status: 'awaiting' });
   await sweepPlans(true);
   await sweepPlans(true);
-  expect(await get(STORES.plans, 'live')).toMatchObject({ status: 'rejected' });
+  const { planOutcome } = await import('../../background/plans');
+  expect(await planOutcome('live')).toMatchObject({ status: 'rejected', endReason: 'BACKGROUND_RESTARTED', endedAt: expect.any(Number) });
+  expect(await planOutcome('past')).toMatchObject({ status: 'expired', endReason: 'PLAN_EXPIRED' });
   expect(await get(STORES.plans, 'signed')).toEqual(signed);
   expect(await getAll(STORES.executions)).toEqual([ex]);
+});
+
+it.each(['USER_REJECTED', 'WINDOW_CLOSED', 'LOCKED'])('持久化真实终止原因 %s，迟到的窗口关闭不能覆盖它', async reason => {
+  const { reject, planOutcome } = await import('../../background/plans');
+  await put(STORES.plans, plan('ended'));
+  await reject('ended', reason);
+  const result = await planOutcome('ended');
+  expect(result).toMatchObject({ status: 'rejected', endReason: reason, endedAt: expect.any(Number) });
+  await reject('ended', 'WINDOW_CLOSED');
+  expect(await planOutcome('ended')).toEqual(result);
 });
 
 it('后台重启恢复原会话，忽略过时锁定通知，发现签名端身份漂移立即失效', async () => {

@@ -11,7 +11,7 @@ import { BUILTIN_NETWORKS } from '@/lib/networks';
 import { encodeBalanceOf, encodeTransfer } from '../lib/abi';
 import { isEvmAddress, sameAddress } from '../lib/address-safety';
 import { loadCore } from '../lib/core';
-import { KV, STORES, audit, getAll, kvGet, kvSet, put, update } from '../lib/db';
+import { KV, STORES, openDb, audit, getAll, kvGet, kvSet, put, update } from '../lib/db';
 import { isHex, type Hex } from '../lib/hex';
 import * as rpc from '../lib/rpc';
 import { FALLBACK_SLOT, GUARD_SLOT, SAFE_SEL, SENTINEL, addrAt, addressArray, encode, isMagic, wordAt } from '../lib/safe-abi';
@@ -53,10 +53,9 @@ export async function vaults(): Promise<Vault[]> {
   return (await kvGet<Vault[]>(VAULTS)) ?? [];
 }
 
-async function saveVault(v: Vault, born: number, create = false) {
+async function saveVault(v: Vault, born: number) {
   await update<Vault[]>(STORES.kv, VAULTS, (all = []) => {
     const rest = all.filter(x => !(sameAddress(x.address, v.address) && x.chainId === v.chainId));
-    if (!create && rest.length === all.length) throw new Error('UNKNOWN_VAULT');
     return [...rest, v];
   }, born);
 }
@@ -270,7 +269,7 @@ export async function prepareVault(m: PrepareInput): Promise<Vault> {
     saltNonce,
     createdAt: Date.now(),
   };
-  await saveVault(v, born, true);
+  await saveVault(v, born);
   await audit('wallet-ui', 'safePrepare', `${address} ${threshold}/${members.length} ${members.map((x) => `${x.role}=${x.fingerprint}`).join(' ')}`);
   return v;
 }
@@ -479,7 +478,8 @@ async function syncThreshold(v: Vault, net: Network, born: number) {
   if (t === v.threshold || t < 1 || t > v.members.length) return;
   await audit('wallet-ui', 'safeThresholdSynced', `${v.address} ${v.threshold} → ${t}`);
   v.threshold = t;
-  await saveVault(v, born);
+  await update<Vault[]>(STORES.kv, VAULTS, (all = []) => all.map(row =>
+    row.chainId === v.chainId && sameAddress(row.address, v.address) ? { ...row, threshold: t } : row), born);
 }
 
 // Safe v1.4.1 ExecutionSuccess(bytes32,uint256) / ExecutionFailure(bytes32,uint256)。
@@ -534,8 +534,16 @@ export async function refreshProposals(v: Vault, net: Network, nonce: bigint, bo
       }
       p.status = result ?? 'failed';
       delete p.unverified;
-      await saveProposal(p, born, false, expectedTx);
-      if (result === 'executed') await applyMemberChange(v, p, born);
+      if (result === 'executed' && p.swap) {
+        try {
+          await applyMemberChange(v, p, net, born);
+        } catch {
+          // 单项同步失败不阻断同一保险箱其他提案。钱包已替换则立即退出。
+          checkWallet(born);
+        }
+      } else {
+        await saveProposal(p, born, false, expectedTx);
+      }
     } else if (p.status === 'executing' && p.execTxHash) {
       const executions = await getAll<Execution>(STORES.executions);
       const outer = executions.find((e) => e.chainId === p.chainId && e.txHash === p.execTxHash);
@@ -551,14 +559,50 @@ export async function refreshProposals(v: Vault, net: Network, nonce: bigint, bo
 }
 
 /** 执行了换成员的提案后更新本地成员表（以链上所有者为准）。 */
-async function applyMemberChange(v: Vault, p: SafeProposal, born: number) {
-  if (!p.swap) return;
-  const net = await netOf(v);
+async function applyMemberChange(v: Vault, p: SafeProposal, net: Network, born: number) {
+  const swap = p.swap!;
   const owners = addressArray(await call(net, v.address, SAFE_SEL.getOwners as Hex));
-  if (!owners.some((o) => sameAddress(o, p.swap!.member.adapter))) return;
-  v.members = v.members.map((m) => (sameAddress(m.adapter, p.swap!.old) ? p.swap!.member : m));
-  await saveVault(v, born);
-  await audit('wallet-ui', 'safeMemberChanged', `${v.address} ${p.swap.old} → ${p.swap.member.adapter}`);
+  checkWallet(born);
+  if (!owners.some(o => sameAddress(o, swap.member.adapter)) || owners.some(o => sameAddress(o, swap.old))) return;
+
+  // 以数据库里的最新成员表为准。任一步失败都保留 executing，供下次轮询重试。
+  const db = await openDb();
+  const members = await new Promise<VaultMember[]>((resolve, reject) => {
+    const tx = db.transaction(STORES.kv, 'readwrite', { durability: 'strict' });
+    const kv = tx.objectStore(STORES.kv);
+    const proposalsRead = kv.get(PROPOSALS);
+    const vaultsRead = kv.get(VAULTS);
+    let next: VaultMember[];
+    let error: unknown;
+    tx.oncomplete = () => resolve(next);
+    tx.onabort = () => reject(error ?? tx.error ?? new Error('SAFE_SYNC_ABORTED'));
+    vaultsRead.onsuccess = () => {
+      try {
+        checkWallet(born);
+        const rows: SafeProposal[] = proposalsRead.result ?? [];
+        const all: Vault[] = vaultsRead.result ?? [];
+        const row = rows.find(x => x.id === p.id && x.chainId === v.chainId && sameAddress(x.vault, v.address));
+        const current = all.find(x => x.chainId === v.chainId && sameAddress(x.address, v.address));
+        if (!current || row?.status !== 'executing' || row.execTxHash !== p.execTxHash ||
+            row.execPlanId !== p.execPlanId || !row.swap || !sameAddress(row.swap.old, swap.old) ||
+            !sameAddress(row.swap.member.adapter, swap.member.adapter)) throw new Error('STALE_PROPOSAL');
+        next = current.members.map(m => sameAddress(m.adapter, swap.old) ? row.swap!.member : m);
+        if (next.length !== owners.length || !owners.every(o => next.some(m => sameAddress(m.adapter, o)))) {
+          throw new Error('SAFE_MEMBERS_STALE');
+        }
+        current.members = next;
+        row.status = 'executed';
+        delete row.unverified;
+        kv.put(all, VAULTS);
+        kv.put(rows, PROPOSALS);
+      } catch (e) {
+        error = e;
+        tx.abort();
+      }
+    };
+  });
+  v.members = members;
+  await audit('wallet-ui', 'safeMemberChanged', `${v.address} ${swap.old} → ${swap.member.adapter}`);
 }
 
 export async function safeList() {
@@ -892,7 +936,7 @@ export async function importProposal(text: unknown): Promise<{ id: Hex | null; v
     };
     // 用备份文件登记的保险箱：用户手里已经有这份文件，不再要求备份；经待签包加入或成员变更后的同步仍要求备份
     if (o.tx === null) v.backup = { at: Date.now(), key: vaultBackupKey(v) };
-    await saveVault(v, born, true);
+    await saveVault(v, born);
     await audit('wallet-ui', resync ? 'safeResyncMembers' : 'safeImportVault', `${v.address} member=${members.find((m) => m.ownerIndex !== undefined)?.role ?? 'none'}`);
   }
   // 只有保险箱信息（没有交易）：登记完即可

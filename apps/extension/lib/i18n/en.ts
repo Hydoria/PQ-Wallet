@@ -144,7 +144,6 @@ const GENERAL: Record<string, string> = {
   '已作废': 'Voided',
   '核对中': 'Checking',
   '请在确认窗口核对后批准或拒绝。': 'Review it in the confirmation window, then approve or reject.',
-  '你已拒绝这笔交易（或关闭了确认窗口），没有发出。': 'You rejected this transaction (or closed the confirmation window). Nothing was sent.',
   '确认窗口已过期，没有发出。可以重新发起。': 'The confirmation window expired. Nothing was sent. You can start again.',
   '你已批准：': 'You approved: ',
   '· 交易': '· tx',
