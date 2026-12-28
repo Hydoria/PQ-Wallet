@@ -230,12 +230,15 @@ fn multi_stripe_loss_keeps_only_whole_records() -> R<()> {
             .map(|i| json!({"label":format!("{}-{i}", "a".repeat(300))}))
             .collect(),
     );
+    b.data["recipients"][0]["label"] = json!("x".repeat(18000));
     let mut x = b.encrypt(PW, "", false, &[14; 80])?;
     let groups = (x.len() - 3 * 65536) / (15 * 16384);
     assert!(groups >= 2);
-    // Lose the second part of the first recipient batch and all parity on that stripe.
-    for s in [3, 10, 11, 12, 13, 14] {
-        let physical = s * groups;
+    // A large contact spans two frames. Lose its second frame and all parity.
+    let header = unpack(&x[13..13 + records::num(&x[9..])])?;
+    let part = header["m"].as_u64().ok_or(BAD)? as usize + 2;
+    for s in [part % 10, 10, 11, 12, 13, 14] {
+        let physical = s * groups + part / 10;
         let offset = 65536
             + physical * 16384
             + if physical >= groups * 15 / 2 {
@@ -247,10 +250,49 @@ fn multi_stripe_loss_keeps_only_whole_records() -> R<()> {
     }
     let p = Backup::open(&x, PW)?;
     assert_eq!(p.data["accounts"], b.data["accounts"]);
-    assert_eq!(p.report()["counts"]["recipients"], 576);
-    assert_eq!(p.report()["gaps"][0]["missing"], 64);
+    assert_eq!(p.report()["counts"]["recipients"], 635);
+    assert_eq!(p.report()["gaps"][0]["missing"], 5);
     assert!(p.partial());
     let roundtrip = Backup::open(&p.encrypt(PW, "", false, &[15; 80])?, PW)?;
     assert_eq!(roundtrip.data, p.data);
+    Ok(())
+}
+
+#[test]
+fn recovery_scope_survives_wallet_and_rekey() -> R<()> {
+    for (mut b, expected) in [
+        (Backup::phrase(WORDS)?, "keys-only"),
+        (sample()?, "complete"),
+    ] {
+        for i in 1..=2 {
+            let json = b.wallet(PW, &[i; 40])?;
+            assert!(!json.contains("recoveryScope"));
+            let restored = Backup::open(json.as_bytes(), PW)?;
+            assert_eq!(restored.report()["status"], expected);
+            let bytes = restored.encrypt(PW, "", false, &[i + 10; 80])?;
+            b = Backup::open(&bytes, PW)?;
+            assert_eq!(b.report()["status"], expected);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn independent_recipient_account_and_safe_records() -> R<()> {
+    let mut data = empty();
+    data["accounts"] = json!([{"index":0},{"index":1}]);
+    data["safeVaults"] = json!(["a", "b"]);
+    data["recipients"] = J::Array((0..65).map(|n| json!({"label":n.to_string()})).collect());
+    let (frames, m, _) = records::build(&data)?;
+    assert_eq!(frames.len() - m, 69);
+    let mut parts: Vec<_> = frames.into_iter().map(Some).collect();
+    parts[m + 2] = None;
+    let mut b = Backup::phrase(WORDS)?;
+    records::recover(&mut b, parts, m, &J::Null)?;
+    assert_eq!(
+        b.data["recipients"],
+        J::Array(data["recipients"].as_array().ok_or(BAD)?[1..].to_vec())
+    );
+    assert_eq!(b.data["gaps"][0]["missing"], 1);
     Ok(())
 }

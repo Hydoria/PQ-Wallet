@@ -165,7 +165,16 @@ pub fn read(raw: &[u8], p: &str) -> R<Backup> {
                 && package["vault"].is_object(),
         )?;
     }
-    Backup::new(u, d, n, "wallet")
+    // Provenance is authenticated inside the sealed payload. A restored
+    // keys-only wallet also has accounts and preferences, so never infer it.
+    let scope = match j.get("recoveryScope") {
+        None => "wallet",
+        Some(value) => match value.as_str() {
+            Some(scope @ ("keys" | "wallet")) => scope,
+            _ => return Err(BAD),
+        },
+    };
+    Backup::new(u, d, n, scope)
 }
 struct Random<'a>(&'a [u8]);
 impl EntropySource for Random<'_> {
@@ -206,6 +215,7 @@ pub fn wallet(b: &Backup, p: &str, r: &[u8]) -> R<String> {
     body["vault"] = json!(vault);
     body["format"] = json!("pqw-backup");
     body["formatVersion"] = json!(2);
+    body["recoveryScope"] = b.meta["scope"].clone();
     body["offlineRecovery"] = json!(true);
     let text = body.to_string();
     size(text.len() <= 4 << 20)?;
