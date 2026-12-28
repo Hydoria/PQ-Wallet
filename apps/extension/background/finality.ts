@@ -38,7 +38,13 @@ export async function snapshotRead<T>(snapshot: ChainSnapshot, read: () => Promi
   }
 }
 
+export interface ConfirmationContext {
+  readonly chainId: number;
+  readonly highest: bigint;
+}
+
 export interface ChainSnapshot {
+  readonly context: ConfirmationContext;
   readonly capability: Capability;
   readonly net: Network;
   readonly head: bigint;
@@ -53,7 +59,8 @@ export async function canonicalHash(net: Network, height: bigint) {
 }
 
 // 选择可用节点后固定整轮读取。中途失败不能用另一个节点拼接证据。
-export async function chainSnapshot(network: Network, capability: Capability = 'history', minimumHeight = 0n): Promise<ChainSnapshot> {
+export async function chainSnapshot(network: Network, capability: Capability = 'history', minimumHeight = 0n, prior?: ConfirmationContext): Promise<ChainSnapshot> {
+  if (prior && prior.chainId !== network.chainId) throw new Error('CHAIN_ID_MISMATCH');
   const policy = finalityPolicy(network.chainId);
   let last: unknown;
   const now = Date.now();
@@ -87,10 +94,11 @@ export async function chainSnapshot(network: Network, capability: Capability = '
     }
   }));
   const valid = candidates.filter((s): s is NonNullable<typeof s> => !!s);
-  const highest = valid.reduce((h, s) => s.head > h ? s.head : h, 0n);
+  const highest = valid.reduce((h, s) => s.head > h ? s.head : h, prior?.highest ?? 0n);
   const fresh = valid.filter(s => s.head + policy.maxLag >= highest);
   fresh.sort((a, b) => until(a.net.rpcUrls[0]!) - until(b.net.rpcUrls[0]!));
-  if (fresh[0]) return fresh[0];
+  if (fresh[0]) return { ...fresh[0], context: { chainId: network.chainId, highest } };
+  if (valid.length) throw new Error('RPC_BEHIND');
   throw last ?? new Error('RPC_NETWORK');
 }
 

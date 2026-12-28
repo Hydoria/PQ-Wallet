@@ -19,7 +19,6 @@ export function receiptEvidence(r: Receipt, expected: string): ReceiptEvidence {
   if (height > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('INVALID_RECEIPT');
   const logs = r.logs ?? [];
   let transactionIndex = r.transactionIndex === undefined ? undefined : quantity(r.transactionIndex);
-  const outcomes = new Map<string, 'executed' | 'failed'>();
   const indices = new Set<bigint>();
   for (const log of logs) {
     if (!log || !isHex(log.address, 20) || !Array.isArray(log.topics) || !isHex(log.data) ||
@@ -37,15 +36,21 @@ export function receiptEvidence(r: Receipt, expected: string): ReceiptEvidence {
       if (indices.has(index)) throw new Error('INVALID_RECEIPT');
       indices.add(index);
     }
-    const topic = log.topics[0]?.toLowerCase();
-    if (topic !== SUCCESS && topic !== FAILURE) continue;
-    if (!(log.topics.length === 2 && isHex(log.data, 32)) &&
-        !(log.topics.length === 1 && isHex(log.data, 64))) throw new Error('INVALID_RECEIPT');
-    const id = log.topics[1] ?? log.data.slice(0, 66);
-    const key = log.address.toLowerCase() + ':' + id.toLowerCase();
-    if (r.status !== '0x1' || outcomes.has(key)) throw new Error('INVALID_RECEIPT');
-    outcomes.set(key, topic === SUCCESS ? 'executed' : 'failed');
   }
-  return { height, blockHash: r.blockHash.toLowerCase(), logs, outcome: (vault, id) => r.status === '0x0' ? 'failed' :
-    outcomes.get(vault.toLowerCase() + ':' + id.toLowerCase()) };
+  // 业务事件只影响指定保险箱和提案，不能否定无关交易的外层回执。
+  return { height, blockHash: r.blockHash.toLowerCase(), logs, outcome(vault, id) {
+    if (r.status === '0x0') return 'failed';
+    let result: 'executed' | 'failed' | undefined;
+    for (const log of logs) {
+      if (log.address.toLowerCase() !== vault.toLowerCase()) continue;
+      const topic = log.topics[0]?.toLowerCase();
+      if (topic !== SUCCESS && topic !== FAILURE) continue;
+      if (!(log.topics.length === 2 && isHex(log.data, 32)) &&
+          !(log.topics.length === 1 && isHex(log.data, 64))) return;
+      if ((log.topics[1] ?? log.data.slice(0, 66)).toLowerCase() !== id.toLowerCase()) continue;
+      if (result) return;
+      result = topic === SUCCESS ? 'executed' : 'failed';
+    }
+    return result;
+  } };
 }

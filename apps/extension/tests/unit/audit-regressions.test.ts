@@ -932,7 +932,8 @@ it('重置与签名交错时，签名写入和批准记录在重置前完成并�
   await ready;
   const reset = resetWallet();
   release();
-  await Promise.all([signing, reset]);
+  await Promise.all([expect(signing).rejects.toThrow('WALLET_CHANGED'), reset]);
+  expect(mocks.rpc.sendRawTransaction).not.toHaveBeenCalled();
   expect(await getAll(STORES.executions)).toEqual([]);
   expect(await getAll(STORES.plans)).toEqual([]);
   expect(await kvGet(KV.vault)).toBeUndefined();
@@ -1242,9 +1243,25 @@ describe('保险箱回执与钱包生命周期', () => {
     const transfer = { address: token, topics: ['0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef', topic(A), topic(B)], data: wordHex(2) };
     const payment = (patch: object) => safePayment({ ...proposal, tx, execBlockHash: outer.blockHash } as SafeProposal,
       { ...receipt, transactionIndex: '0x1', logs: [{ ...transfer, ...patch }] } as any);
-    expect(payment({ removed: false })).toMatchObject({ recipient: B });
+    expect(payment({ removed: false })).toMatchObject({ version: 2, recipient: B });
     for (const fault of [{ removed: true }, { transactionHash: '0xff' }, { blockHash: blockHash(1n) },
       { blockNumber: '0x7' }, { transactionIndex: '0x0' }]) expect(payment(fault)).toBeUndefined();
+  });
+
+  it('Safe 旧付款记录只有再次核实成功事件及 Transfer 才能升级', async () => {
+    const { safePayment } = await import('../../lib/payment-evidence');
+    const token = '0x' + '33'.repeat(20);
+    const topic = (a: string) => '0x' + a.slice(2).padStart(64, '0');
+    const tx = { nonce: '0', value: '0', operation: 0, to: token, data: '0xa9059cbb' + topic(B).slice(2) + wordHex(2).slice(2) };
+    const transfer = { address: token, topics: ['0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef', topic(A), topic(B)], data: wordHex(2) };
+    const old = { asset: 'erc20', payer: A, recipient: B, chainId: 1, txHash: outer.txHash, token, amount: '2', blockHash: outer.blockHash };
+    await kvSet('safeProposals', [{ ...proposal, tx, status: 'executed', execBlockNumber: 8, execBlockHash: outer.blockHash, execPayment: old }]);
+    expect(safePayment(await read())).toBeUndefined();
+    mocks.rpc.getReceipt.mockResolvedValueOnce({ ...receipt, logs: [transfer] }).mockResolvedValueOnce({ ...receipt, logs: [log, transfer] });
+    await refreshProposals(v, net, 1n);
+    expect(safePayment(await read())).toBeUndefined();
+    await refreshProposals(v, net, 1n);
+    expect(safePayment(await read())).toMatchObject({ version: 2, recipient: B, token });
   });
 
   it.each(['collecting', 'failed', 'retry'])('外层回滚后重组成功，从独立执行记录恢复 %s', async mode => {
@@ -2139,4 +2156,139 @@ it('旧版无替换区块的 dropped 只读隔离，不释放 nonce 也不广播
   await pollExecutions();
   expect(mocks.rpc.getReceipt).toHaveBeenCalled();
   expect(mocks.rpc.sendRawTransaction).not.toHaveBeenCalled();
+});
+
+describe('广播、确认上下文和重组恢复', () => {
+  const rpcUrls = ['https://primary.invalid', 'https://secondary.invalid'];
+  const v = { address: A, chainId: 1, networkId: net.id, members: [{ adapter: B }], threshold: 1 } as Vault;
+  const proposal = { id: '0xaa', chainId: 1, vault: A, tx: { nonce: '0' }, signatures: [{ owner: B, signature: '0xab' }], status: 'collecting' };
+  const receipt = { transactionHash: '0xcd', status: '0x1', blockNumber: '0x8', blockHash: blockHash(8n), gasUsed: '0x1', effectiveGasPrice: '0x1', logs: [] };
+  const prepared = execution({ status: 'signed', safeProposalId: '0xaa', counterparty: A,
+    raw: `0x02dc010101010194${A.slice(2)}8080`, broadcast: { phase: 'prepared', sequence: 0, at: 1 } });
+
+  it('切换钱包后传输失败不跨节点重发，也不回写旧结果', async () => {
+    const real = await vi.importActual<typeof import('../../lib/rpc')>('../../lib/rpc');
+    mocks.rpc.sendRawTransaction.mockImplementation(real.sendRawTransaction);
+    await kvSet(KV.networks, [{ ...net, rpcUrls }]);
+    await put(STORES.executions, execution({ status: 'signed' }));
+    const fetcher = vi.fn(async () => { bumpWalletEpoch(); throw new Error('offline'); });
+    vi.stubGlobal('fetch', fetcher);
+    await pollExecutions();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(await get(STORES.executions, 'e')).toMatchObject({ status: 'unknown', broadcast: { phase: 'sending', sequence: 1 } });
+  });
+
+  it('节点回传不同哈希时保留原交易并禁止显示广播成功', async () => {
+    await put(STORES.executions, execution({ status: 'signed' }));
+    mocks.rpc.sendRawTransaction.mockResolvedValueOnce('0xef');
+    await pollExecutions();
+    expect(await get(STORES.executions, 'e')).toMatchObject({
+      txHash: '0xcd', status: 'unknown', lastError: 'HASH_MISMATCH', broadcast: { phase: 'unknown', sequence: 1 },
+    });
+  });
+
+  it('请求超时先查链，再使用新授权切换发送节点', async () => {
+    await kvSet(KV.networks, [{ ...net, rpcUrls }]);
+    await put(STORES.executions, execution({ status: 'signed' }));
+    mocks.rpc.sendRawTransaction.mockRejectedValueOnce(new Error('timeout'));
+    await pollExecutions();
+    expect(mocks.rpc.sendRawTransaction).toHaveBeenCalledTimes(1);
+    expect(await get(STORES.executions, 'e')).toMatchObject({ status: 'unknown', broadcast: { phase: 'unknown', sequence: 1 } });
+    await pollExecutions();
+    expect(mocks.rpc.sendRawTransaction.mock.calls.map(([n]) => n.rpcUrls)).toEqual(rpcUrls.map(url => [url]));
+    expect(mocks.rpc.getReceipt.mock.invocationCallOrder[0]).toBeLessThan(mocks.rpc.sendRawTransaction.mock.invocationCallOrder[1]!);
+    expect(await get(STORES.executions, 'e')).toMatchObject({ status: 'submitted', broadcast: { phase: 'accepted', sequence: 2 } });
+  });
+
+  it.each([10n, 199n])('备用节点高度 %s 落后或分叉都不能确认旧回执', async height => {
+    const rpcUrls = [`https://first-${height}.invalid`, `https://second-${height}.invalid`];
+    await kvSet(KV.networks, [{ ...net, rpcUrls }]);
+    await put(STORES.executions, execution());
+    mocks.rpc.blockNumber.mockImplementation(async n => n.rpcUrls[0] === rpcUrls[0] ? 200n : height);
+    mocks.rpc.getLatestNonce.mockResolvedValue(1n);
+    mocks.rpc.getReceipt.mockImplementation(async n => n.rpcUrls[0] === rpcUrls[0] ? null : receipt);
+    mocks.rpc.blockHeader.mockImplementation(async (n, h) => ({ number: h, hash: n.rpcUrls[0] === rpcUrls[0] ? blockHash(99n) : blockHash(BigInt(h)) }));
+    await pollExecutions();
+    expect(await get(STORES.executions, 'e')).toMatchObject({ status: 'submitted', lastError: height === 10n ? 'RPC_BEHIND' : 'CHAIN_REORG' });
+    expect(mocks.rpc.sendRawTransaction).not.toHaveBeenCalled();
+  });
+
+  it.each(['prepared', 'sending', 'legacy'])('已核实前次成功时仅释放可证明未发送的 nonce：%s', async phase => {
+    const { reservesNonce } = await import('../../lib/execution-state');
+    await kvSet('safeProposals', [{ ...proposal, status: 'executed', execPlanId: 'old', execTxHash: '0xef', execBlockNumber: 8, execBlockHash: receipt.blockHash }]);
+    await put(STORES.executions, { ...prepared, status: 'finalized', planId: 'old', txHash: '0xef', nonce: 1,
+      blockHash: receipt.blockHash, blockNumber: 8, finalityCheck: 'checked' });
+    await put(STORES.executions, { ...prepared, status: phase === 'sending' ? 'unknown' : 'signed',
+      attempts: phase === 'sending' ? 1 : 0, broadcast: phase === 'legacy' ? undefined :
+        phase === 'sending' ? { phase, sequence: 1, at: 1 } : prepared.broadcast });
+    for (let i = 0; i < 3; i++) await pollExecutions();
+    const row = (await get<Execution>(STORES.executions, 'e'))!;
+    expect(reservesNonce(row, 1, A)).toBe(phase !== 'prepared');
+    if (phase === 'prepared') expect(row).toMatchObject({ status: 'failed', raw: '0x', broadcast: { phase: 'superseded' } });
+    const fresh = await proposeTx({ networkId: net.id, accountIndex: 0, to: B, value: 1n, data: '0x', source });
+    expect(JSON.parse((await get<TxPlan>(STORES.plans, fresh.planId))!.unsignedTx).nonce).toBe(phase === 'prepared' ? 0 : 1);
+    expect(mocks.rpc.sendRawTransaction).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('nonce 回退只有区块被替换后才解除隔离，有执行记录 %s', async linked => {
+    const { resumeSafeExecutions } = await import('../../background/safe');
+    await kvSet('safeVaults', [v]);
+    await kvSet('safeProposals', [linked ? { ...proposal, status: 'executing', execPlanId: 'e', execTxHash: '0xcd' } : proposal]);
+    if (linked) await put(STORES.executions, { ...prepared, status: 'submitted', attempts: 1 });
+    mocks.rpc.ethCall.mockResolvedValue(wordHex(1));
+    await refreshProposals(v, net, 1n);
+    mocks.rpc.ethCall.mockResolvedValue(wordHex(0));
+    await resumeSafeExecutions();
+    expect(await kvGet('safeProposals')).toMatchObject([{ status: linked ? 'executing' : 'failed', nonceConflict: { height: 8 } }]);
+    mocks.rpc.blockHeader.mockImplementation(async (_, number) => ({ number, hash: blockHash(99n) }));
+    if (linked) {
+      mocks.rpc.getReceipt.mockRejectedValueOnce(new Error('offline'));
+      await resumeSafeExecutions();
+      expect(await kvGet('safeProposals')).toMatchObject([{ unverified: true, nonceConflict: { height: 8 } }]);
+    }
+    await resumeSafeExecutions();
+    const row = (await kvGet<SafeProposal[]>('safeProposals'))![0]!;
+    expect(row.status).toBe(linked ? 'executing' : 'collecting');
+    expect(row.nonceConflict).toBeUndefined();
+    expect(row.unverified).toBeUndefined();
+    expect(mocks.rpc.sendRawTransaction).not.toHaveBeenCalled();
+  });
+
+  it('无关合约的重复业务事件不影响外层确认', async () => {
+    const log = { address: B, topics: ['0x442e715f626346e8c54381002da614f62bee8d27386535b2521ec8540898556e', blockHash(33n)], data: wordHex(0) };
+    await put(STORES.executions, execution());
+    mocks.rpc.getReceipt.mockResolvedValue({ ...receipt, logs: [{ ...log, logIndex: '0x0' }, { ...log, logIndex: '0x1' }] });
+    await pollExecutions();
+    expect(await get(STORES.executions, 'e')).toMatchObject({ status: 'finalized' });
+  });
+
+  it('旧版 ERC20 记录即使已过复核窗口也不作为可信收款人', async () => {
+    const { paymentHistory } = await import('../../background/business-outcome');
+    const e = execution({ status: 'finalized', blockHash: receipt.blockHash, blockNumber: 8, finalityCheck: 'checked', raw: '0x',
+      paymentEvidence: { asset: 'erc20', payer: A, recipient: B, chainId: 1, txHash: '0xcd', blockHash: receipt.blockHash, token: A, amount: '2' } });
+    expect(paymentHistory([e], 1, A)).toEqual([]);
+    await put(STORES.executions, e);
+    mocks.rpc.getReceipt.mockResolvedValue(receipt);
+    await pollExecutions();
+    expect(mocks.rpc.getReceipt).toHaveBeenCalled();
+    expect((await get<Execution>(STORES.executions, 'e'))?.paymentEvidence).toBeUndefined();
+  });
+
+  it('批准返回交易哈希不代表发送成功，失败后显示广播结果未知', async () => {
+    const { planOutcome } = await import('../../background/plans');
+    const { broadcastLabel } = await import('../../lib/business-label');
+    const { setLang } = await import('../../lib/i18n');
+    const fresh = await proposeTx({ networkId: net.id, accountIndex: 0, to: B, value: 1n, data: '0x', source });
+    const p = (await get<TxPlan>(STORES.plans, fresh.planId))!;
+    mocks.rpc.sendRawTransaction.mockRejectedValue(new Error('offline'));
+    expect(await approve(fresh.planId, p.digest, { kind: 'password', password: 'test-password' })).toMatchObject({ txHash: '0xcd' });
+    await expect.poll(async () => (await planOutcome(fresh.planId)).broadcastPhase).toBe('unknown');
+    const result = await planOutcome(fresh.planId);
+    expect(result.execStatus).toBe('unknown');
+    setLang('en');
+    try {
+      expect(broadcastLabel(result.execStatus, result.broadcastPhase)).toContain('Broadcast result unknown');
+      expect(broadcastLabel('unknown', 'blocked')).toBe('Broadcast blocked');
+    } finally { setLang('zh'); }
+  });
 });

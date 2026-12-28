@@ -157,7 +157,7 @@ const TX_STEPS = ['signed', 'submitted', 'included', 'finalized'];
 function Transaction({ d }: { d: Obj }) {
   const status = str(d.status, 20);
   const tone = TX_TONE[status];
-  const at = TX_STEPS.indexOf(status === 'unknown' ? 'submitted' : status);
+  const at = TX_STEPS.indexOf(status === 'unknown' ? 'signed' : status);
   const changes = list(d.balanceChanges);
   return (
     <Card icon="clock" title={tr('交易详情')} sub={str(d.network, 40)} tone={tone} testid="transaction" tool="getTransaction">
