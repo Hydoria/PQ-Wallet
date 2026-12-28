@@ -237,7 +237,7 @@ async function backupSnapshot() {
       safeServiceSync: prefs.safeServiceSync, language: prefs.language, theme: prefs.theme,
       aiNarrative: prefs.aiNarrative, web: prefs.web,
     },
-    bitcoin: bitcoin.result ?? parseBtcConfig({ network: 'bitcoin' }),
+    bitcoin: parseBtcConfig(bitcoin.result ? { ...bitcoin.result } : { network: 'bitcoin' }),
     hydoria: {
       networks: hydoria.result ?? [],
       selected: hydoria.result?.find(n => n.id === selected.result)?.id ?? hydoria.result?.[0]?.id,
@@ -330,7 +330,9 @@ async function restoreBackup(text: unknown, password: unknown, ticket: number): 
     }
     if (encrypted && b.offlineRecovery === true) {
       // Never activate externally supplied endpoints, recipients, or multisig relationships.
-      b = { ...b, networks: [], recipients: [], tokens: [], safeVaults: [], settings: { showTestnets: b.settings?.showTestnets } };
+      b = { ...b, networks: [], recipients: [], tokens: [], safeVaults: [], settings: {
+        showTestnets: b.settings?.showTestnets, language: b.settings?.language, theme: b.settings?.theme,
+      } };
     }
     const decoded = b;
     const { integrity: integ, ...body } = b;

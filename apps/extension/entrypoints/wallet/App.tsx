@@ -23,6 +23,7 @@ export interface WalletState {
   hasAuthenticator: boolean;
   backupConfirmed: boolean;
   accounts: Account[];
+  selectedAccount?: number;
   settings: { networkId: string; idleMinutes: number; aiNarrative: boolean; showTestnets: boolean; safeServiceSync: boolean; language: 'auto' | 'zh' | 'en'; theme: 'system' | 'light' | 'dark' };
   networks: Network[];
 }
@@ -194,6 +195,12 @@ function NetworkSwitcher({ options, value, onPick }: { options: NetOption[]; val
 
 export function App({ compact = false, initialDraft }: { compact?: boolean; initialDraft?: HydoriaDraft } = {}) {
   const { data: st, error, reload } = useAsync<WalletState>(() => call('state'), []);
+  const [selection, setAccount] = useState(initialDraft?.account);
+  const account = st?.accounts.find(a => a.index === (selection ?? st.selectedAccount))?.index ?? 0;
+  useEffect(() => {
+    if (st && !st.exists) setAccount(undefined);
+    else if (st?.unlocked && selection === undefined) setAccount(account);
+  }, [st, selection, account]);
   useEffect(() => { syncPrefs(st?.settings); }, [st?.settings.language, st?.settings.theme]);
   const btc = useAsync<BtcConfig>(() => call('btcConfig'), [st?.unlocked]);
   const [chain, setChainState] = useState<Chain>(() => {
@@ -204,7 +211,6 @@ export function App({ compact = false, initialDraft }: { compact?: boolean; init
   const hydNet = hyd.data?.networks.find((n) => n.id === hyd.data?.selected);
   const [hydPreset, setHydPreset] = useState<Partial<SendPreset>>();
   const [tab, setTab] = useState<Tab>(() => (location.hash.slice(1) as Tab) || 'assets');
-  const [account, setAccount] = useState(initialDraft?.account ?? 0);
   const [draft, setDraft] = useState(initialDraft);
   const [resumeId, setResumeId] = useState<string>();
   const owner = st?.accounts.find(a => a.index === account)?.address;
@@ -252,8 +258,9 @@ export function App({ compact = false, initialDraft }: { compact?: boolean; init
     setChainState(c);
   };
   useEffect(() => {
+    if (!st?.unlocked || (chain === 'evm' && vault && !safe.data && !safe.error)) return;
     if (!isGlobal && !tabs.some(([k]) => k === tab)) setTab(tabs[0]![0] as Tab);
-  }, [chain, vaultMode, vault]);
+  }, [chain, vaultMode, vault, st?.unlocked, !!safe.data, safe.error]);
   // 切换链、账户或保险箱时离开全局页面，回到该账户的首页
   const leaveGlobal = () => {
     if (isGlobal) setTab(tabs[0]![0] as Tab);
@@ -261,8 +268,9 @@ export function App({ compact = false, initialDraft }: { compact?: boolean; init
   useEffect(() => onEvent(() => reload()), [reload]);
   // 把当前选择上报给后台：AI 助手按它回答“我在哪个网络/账户”
   const ctxVault = vaultMode === 'vault' ? vault : null;
+  const rememberSelection = () => call('setUiContext', { context: { chain, accountIndex: account, vault: ctxVault } });
   useEffect(() => {
-    if (st?.unlocked) call('setUiContext', { context: { chain, accountIndex: account, vault: ctxVault } }).catch(() => {});
+    if (st?.unlocked) rememberSelection().catch(() => {});
   }, [st?.unlocked, chain, account, ctxVault, st?.settings.networkId, btc.data?.network]);
   useEffect(() => {
     location.hash = tab;
@@ -337,7 +345,7 @@ export function App({ compact = false, initialDraft }: { compact?: boolean; init
     } else if (v.startsWith('btc:')) {
       const network = v.slice(4);
       if (btc.data?.network !== network) {
-        await call('setBtcConfig', { config: { network, esploraUrl: '' } });
+        await call('setBtcConfig', { config: { network } });
         btc.reload();
       }
       setChain('btc');
@@ -468,7 +476,8 @@ export function App({ compact = false, initialDraft }: { compact?: boolean; init
                 setResumeId(n.id);
               } else setTab('hassets');
             }} />}
-          {chain !== 'hydoria' && !vaultMode && tab === 'history' && <History key={`${chain}:${st.settings.networkId}:${account}`} state={st} chain={chain} />}
+          {chain === 'evm' && !vaultMode && tab === 'history' && <History state={st} chain="evm" address={acc.address} />}
+          {chain === 'btc' && btc.data && tab === 'history' && <History state={st} chain="btc" networkId={`btc:${btc.data.network}`} address={`btc:${btc.data.network}:${account}`} />}
           {chain === 'evm' && !vaultMode && tab === 'recipients' && <Recipients />}
           {chain === 'evm' && !vaultMode && tab === 'connections' && <Connections state={st} />}
           {tab === 'pq' && <PqView />}
@@ -487,7 +496,10 @@ export function App({ compact = false, initialDraft }: { compact?: boolean; init
           <Popover open={moreOpen} setOpen={setMoreOpen} trigger={
             <button className="icon-btn" onClick={() => setMoreOpen(!moreOpen)} data-testid="popup-more" aria-haspopup="menu" aria-expanded={moreOpen} title={tr('更多')} aria-label={tr('更多')}><Icon name="more" size={18} /></button>
           }>
-            <button className="menu-item" data-testid="popup-expand" onClick={() => (tab === 'ai' ? (openChat(), window.close()) : openFull(tab))}><Icon name="external" size={16} />{tr('在完整页面打开')}</button>
+            <button className="menu-item" data-testid="popup-expand" onClick={async () => {
+              if (tab === 'ai') { openChat(); window.close(); return; }
+              try { await rememberSelection(); openFull(tab); } catch (e) { toast(describeError(e), 'bad'); }
+            }}><Icon name="external" size={16} />{tr('在完整页面打开')}</button>
             <button className="menu-item" onClick={() => openFull('settings')}><Icon name="settings" size={16} />{tr('设置')}</button>
             <button className="menu-item" onClick={() => { openChat(); window.close(); }}><Icon name="sparkles" size={16} />{tr('AI 助手')}</button>
             <div className="menu-sep" />

@@ -162,7 +162,16 @@ pub fn read(raw: &[u8], p: &str) -> R<Backup> {
             ],
         ),
         ("recipients", &["address", "label"]),
-        ("settings", &["idleMinutes", "networkId", "showTestnets"]),
+        (
+            "settings",
+            &[
+                "idleMinutes",
+                "networkId",
+                "showTestnets",
+                "language",
+                "theme",
+            ],
+        ),
         ("pqCredentials", &["account", "suite", "fingerprint"]),
     ] {
         for x in d[k].as_array_mut().ok_or(BAD)? {

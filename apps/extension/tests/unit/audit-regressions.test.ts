@@ -890,6 +890,30 @@ it.each([true, false])('v3 恢复 Safe 同步偏好 %s、Bitcoin 端点与 Hydor
   expect(await kvGet(KV.btcConfig)).toEqual(btc);
 });
 
+it('Bitcoin 切网保留旧版自定义地址，显式清空只重置当前网络', async () => {
+  const { btcConfig, setBtcConfig, DEFAULT_ESPLORA } = await import('../../background/btc');
+  const signet = { network: 'signet', esploraUrl: 'https://signet.invalid/private' };
+  const testnet = { network: 'testnet', esploraUrl: 'https://testnet.invalid/private' };
+  await kvSet(KV.btcConfig, signet);
+  await setBtcConfig(testnet);
+  expect(await setBtcConfig({ network: 'signet' })).toEqual(signet);
+  expect(await btcConfig()).toEqual(signet);
+  await setBtcConfig({ network: 'signet', esploraUrl: '' });
+  expect(await setBtcConfig({ network: 'testnet' })).toEqual(testnet);
+  expect(await setBtcConfig({ network: 'signet' })).toEqual({ network: 'signet', esploraUrl: DEFAULT_ESPLORA.signet });
+});
+
+it('普通备份只包含当前 Bitcoin 服务，不带出其他网络的私有节点', async () => {
+  const { setBtcConfig } = await import('../../background/btc');
+  await kvSet(KV.vault, 'fixture');
+  await setBtcConfig({ network: 'signet', esploraUrl: 'https://signet.invalid/private' });
+  await setBtcConfig({ network: 'bitcoin' });
+  const file = await exportBackup();
+  const body = Buffer.from(file.sealed, 'base64').toString();
+  expect(body).not.toContain('signet.invalid');
+  expect(JSON.parse(body).bitcoin.network).toBe('bitcoin');
+});
+
 it('手动广播解密期间切网，既不提交也不解除密封', async () => {
   const cfg = { network: 'signet', esploraUrl: 'https://index.invalid' };
   await kvSet(KV.btcConfig, cfg);

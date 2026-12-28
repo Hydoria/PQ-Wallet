@@ -32,8 +32,11 @@ const KINDS: BtcKind[] = ['p2wpkh', 'p2tr'];
 const MAX_FEE_RATE = 1000; // 聪/vB，超过视为异常
 export const SATS = 8;
 
+type StoredConfig = BtcConfig & { endpoints?: Partial<Record<BtcNetworkName, string>> };
+
 export async function btcConfig(): Promise<BtcConfig> {
-  return (await kvGet<BtcConfig>(KV.btcConfig)) ?? { network: 'bitcoin', esploraUrl: DEFAULT_ESPLORA.bitcoin };
+  const { network, esploraUrl } = await kvGet<BtcConfig>(KV.btcConfig) ?? parseBtcConfig({ network: 'bitcoin' });
+  return { network, esploraUrl };
 }
 
 export function parseBtcConfig(c: Record<string, unknown>): BtcConfig {
@@ -45,11 +48,18 @@ export function parseBtcConfig(c: Record<string, unknown>): BtcConfig {
 }
 
 export async function setBtcConfig(c: Record<string, unknown>): Promise<BtcConfig> {
-  const cfg = parseBtcConfig(c);
-  const { network, esploraUrl } = cfg;
-  await kvSet(KV.btcConfig, cfg);
+  // 切网时省略地址，设置页显式留空才恢复默认服务。
+  const next = parseBtcConfig(c);
+  const { network, esploraUrl } = await update<StoredConfig>(STORES.kv, KV.btcConfig, current => {
+    const endpoints = { ...current?.endpoints };
+    if (current) endpoints[current.network] = current.esploraUrl;
+    const saved = endpoints[next.network];
+    delete endpoints[next.network];
+    const config = c.esploraUrl === undefined && saved ? parseBtcConfig({ network: next.network, esploraUrl: saved }) : next;
+    return { ...config, endpoints };
+  }, walletEpoch());
   await audit('wallet-ui', 'setBtcConfig', `${network} ${esploraUrl}`);
-  return cfg;
+  return { network, esploraUrl };
 }
 
 // ---------------------------------------------------------------------------
