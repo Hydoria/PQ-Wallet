@@ -30,8 +30,9 @@ export async function registerPlatformAuthenticator(): Promise<{ credentialId: s
 }
 
 /** 断言：挑战值为 32 字节计划摘要。 */
-export async function assertWithDigest(credentialIdB64: string, digestHex: string) {
+export async function assertWithDigest(credentialIdB64: string, digestHex: string, signal?: AbortSignal) {
   const a = (await navigator.credentials.get({
+    signal,
     publicKey: {
       challenge: hexToBytes(digestHex),
       allowCredentials: [{ type: 'public-key', id: fromB64(credentialIdB64) }],

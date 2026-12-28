@@ -17,7 +17,7 @@ const mac = (seed: string, data: string) => createHash('sha256').update(seed + '
 let session: string | null = 'VaultA';
 
 const mocks = vi.hoisted(() => ({ signer: vi.fn() }));
-vi.mock('../../background/signer-host', () => ({ signer: mocks.signer, hasOffscreen: async () => false, signerStatus: async () => ({ unlocked: true }) }));
+vi.mock('../../background/signer-host', () => ({ signer: mocks.signer, hasOffscreen: async () => false, signerStatus: async () => ({ unlocked: true, sessionId: 'fixture-session' }) }));
 
 const locks: Pick<LockManager, 'request'> = (workerThreads as { locks?: LockManager }).locks ?? {
   request: ((_: string, cb: () => unknown) => Promise.resolve().then(cb)) as LockManager['request'],
@@ -41,7 +41,7 @@ beforeEach(async () => {
       case 'backupMac': return { mac: mac(WALLETS[session!]!.seed, m.data) };
       case 'verifyVault': open(m.vault, m.password); return { ok: true };
       case 'inspectVault': { const w = open(m.vault, m.password); return { address: w.address, mac: mac(w.seed, m.macData) }; }
-      case 'unlock': open(m.vault, m.password); session = m.vault; return { unlocked: true };
+      case 'unlock': open(m.vault, m.password); session = m.vault; return { unlocked: true, sessionId: 'fixture-session' };
       case 'lock': session = null; return { unlocked: false };
       case 'addresses': return { addresses: [WALLETS[session!]!.address] };
       default: return {};

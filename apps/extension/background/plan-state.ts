@@ -1,5 +1,5 @@
 import { openDb, STORES } from '../lib/db';
-import type { Execution, Plan } from '../lib/types';
+import type { Execution, Plan, SafeProposal } from '../lib/types';
 
 type Effect = { execution: Execution } | { key: string; apply: (value: unknown) => unknown };
 
@@ -8,6 +8,7 @@ export async function finishPlan(plan: Plan, status: Exclude<Plan['status'], 'aw
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
     const stores = effect ? [STORES.plans, 'execution' in effect ? STORES.executions : STORES.kv] : [STORES.plans];
+    if (plan.kind === 'evm-tx' && plan.safeProposalId && effect && 'execution' in effect) stores.push(STORES.kv);
     const tx = db.transaction(stores, 'readwrite', { durability: 'strict' });
     const plans = tx.objectStore(STORES.plans);
     const current = plans.get(plan.planId);
@@ -24,7 +25,28 @@ export async function finishPlan(plan: Plan, status: Exclude<Plan['status'], 'aw
         plans.put({ ...row, status });
         if (!effect) return;
         if ('execution' in effect) {
-          tx.objectStore(STORES.executions).add(effect.execution);
+          const ex = effect.execution;
+          if (ex.planId !== row.planId || ex.digest !== row.digest || ex.chainId !== row.chainId) {
+            return abort(new Error('EXECUTION_MISMATCH'));
+          }
+          tx.objectStore(STORES.executions).add(ex);
+          if (row.kind === 'evm-tx' && row.safeProposalId) {
+            const kv = tx.objectStore(STORES.kv);
+            const read = kv.get('safeProposals');
+            read.onsuccess = () => {
+              const all: SafeProposal[] = read.result ?? [];
+              const proposal = all.find(p => p.id === row.safeProposalId);
+              if (!proposal || proposal.status !== 'collecting' || proposal.chainId !== row.chainId ||
+                  proposal.vault.toLowerCase() !== ex.counterparty?.toLowerCase()) {
+                return abort(new Error('STALE_PROPOSAL'));
+              }
+              proposal.status = 'executing';
+              proposal.execPlanId = row.planId;
+              proposal.execTxHash = ex.txHash;
+              delete proposal.unverified;
+              kv.put(all, 'safeProposals');
+            };
+          }
         } else {
           const kv = tx.objectStore(STORES.kv);
           const read = kv.get(effect.key);

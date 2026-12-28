@@ -13,9 +13,17 @@ import { resolveLang, setLang } from '@/lib/i18n';
 import { getSettings, setSettings, allNetworks } from '@/background/settings';
 import * as wallet from '@/background/wallet';
 import { routeExtra } from '@/background/extra';
+import { resumeSafeExecutions } from '@/background/safe';
 import { resumeHydoria } from '@/background/hydoria';
 
 export default defineBackground(() => {
+  let startup: Promise<void> | undefined;
+  function ready() {
+    return startup ??= plans.sweepPlans(true).catch(error => {
+      startup = undefined;
+      throw error;
+    });
+  }
   const extBase = chrome.runtime.getURL('/');
   const extOrigin = extBase.replace(/\/$/, '');
 
@@ -29,7 +37,10 @@ export default defineBackground(() => {
     const ticket = lockTicket();
     const ctx = type === 'lock' ? undefined : walletContext();
     // 后台生成的文字（风险提示、自检项、报错说明）按用户设置的语言
-    if (type !== 'lock') setLang(resolveLang((await getSettings()).language));
+    if (type !== 'lock') {
+      await ready();
+      setLang(resolveLang((await getSettings()).language));
+    }
     if (typeof type !== 'string' || !ALLOWED[caller.kind].has(type)) {
       // DApp 以外的未授权请求记录审计，便于发现同源页面被攻破（威胁模型 TM-27）
       if (caller.kind !== 'dapp') await audit(caller.kind, 'forbidden', String(type).slice(0, 40));
@@ -146,7 +157,7 @@ export default defineBackground(() => {
       // ---- 确认窗口 ----
       case 'getPlan':
         if (typeof msg.connect === 'string') return { connect: dapp.getConnectRequest(msg.connect) };
-        return { plan: await plans.getPlan(msg.planId) };
+        return { plan: await plans.currentPlan(msg.planId) };
       case 'approve':
         try {
           if (typeof msg.connect === 'string') {
@@ -177,7 +188,7 @@ export default defineBackground(() => {
   }
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-    if (msg?.type === 'event' && msg.event === 'locked' && sender.url === chrome.runtime.getURL('offscreen.html')) invalidateSession();
+    if (msg?.type === 'event' && msg.event === 'locked' && sender.url === chrome.runtime.getURL('offscreen.html')) invalidateSession(msg.sessionId);
     if (msg?.target === 'offscreen' || msg?.type === 'event') return false; // 不是发给后台的
     const caller = classifySender(sender, extBase, chrome.runtime.id);
     handle(msg, caller).then(
@@ -203,20 +214,23 @@ export default defineBackground(() => {
   // 执行恢复：启动时与定时轮询（架构 §9：休眠、重启后恢复，不盲目重复付款）
   chrome.alarms.create('poll-executions', { periodInMinutes: 0.5 });
   chrome.alarms.onAlarm.addListener((a) => {
-    if (a.name === 'poll-executions') void pollPending();
+    if (a.name === 'poll-executions') void pollPending().catch(() => {});
   });
   async function pollPending() {
+    await ready();
+    await plans.sweepPlans();
+    void resumeSafeExecutions().catch(() => {});
     // 定时器唤醒时没有经过 handle：这里也按设置取语言（交易后总结里的文字）
     setLang(resolveLang((await getSettings()).language));
     const pending = (await getAll<Execution>(STORES.executions)).some((e) => ['signed', 'submitted', 'unknown', 'included'].includes(e.status));
     if (pending) await pollExecutions();
   }
-  chrome.runtime.onStartup.addListener(() => void pollPending());
+  chrome.runtime.onStartup.addListener(() => void pollPending().catch(() => {}));
 
   // 旧版本的保险箱额度付款轮询：已移除（用户决定不设额度），清掉遗留的定时器与角标
   void chrome.alarms.clear('poll-vault-payments');
   void chrome.action?.setBadgeText({ text: '' });
-  void pollPending();
+  void pollPending().catch(() => {});
   void pruneHistory().catch(() => undefined);
   void resumeHydoria().catch(() => undefined);
 

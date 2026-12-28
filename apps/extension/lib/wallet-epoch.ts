@@ -34,9 +34,9 @@ export function bumpWalletEpoch(): void {
 }
 
 let session = new AbortController();
-let sessionId = crypto.randomUUID();
+let sessionId: string | undefined;
 export function currentSessionId() {
-  if (!sessionAvailable()) throw new Error('LOCKED');
+  if (!sessionAvailable() || !sessionId) throw new Error('LOCKED');
   return sessionId;
 }
 
@@ -47,8 +47,10 @@ export function checkTicket(ticket: number) {
   if (ticket !== lockVersion) throw new Error('LOCKED');
 }
 
-export function confirmSession(ticket: number) {
+export function confirmSession(ticket: number, id: string) {
   checkTicket(ticket);
+  if (!id) throw new Error('LOCKED');
+  sessionId = id;
   state = 'unlocked';
 }
 
@@ -57,19 +59,23 @@ export function sessionAvailable() {
 }
 
 // A restarted service worker must consult the existing offscreen worker first.
-export function observeSession(unlocked: boolean, ticket: number) {
+export function observeSession(unlocked: boolean, ticket: number, id?: string) {
   if (ticket !== lockVersion) return false;
-  if (!unlocked && state !== 'locked') invalidateSession();
-  if (unlocked && state === 'unknown') confirmSession(ticket);
-  return unlocked && sessionAvailable();
+  if (!unlocked || !id || (state === 'unlocked' && sessionId !== id)) {
+    if (state !== 'locked') invalidateSession();
+    return false;
+  }
+  if (state === 'unknown') confirmSession(ticket, id);
+  return sessionAvailable();
 }
 
-export function invalidateSession(): void {
+export function invalidateSession(previous?: string): void {
+  if (previous && sessionId && previous !== sessionId) return;
   state = 'locked';
   lockVersion++;
   const old = session;
   session = new AbortController();
-  sessionId = crypto.randomUUID();
+  sessionId = undefined;
   old.abort();
 }
 

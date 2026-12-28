@@ -274,6 +274,7 @@ export const EN_SAFETY: Record<string, string> = {
   '也可选择 {length} 个保险箱。': 'You can also choose from {length} vault(s).',
   '网站发起的交易会转为待签提案，需 {0} 人签名。不支持消息签名。': 'Transactions from the site become pending proposals that need {0} signatures. Message signing is not supported.',
   '连接': 'Connect',
+  '请求已结束，请重新发起。': 'This request has ended. Start a new request.',
   '无效请求': 'Invalid request',
   // ---- vault (SafeView) ----
   '{0}（未添加代币的最小单位）': '{0} (base units of a token not added to the wallet)',

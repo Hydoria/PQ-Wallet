@@ -12,7 +12,7 @@ document.title = tr('PQ Wallet · 可信确认');
 import { decodeCall, type DecodedCall, type VaultDeployCall } from '@/lib/abi';
 import { SAFE_DEPLOYMENTS } from '@/lib/safe-deployments.gen';
 import { assessAddress, type AddressContext } from '@/lib/address-safety';
-import { call } from '@/lib/client';
+import { call, onEvent } from '@/lib/client';
 import { loadCore } from '@/lib/core';
 import { STORES, getAll } from '@/lib/db';
 import { hexToBytes } from '@/lib/hex';
@@ -694,6 +694,12 @@ function PlanConfirm({ planId }: { planId: string }) {
   const [needPassword, setNeedPassword] = useState<'unlock' | 'approve' | null>(null);
   const [password, setPassword] = useState('');
   const [hasAuth, setHasAuth] = useState<boolean>();
+  const lifetime = useRef<AbortController>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
   const shownAt = useRef(Date.now());
 
   useEffect(() => {
@@ -702,6 +708,7 @@ function PlanConfirm({ planId }: { planId: string }) {
       if (syncPrefs(st.settings)) return;
       setHasAuth(!!st.hasAuthenticator);
       const { plan } = await call<{ plan: Plan }>('getPlan', { planId });
+      if (plan.status !== 'awaiting') return setErr(tr('请求已结束，请重新发起。'));
       setV(await buildView(plan, st.accounts, st.networks));
     })().catch((e) => setErr(describeError(e)));
   }, [planId]);
@@ -746,10 +753,17 @@ function PlanConfirm({ planId }: { planId: string }) {
     setBusy(true);
     setErr(undefined);
     try {
+      const signal = lifetime.current!.signal;
+      const { plan } = await call<{ plan: Plan }>('getPlan', { planId });
+      signal.throwIfAborted();
+      if (plan.status !== 'awaiting' || plan.digest !== v.plan.digest) {
+        setPassword('');
+        return setErr(tr('请求已结束，请重新发起。'));
+      }
       let proof: object;
       if (hasAuth) {
         const { credentialId } = await call('authenticatorOptions');
-        proof = await assertWithDigest(credentialId, v.plan.digest);
+        proof = await assertWithDigest(credentialId, v.plan.digest, signal);
       } else {
         if (!password) {
           setNeedPassword('approve');
@@ -758,6 +772,7 @@ function PlanConfirm({ planId }: { planId: string }) {
         }
         proof = { kind: 'password', password };
       }
+      signal.throwIfAborted();
       const r = await call('approve', { planId: v.plan.planId, planDigest: v.plan.digest, proof });
       setResult(v.plan.kind === 'hydoria-native' ? (v.plan.hydoria.mode === 'sign' ? tr('已签名，已交给网站（由网站提交）') : tr('已签名并提交到 Hydoria 网关，请求 {txHash}', { txHash: r.txHash })) : r.txHash ? tr('已签名并提交，交易哈希 {txHash}', { txHash: r.txHash }) : v.plan.kind === 'safe-owner' ? tr('已签名，签名已在链上验证并加入提案') : tr('已签名'));
       setPassword('');
@@ -936,6 +951,35 @@ function ConnectConfirm({ id }: { id: string }) {
 function App() {
   const planId = params.get('plan');
   const connect = params.get('connect');
+  const [ended, setEnded] = useState(false);
+  useEffect(() => {
+    if (ended || (!connect && !planId)) return;
+    let pending = false;
+    const check = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const { plan } = await call('getPlan', connect ? { connect } : { planId });
+        if (plan && ['expired', 'rejected'].includes(plan.status)) setEnded(true);
+      } catch {
+        setEnded(true);
+      } finally {
+        pending = false;
+      }
+    };
+    const off = onEvent(e => {
+      if (planId && e.event === 'planClosed' && e.planId === planId) setEnded(true);
+      if (e.event === 'changed') void check();
+    });
+    window.addEventListener('focus', check);
+    const timer = setInterval(check, 2000);
+    return () => {
+      off();
+      clearInterval(timer);
+      window.removeEventListener('focus', check);
+    };
+  }, [connect, planId, ended]);
+  if (ended) return <div className="page" data-testid="request-ended">{tr('请求已结束，请重新发起。')}</div>;
   if (connect) return <ConnectConfirm id={connect} />;
   if (planId) return <PlanConfirm planId={planId} />;
   return <p>{tr('无效请求')}</p>;

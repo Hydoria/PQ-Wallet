@@ -500,6 +500,25 @@ function safeOutcome(p: SafeProposal, receipt: rpc.Receipt | null) {
   }
 }
 
+// 重启时只查询有未决执行的保险箱。复用回执核验，不重发交易。
+export async function resumeSafeExecutions() {
+  const born = walletEpoch();
+  const pending = (await proposals()).filter(p => p.status === 'executing' && p.execTxHash);
+  if (!pending.length) return;
+  for (const v of await vaults()) {
+    if (!pending.some(p => p.chainId === v.chainId && sameAddress(p.vault, v.address))) continue;
+    checkWallet(born);
+    try {
+      const net = await netOf(v);
+      if (net.chainId !== v.chainId) continue;
+      const nonce = wordAt(await call(net, v.address, SAFE_SEL.nonce as Hex), 0);
+      await refreshProposals(v, net, nonce, born);
+    } catch {
+      // 网络暂不可用时保留 executing，下次轮询重试。
+    }
+  }
+}
+
 export async function refreshProposals(v: Vault, net: Network, nonce: bigint, born = walletEpoch()) {
   checkWallet(born);
   for (const p of (await proposals()).filter((x) => sameAddress(x.vault, v.address) && x.chainId === v.chainId)) {
@@ -523,6 +542,7 @@ export async function refreshProposals(v: Vault, net: Network, nonce: bigint, bo
       if (receipt?.status === '0x0' || (!receipt && outer && ['failed', 'dropped'].includes(outer.status))) {
         p.status = 'collecting';
         delete p.unverified;
+        delete p.execPlanId;
         p.execTxHash = undefined;
         await saveProposal(p, born, false, expectedTx);
       }
@@ -912,7 +932,8 @@ export async function executeProposal(id: unknown, payerIndex: unknown): Promise
   const sigs = core.safe_encode_signatures(JSON.stringify(p.signatures.slice(0, v.threshold)));
   const data = core.safe_exec_calldata(JSON.stringify(p.tx), sigs) as Hex;
   checkWallet(born);
-  const { planId, done } = await proposeTx({
+  const { planId } = await proposeTx({
+    safeProposalId: p.id,
     networkId: v.networkId,
     accountIndex: Number(payerIndex),
     to: v.address,
@@ -921,13 +942,6 @@ export async function executeProposal(id: unknown, payerIndex: unknown): Promise
     source: { kind: 'wallet-ui', origin: 'extension', label: v.label },
     note: tr('执行保险箱交易 nonce {nonce}（{length}/{threshold} 签名已链上验证）', { nonce: p.tx.nonce, length: p.signatures.length, threshold: v.threshold }),
   });
-  void done.then(async (txHash) => {
-    const cur = (await proposals()).find((x) => x.id === p.id);
-    if (!cur) return;
-    cur.status = 'executing';
-    cur.execTxHash = txHash as Hex;
-    await saveProposal(cur, born);
-  }).catch(() => {});
   return { planId };
 }
 
