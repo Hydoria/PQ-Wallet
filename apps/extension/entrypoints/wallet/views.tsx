@@ -250,6 +250,10 @@ export function History({ state, chain, networkId, address }: { state: WalletSta
               </div>
               {e.report && <span className="chev" data-testid="show-report"><Icon name={open === e.planId ? 'chevronDown' : 'chevronRight'} size={16} /></span>}
             </button>
+            {e.receiptConflict && <div className="small">
+              {tr('回执冲突，请核对交易哈希并配置独立节点。')} <span className="mono">{e.txHash}</span>
+              <button className="small" onClick={() => call('reviewConflict', { planId: e.planId }).then(reload, reload)}>{tr('重新核对回执')}</button>
+            </div>}
             {open === e.planId && e.report && <div className="list-detail"><Report e={e} explorer={net?.explorerUrl} /></div>}
           </Fragment>
         );

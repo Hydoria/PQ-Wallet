@@ -245,6 +245,7 @@ export interface SafeProposal {
   createdAt: number;
   requestedBy: RequestSource;
   unverified?: boolean;
+  rebroadcastHeld?: string;
   nonceConflict?: { height: number; hash: string };
   execTxHash?: Hex;
   execPlanId?: string;
@@ -299,6 +300,7 @@ export interface Execution {
   replacementBlockNumber?: number;
   replacementBlockHash?: string;
   terminalAt?: number;
+  receiptConflict?: boolean;
   finalityCheck?: 'conflict' | 'checked';
   paymentEvidence?: PaymentEvidence;
   broadcast?: BroadcastAttempt;

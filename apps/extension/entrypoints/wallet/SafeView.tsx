@@ -25,6 +25,7 @@ export interface ProposalView {
   note?: string;
   createdAt: number;
   unverified?: boolean;
+  rebroadcastHeld?: string;
   execTxHash?: string;
   service?: { synced: boolean; at: number; error?: string };
   requestedBy?: { kind: string; origin?: string };
@@ -967,6 +968,12 @@ export function VaultPending({ address, state }: { address: string; state: Walle
                 : enough ? <Next tone="ok">{tr('签名已够，可以执行')}</Next>
                 : mine && !signedByMe ? <Next>{mineAll.length > 1 && p.signers.length > 0 ? tr('本机兼任另一位成员，可再签一次') : tr('核对内容后签名')}</Next>
                 : <Next>{tr('还差 {0} 个签名：导出待签包发给其他成员。', { 0: threshold - p.signers.length })}</Next>}
+              {p.rebroadcastHeld && !p.unverified && p.status === 'executing' && <button className="small" disabled={busy} onClick={() => {
+                if (confirm(tr('允许重新广播这笔已签名交易？') + ' ' + p.execTxHash)) run(async () => {
+                  await call('safeResumeBroadcast', { id: p.id, hash: p.execTxHash, hold: p.rebroadcastHeld });
+                  list.reload();
+                });
+              }}>{tr('恢复重发')}</button>}
               {p.unverified && p.execTxHash && <div className="small">
                 <div className="mono" style={{ overflowWrap: 'anywhere' }}>{p.execTxHash}</div>
                 <button className="small" disabled={busy} data-testid="vault-review" onClick={() => run(async () => {
