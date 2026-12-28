@@ -16,7 +16,9 @@ import { SAFE_DEPLOYMENTS } from '@/lib/safe-deployments.gen';
 import { assessAddress, type AddressContext } from '@/lib/address-safety';
 import { call, onEvent, WalletError } from '@/lib/client';
 import { loadCore } from '@/lib/core';
-import { STORES, getAll } from '@/lib/db';
+import { paymentHistory, reconcileOutcome } from '@/background/business-outcome';
+import type { SafeProposal } from '@/lib/types';
+import { STORES, getAll, kvGet } from '@/lib/db';
 import { hexToBytes } from '@/lib/hex';
 import { assessPersonal, assessTx, assessTypedData, confirmMode, maxLevel, type DecodedTx, type TypedDataInfo } from '@/lib/risk';
 import { sanitizeText } from '@/lib/text-safety';
@@ -357,16 +359,17 @@ function HydoriaDetails({ v }: { v: View }) {
   );
 }
 
-async function addressContext(accounts: Account[]): Promise<AddressContext & { recipientsList: Recipient[] }> {
+async function addressContext(accounts: Account[], plan: Plan): Promise<AddressContext & { recipientsList: Recipient[] }> {
   const recipients = await getAll<Recipient>(STORES.recipients);
   const ex = await getAll<Execution>(STORES.executions);
+  const proposals = await kvGet<SafeProposal[]>('safeProposals') ?? [];
   const vs = await call<{ vaults: Vault[] }>('safeList').then((r) => r.vaults).catch(() => [] as Vault[]);
   return {
     vaultMembers: vs.flatMap((v) => v.members.map((m) => m.adapter)),
     recipients,
     recipientsList: recipients,
     ownAccounts: accounts.map((a) => a.address),
-    history: [...new Set(ex.filter((e) => e.counterparty && ['included', 'finalized'].includes(e.status)).map((e) => e.counterparty!))],
+    history: [...new Set(paymentHistory(ex.map(e => reconcileOutcome(e, proposals)), plan.chainId, plan.from))],
   };
 }
 
@@ -384,7 +387,7 @@ async function buildView(plan: Plan, accounts: Account[], networks: Network[]): 
 
 async function buildViewBase(plan: Plan, accounts: Account[], networks: Network[]): Promise<View> {
   const core = await loadCore();
-  const ctx = await addressContext(accounts);
+  const ctx = await addressContext(accounts, plan);
   if (plan.kind === 'btc-tx') return buildBtcView(plan, ctx);
   if (plan.kind === 'safe-owner') return buildSafeView(plan, ctx, networks);
   if (plan.kind === 'hydoria-native') return buildHydoriaView(plan, accounts, ctx);

@@ -1,4 +1,4 @@
-import { chainSnapshot, receiptState, verifySnapshot } from './finality';
+import { chainSnapshot, receiptState, snapshotRead, verifySnapshot, coolDown } from './finality';
 import { reconcileOutcome } from './business-outcome';
 import { saveExecution as save } from './execution-store';
 // 执行状态机（架构 §9）：广播前已持久化；超时进入 unknown，先查链再决定重播同一笔交易；
@@ -60,18 +60,20 @@ function clearInclusion(e: Execution) {
     gasUsed: undefined, effectiveGasPrice: undefined, report: undefined });
 }
 
-async function pollOne(e: Execution, ctx: WalletContext): Promise<void> {
+async function pollOne(e: Execution, ctx: WalletContext, exclude?: string): Promise<void> {
   ctx.check();
   const network = await getNetwork(e.networkId);
   if (!network || network.chainId !== e.chainId) return;
-  const snapshot = await chainSnapshot(network);
+  const candidates = exclude ? { ...network, rpcUrls: network.rpcUrls.filter(url => url !== exclude) } : network;
+  const snapshot = await chainSnapshot(candidates, 'receipt');
   const { net } = snapshot;
-  const r = await rpc.getReceipt(net, e.txHash);
+  const r = await snapshotRead(snapshot, () => rpc.getReceipt(net, e.txHash));
   if (r) {
     let status: Execution['status'];
     try {
       status = await receiptState(r, e.txHash, snapshot);
     } catch (err) {
+      coolDown(snapshot);
       if (e.status === 'included' && ['CHAIN_REORG', 'INVALID_RECEIPT'].includes((err as Error).message)) {
         await clearInclusion(e);
       }
@@ -93,21 +95,28 @@ async function pollOne(e: Execution, ctx: WalletContext): Promise<void> {
     return;
   }
   if (e.status === 'included' && !await clearInclusion(e)) return;
-  const tx = await rpc.getTransaction(net, e.txHash);
-  if (tx) return; // 仍在内存池
+  const tx = await snapshotRead(snapshot, () => rpc.getTransaction(net, e.txHash));
+  if (tx) {
+    if (tx.blockNumber != null) coolDown(snapshot);
+    return;
+  }
+  coolDown(snapshot);
   // 不在链上也不在池中：若该 nonce 已被其他交易占用，则本交易已作废；否则重播同一份字节
-  const latest = await rpc.getLatestNonce(net, e.from);
+  const latest = await snapshotRead(snapshot, () => rpc.getLatestNonce(net, e.from));
   if (latest > BigInt(e.nonce)) {
-    const confirmed = await rpc.getLatestNonce(net, e.from, toQuantity(snapshot.height));
+    const confirmed = await snapshotRead(snapshot, () => rpc.getLatestNonce(net, e.from, toQuantity(snapshot.height)));
     if (confirmed <= BigInt(e.nonce)) return;
     // 排除交易在查询期间刚上链或刚进入节点索引的情况。
-    if (await rpc.getReceipt(net, e.txHash) || await rpc.getTransaction(net, e.txHash)) return;
+    if (await snapshotRead(snapshot, () => rpc.getReceipt(net, e.txHash)) || await snapshotRead(snapshot, () => rpc.getTransaction(net, e.txHash))) return;
     await verifySnapshot(snapshot);
     ctx.check();
+    // 缺失索引也会返回 null。另有节点时，在独立快照中重做整轮检查后才允许作废。
+    if (!exclude && network.rpcUrls.some(url => url !== net.rpcUrls[0])) return pollOne(e, ctx, net.rpcUrls[0]);
     await save(e, { status: 'dropped', lastError: 'NONCE_USED_BY_OTHER_TX' });
     await audit('executor', 'dropped', e.planId);
     return;
   }
+  if (exclude) return; // 复核节点落后时不重播
   await verifySnapshot(snapshot);
   ctx.check();
   await submitExecution(e.planId);
@@ -152,10 +161,10 @@ export async function pollExecutions(): Promise<void> {
   }
 }
 
-export async function history(): Promise<Execution[]> {
+export async function history(limit = 200): Promise<Execution[]> {
   const all = await getAll<Execution>(STORES.executions);
   const proposals = await kvGet<SafeProposal[]>('safeProposals') ?? [];
-  return all.sort((a, b) => b.createdAt - a.createdAt).slice(0, 200).map(e => reconcileOutcome(e, proposals));
+  return all.sort((a, b) => b.createdAt - a.createdAt).slice(0, limit).map(e => reconcileOutcome(e, proposals));
 }
 
 export type { Hex };

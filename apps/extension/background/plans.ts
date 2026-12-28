@@ -14,7 +14,7 @@ import { accounts, getNetwork } from './settings';
 import { signer } from './signer-host';
 import { submitExecution } from './executor';
 import { approveBtc } from './btc';
-import { approveSafe } from './safe';
+import { approveSafe, validateSafePayment } from './safe';
 import { actionByPlan, approveHydoria } from './hydoria';
 
 export const PLAN_TTL_SEC = 10 * 60;
@@ -416,6 +416,7 @@ async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown)
   }
   if (p.kind === 'evm-tx') {
     const decoded = JSON.parse(core.evm_decode_unsigned(p.unsignedTx));
+    if (p.safeProposalId) await validateSafePayment(p.safeProposalId, decoded.to, p.chainId, decoded.data);
     // nonce 冲突：期间另一笔交易已占用同一 nonce
     const local = await activeNonces(p.from, p.chainId);
     if (local.includes(decoded.nonce)) throw new Error('NONCE_CONFLICT');
@@ -424,7 +425,7 @@ async function approvePlan(planId: unknown, planDigest: unknown, proof: unknown)
     if (r.authRecord) await kvSet(KV.authenticator, r.authRecord);
     const signed = JSON.parse(core.evm_decode_signed(r.raw));
     const call = decoded.to ? decodeCall(decoded.data) : null;
-    const counterparty = call?.kind === 'erc20-transfer' ? call.to : call?.kind === 'none' ? decoded.to : undefined;
+    const counterparty = call?.kind === 'erc20-transfer' && call.amount > 0n ? call.to : call?.kind === 'none' && BigInt(decoded.value ?? 0) > 0n ? decoded.to : undefined;
     const ex: Execution = {
       planId: p.planId,
       digest: p.digest,

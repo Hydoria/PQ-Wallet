@@ -1,4 +1,5 @@
-import { chainSnapshot, receiptState, verifySnapshot, type ChainSnapshot } from './finality';
+import { matchesExecution } from './business-outcome';
+import { chainSnapshot, receiptState, snapshotRead, coolDown, verifySnapshot, type ChainSnapshot } from './finality';
 import { finishPlan } from './plan-state';
 import { walletEpoch, checkWallet, walletContext, type WalletContext } from '../lib/wallet-epoch';
 // 抗量子保险箱（ADR-006 修订 2）：Safe v1.4.1 + 三个 PQ 所有者适配器（2-of-3）。
@@ -12,7 +13,7 @@ import { BUILTIN_NETWORKS } from '@/lib/networks';
 import { encodeBalanceOf, encodeTransfer } from '../lib/abi';
 import { isEvmAddress, sameAddress } from '../lib/address-safety';
 import { loadCore } from '../lib/core';
-import { KV, STORES, openDb, audit, getAll, kvGet, kvSet, put, update } from '../lib/db';
+import { KV, STORES, openDb, audit, get, kvGet, kvSet, put, update } from '../lib/db';
 import { isHex, toQuantity, type Hex } from '../lib/hex';
 import * as rpc from '../lib/rpc';
 import { FALLBACK_SLOT, GUARD_SLOT, SAFE_SEL, SENTINEL, addrAt, addressArray, encode, isMagic, wordAt } from '../lib/safe-abi';
@@ -480,17 +481,19 @@ async function vaultTokenBalances(v: Vault, net: Network) {
  * 门限只能经现有门限的成员签名修改，因此以链上为准更新本机记录（其他成员执行了“修改门限”提案时）。
  * 不在允许范围内的门限也照实同步，由自检标红。
  */
+async function snapshotCall(snapshot: ChainSnapshot, to: string, data: Hex, block: Hex | 'latest' = toQuantity(snapshot.height)) {
+  return snapshotRead(snapshot, () => rpc.ethCall(snapshot.net, { to, data }, block));
+}
+
 async function syncThreshold(v: Vault, net: Network, born: number) {
   const t = Number(wordAt(await call(net, v.address, SAFE_SEL.getThreshold as Hex), 0));
   if (t === v.threshold || t < 1 || t > v.members.length) return;
   const snapshot = await chainSnapshot(net);
-  const confirmed = await rpc.ethCall(snapshot.net, { to: v.address, data: SAFE_SEL.getThreshold as Hex }, toQuantity(snapshot.height));
+  const confirmed = await snapshotCall(snapshot, v.address, SAFE_SEL.getThreshold as Hex);
   await verifySnapshot(snapshot);
   if (wordAt(confirmed, 0) !== BigInt(t)) return;
   await audit('wallet-ui', 'safeThresholdSynced', `${v.address} ${v.threshold} → ${t}`);
-  v.threshold = t;
-  await update<Vault[]>(STORES.kv, VAULTS, (all = []) => all.map(row =>
-    row.chainId === v.chainId && sameAddress(row.address, v.address) ? { ...row, threshold: t } : row), born);
+  await syncIdentityThreshold(v, t, born);
 }
 
 // Safe v1.4.1 ExecutionSuccess(bytes32,uint256) / ExecutionFailure(bytes32,uint256)。
@@ -512,9 +515,13 @@ function safeOutcome(p: SafeProposal, receipt: rpc.Receipt | null) {
 }
 
 // 重启时只查询有未决执行的保险箱。复用回执核验，不重发交易。
+function needsEvidence(p: SafeProposal) {
+  return (p.status === 'executed' || p.status === 'failed') && p.execPlanId && p.execTxHash && !p.execBlockHash;
+}
+
 export async function resumeSafeExecutions() {
   const born = walletEpoch();
-  const pending = (await proposals()).filter(p => p.status === 'executing' && p.execTxHash);
+  const pending = (await proposals()).filter(p => (p.status === 'executing' && p.execTxHash) || needsEvidence(p));
   if (!pending.length) return;
   for (const v of await vaults()) {
     if (!pending.some(p => p.chainId === v.chainId && sameAddress(p.vault, v.address))) continue;
@@ -535,24 +542,42 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
   let snapshot: ChainSnapshot | undefined;
   let confirmedNonce: bigint | undefined;
   for (const p of (await proposals()).filter((x) => sameAddress(x.vault, v.address) && x.chainId === v.chainId)) {
-    if (p.status === 'executed' || p.status === 'failed') continue;
+    const terminal = p.status === 'executed' || p.status === 'failed';
+    if (terminal && !needsEvidence(p)) continue;
     const expectedTx = p.execTxHash;
     if (!p.execTxHash && (nonce === undefined || BigInt(p.tx.nonce) >= nonce)) continue;
     snapshot ??= await chainSnapshot(net);
     // 最新 nonce 只用来避免无意义的请求，所有持久化决定使用同一已确认快照。
-    confirmedNonce ??= wordAt(await rpc.ethCall(snapshot.net, { to: v.address, data: SAFE_SEL.nonce as Hex },
-      toQuantity(snapshot.height)), 0);
+    confirmedNonce ??= wordAt(await snapshotCall(snapshot, v.address, SAFE_SEL.nonce as Hex), 0);
     if (!p.execTxHash && BigInt(p.tx.nonce) >= confirmedNonce) continue;
-    const receipt = p.execTxHash ? await rpc.getReceipt(snapshot.net, p.execTxHash).catch(() => null) : null;
+    const pinned = snapshot;
+    const receipt = expectedTx ? await snapshotRead(pinned, () => rpc.getReceipt(pinned.net, expectedTx)).catch(() => null) : null;
+    const outer = p.execPlanId ? await get<Execution>(STORES.executions, p.execPlanId) : undefined;
+    if (expectedTx && !receipt) coolDown(snapshot);
     if (born !== walletEpoch()) return;
     if (receipt && expectedTx) {
       try {
-        if (await receiptState(receipt, expectedTx, snapshot) === 'included') continue;
+        const state = await receiptState(receipt, expectedTx, snapshot);
+        if (state === 'included') continue;
+        const evidence = { execBlockNumber: Number(BigInt(receipt.blockNumber)), execBlockHash: receipt.blockHash };
+        if (!outer || outer.status !== state || !matchesExecution({ ...p, ...evidence }, outer)) throw new Error('UNVERIFIED_EXECUTION');
+        if (terminal) {
+          if (safeOutcome(p, receipt) === p.status && BigInt(p.tx.nonce) < confirmedNonce) {
+            await update<SafeProposal[]>(STORES.kv, PROPOSALS, (rows = []) => rows.map(row =>
+              row.id === p.id && row.status === p.status && row.execTxHash === expectedTx && row.execPlanId === p.execPlanId
+                ? { ...row, ...evidence } : row), born);
+          }
+          continue;
+        }
+        Object.assign(p, evidence);
       } catch {
+        coolDown(snapshot);
+        if (terminal) continue;
         if (!p.unverified) await saveProposal({ ...p, unverified: true }, born, false, expectedTx);
         continue;
       }
     }
+    if (terminal) continue;
     if (!receipt) await verifySnapshot(snapshot);
     if (BigInt(p.tx.nonce) < confirmedNonce) {
       const result = safeOutcome(p, receipt);
@@ -568,12 +593,13 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
         await saveProposal(p, born, false, expectedTx);
       }
     } else if (p.status === 'executing' && p.execTxHash) {
-      const executions = await getAll<Execution>(STORES.executions);
-      const outer = executions.find((e) => e.chainId === p.chainId && e.txHash === p.execTxHash);
-      if (receipt?.status === '0x0' || (!receipt && outer && ['failed', 'dropped'].includes(outer.status))) {
+      if (receipt?.status === '0x0' || (!receipt && outer?.status === 'dropped' && outer.chainId === p.chainId &&
+          outer.txHash === p.execTxHash && outer.safeProposalId === p.id)) {
         p.status = 'collecting';
         delete p.unverified;
         delete p.execPlanId;
+        delete p.execBlockHash;
+        delete p.execBlockNumber;
         p.execTxHash = undefined;
         await saveProposal(p, born, false, expectedTx);
       }
@@ -587,7 +613,7 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
 
 // 按 Safe nonce 回放已确认的换成员事件，整批与同一个已确认区块的成员集合对账。
 async function applyMemberChanges(v: Vault, swaps: SafeProposal[], snapshot: ChainSnapshot, born: number) {
-  const owners = addressArray(await rpc.ethCall(snapshot.net, { to: v.address, data: SAFE_SEL.getOwners as Hex }, toQuantity(snapshot.height)));
+  const owners = addressArray(await snapshotCall(snapshot, v.address, SAFE_SEL.getOwners as Hex));
   await verifySnapshot(snapshot);
   checkWallet(born);
   if (!owners.length || new Set(owners.map(o => o.toLowerCase())).size !== owners.length) return;
@@ -616,7 +642,10 @@ async function applyMemberChanges(v: Vault, swaps: SafeProposal[], snapshot: Cha
         if (synced) {
           // 从最终集合逆推，防止把仍为原成员的陈旧快照误作已同步。
           const adapters = new Set(owners.map(o => o.toLowerCase()));
-          for (const p of [...swaps].reverse()) {
+          // 后续轮换的回执可能先到。已完成的后缀仅用于逆推，不能再次写入成员表。
+          const suffix = rows.filter(x => x.chainId === v.chainId && sameAddress(x.vault, v.address) &&
+            x.status === 'executed' && x.execBlockHash && !x.unverified && x.swap && BigInt(x.tx.nonce) > BigInt(swaps[0]!.tx.nonce));
+          for (const p of [...swaps, ...suffix].sort((a, b) => Number(BigInt(b.tx.nonce) - BigInt(a.tx.nonce)))) {
             const old = p.swap!.old.toLowerCase();
             if (!adapters.delete(p.swap!.member.adapter.toLowerCase()) || adapters.has(old)) {
               throw new Error('SAFE_MEMBERS_STALE');
@@ -635,6 +664,8 @@ async function applyMemberChanges(v: Vault, swaps: SafeProposal[], snapshot: Cha
             throw new Error('SAFE_MEMBERS_STALE');
           }
           if (!synced) next = next.map(m => sameAddress(m.adapter, swap.old) ? member : m);
+          row.execBlockHash = p.execBlockHash;
+          row.execBlockNumber = p.execBlockNumber;
           row.status = 'executed';
           delete row.unverified;
         }
@@ -934,12 +965,30 @@ export async function exportProposal(id: unknown): Promise<{ text: string }> {
  * 导入待签包（来自其他成员）：保险箱未知时登记（核对链上所有者与适配器绑定、找出本机对应的成员），
  * 提案哈希由本机重新计算，每个签名都在链上验证后才合并。
  */
+function sameSet(a: string[], b: string[]) {
+  return a.map(x => x.toLowerCase()).sort().join() === b.map(x => x.toLowerCase()).sort().join();
+}
+
+async function syncIdentityThreshold(v: Vault, threshold: number, born: number) {
+  if (threshold === v.threshold) return;
+  await update<Vault[]>(STORES.kv, VAULTS, (all = []) => {
+    const row = all.find(x => x.chainId === v.chainId && sameAddress(x.address, v.address));
+    if (!row || !sameSet(row.members.map(m => m.adapter), v.members.map(m => m.adapter)) ||
+        row.threshold !== v.threshold && row.threshold !== threshold) throw new Error('OWNERS_MISMATCH');
+    row.threshold = threshold;
+    return all;
+  }, born);
+  v.threshold = threshold;
+}
+
 export async function confirmedVaultIdentity(net: Network, address: string) {
+  const born = walletEpoch();
   const snapshot = await chainSnapshot(net);
   const tag = toQuantity(snapshot.height);
   const [members, limit] = await Promise.all([SAFE_SEL.getOwners, SAFE_SEL.getThreshold].map(data =>
-    rpc.ethCall(snapshot.net, { to: address, data: data as Hex }, tag)));
+    snapshotCall(snapshot, address, data as Hex, tag)));
   await verifySnapshot(snapshot);
+  checkWallet(born);
   const owners = addressArray(members!);
   if (new Set(owners.map(owner => owner.toLowerCase())).size !== owners.length) throw new Error('OWNERS_MISMATCH');
   const threshold = Number(wordAt(limit!, 0));
@@ -964,7 +1013,6 @@ export async function importProposal(text: unknown): Promise<{ id: Hex | null; v
   if (!isEvmAddress(o.vault.address)) throw new Error('PACKAGE_FORMAT');
   let v = (await vaults()).find((x) => sameAddress(x.address, o.vault.address) && x.chainId === net.chainId);
   const { snapshot, owners, threshold } = await confirmedVaultIdentity(net, o.vault.address);
-  const sameSet = (a: string[], b: string[]) => a.map((x) => x.toLowerCase()).sort().join() === b.map((x) => x.toLowerCase()).sort().join();
   // 未登记的保险箱，或本机记录已落后于链上成员（其他成员执行了换人/升级）：按待签包里的成员公钥重建，
   // 每个适配器地址都由公钥重新推算，且成员集合必须与链上 getOwners 完全一致
   if (!v || !sameSet(owners, v.members.map((m) => m.adapter))) {
@@ -973,7 +1021,7 @@ export async function importProposal(text: unknown): Promise<{ id: Hex | null; v
     for (const m of o.vault.members) {
       const pub = await parseMember(JSON.stringify({ type: MEMBER_TYPE, v: 1, ecdsa: m.ecdsa, mldsaPk: m.mldsaPk }));
       const hybrid = m.hybrid !== false;
-      const ad = await adapterAddress(snapshot.net, d, hybrid ? pub.ecdsa : null, pub.mldsaPk, toQuantity(snapshot.height));
+      const ad = await snapshotRead(snapshot, () => adapterAddress(snapshot.net, d, hybrid ? pub.ecdsa : null, pub.mldsaPk, toQuantity(snapshot.height)));
       if (!isEvmAddress(m.adapter) || !sameAddress(ad.address, m.adapter)) throw new Error('ADAPTER_MISMATCH');
       const old = v?.members.find((x) => sameAddress(x.ecdsa, pub.ecdsa) && x.mldsaPk.toLowerCase() === pub.mldsaPk.toLowerCase());
       members.push({ role: old?.role ?? (typeof m.role === 'string' ? m.role.slice(0, 4) : '?'), adapter: ad.address, ecdsa: pub.ecdsa, mldsaPk: pub.mldsaPk, fingerprint: pub.fingerprint, hybrid, ownerIndex: old?.ownerIndex });
@@ -1002,6 +1050,8 @@ export async function importProposal(text: unknown): Promise<{ id: Hex | null; v
     await verifySnapshot(snapshot);
     await saveVault(v, born);
     await audit('wallet-ui', resync ? 'safeResyncMembers' : 'safeImportVault', `${v.address} member=${members.find((m) => m.ownerIndex !== undefined)?.role ?? 'none'}`);
+  } else {
+    await syncIdentityThreshold(v, threshold, born);
   }
   // 只有保险箱信息（没有交易）：登记完即可
   if (o.tx === null) return { id: null, vault: v.address, signatures: 0, mine: !!myMember(v) };
@@ -1025,6 +1075,33 @@ export async function importProposal(text: unknown): Promise<{ id: Hex | null; v
   return { id, vault: v.address, signatures: fresh.signatures.length, mine: !!myMember(v) };
 }
 
+async function checkExecutionIdentity(p: SafeProposal, v: Vault, born: number) {
+  const net = await netOf(v);
+  if (net.chainId !== v.chainId) throw new Error('CHAIN_ID_MISMATCH');
+  const { snapshot, owners, threshold } = await confirmedVaultIdentity(net, v.address);
+  checkWallet(born);
+  if (!sameSet(owners, v.members.map(m => m.adapter))) throw new Error('OWNERS_MISMATCH');
+  await syncIdentityThreshold(v, threshold, born);
+  if (p.signatures.length < threshold) throw new Error('NOT_ENOUGH_SIGNATURES');
+  const [members, limit, nonce] = await Promise.all([SAFE_SEL.getOwners, SAFE_SEL.getThreshold, SAFE_SEL.nonce]
+    .map(data => snapshotCall(snapshot, v.address, data as Hex, 'latest')));
+  await verifySnapshot(snapshot);
+  checkWallet(born);
+  if (!sameSet(owners, addressArray(members!)) || wordAt(limit!, 0) !== BigInt(threshold)) throw new Error('OWNERS_MISMATCH');
+  if (BigInt(p.tx.nonce) !== wordAt(nonce!, 0)) throw new Error('SAFE_NONCE_MISMATCH');
+}
+
+export async function validateSafePayment(id: Hex, to: string, chainId: number, data: Hex) {
+  const born = walletEpoch();
+  const p = (await proposals()).find(x => x.id === id && x.chainId === chainId && sameAddress(x.vault, to));
+  if (!p || p.status !== 'collecting') throw new Error('PROPOSAL_NOT_OPEN');
+  const v = await findVault(to, chainId);
+  await checkExecutionIdentity(p, v, born);
+  const core = await loadCore();
+  const sigs = core.safe_encode_signatures(JSON.stringify(p.signatures.slice(0, v.threshold)));
+  if (core.safe_exec_calldata(JSON.stringify(p.tx), sigs) !== data) throw new Error('STALE_PROPOSAL');
+}
+
 /** 凑齐门限后由普通账户发出 execTransaction。 */
 export async function executeProposal(id: unknown, payerIndex: unknown): Promise<{ planId: string }> {
   const born = walletEpoch();
@@ -1033,10 +1110,7 @@ export async function executeProposal(id: unknown, payerIndex: unknown): Promise
   if (!p) throw new Error('UNKNOWN_PROPOSAL');
   const v = await findVault(p.vault, p.chainId);
   if (p.status !== 'collecting') throw new Error('PROPOSAL_NOT_OPEN');
-  if (p.signatures.length < v.threshold) throw new Error('NOT_ENOUGH_SIGNATURES');
-  const net = await netOf(v);
-  const nonce = wordAt(await call(net, v.address, SAFE_SEL.nonce as Hex), 0);
-  if (BigInt(p.tx.nonce) !== nonce) throw new Error('SAFE_NONCE_MISMATCH');
+  await checkExecutionIdentity(p, v, born);
   const sigs = core.safe_encode_signatures(JSON.stringify(p.signatures.slice(0, v.threshold)));
   const data = core.safe_exec_calldata(JSON.stringify(p.tx), sigs) as Hex;
   checkWallet(born);

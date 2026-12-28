@@ -247,6 +247,8 @@ export interface SafeProposal {
   unverified?: boolean;
   execTxHash?: Hex;
   execPlanId?: string;
+  execBlockNumber?: number;
+  execBlockHash?: string;
   /** 与 Safe 交易服务的同步状态（只在有官方服务的网络上） */
   service?: { synced: boolean; at: number; error?: string };
   /** 换成员提案：执行后用新成员替换旧适配器 */
@@ -271,6 +273,8 @@ export interface Execution {
   safeProposalId?: Hex;
   /** 仅供展示。执行器始终读取原始外层状态。 */
   business?: BusinessOutcome;
+  /** 仅用于本地对账，不能随业务状态直接发送给 AI。 */
+  paymentRecipient?: string;
   planId: string;
   digest: Hex;
   networkId: string;
