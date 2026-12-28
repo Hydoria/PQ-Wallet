@@ -575,3 +575,39 @@ it.each(['create', 'import', 'changePassword'])('%s 最后一笔写入中断后�
   expect(await kvGet(KV.accounts)).toEqual([{ index: 0, address: A, label: 'A' }]);
   if (!old) expect(mocks.signer).toHaveBeenLastCalledWith({ op: 'lock' });
 });
+
+it('V3.1 retains inactive records and stable BTC, Hydoria and safe paths through ten JSON restores', async () => {
+  const btc = { family: 'btc', path: 'bitcoin/0/p2tr/0', count: 20 };
+  const hydoria = { id: 'hydoria:77', kind: 'testnet', evmChainId: 77, chainDomain: 'a', protocolDomain: 'b', nativeAsset: 'c' };
+  const safe = { family: 'safe', chainId: 1, address: B, index: 4 };
+  const quarantine = { recipients: [{ address: B, label: 'inactive' }], networks: [net], safeVaults: ['inactive'], tokens: [{ symbol: 'inactive' }] };
+  await kvSet(KV.vault, 'test-vault');
+  await kvSet(KV.recoveryArchive, Buffer.from(JSON.stringify({ ...quarantine, recoveryScope: 'wallet',
+    gaps: [{ missing: 1 }], paths: [btc, safe, safe, { family: 'hydoria', ...hydoria }] })).toString('base64'));
+  for (let i = 0; i < 10; i++) {
+    await kvSet(KV.btcAddresses, { [btc.path]: Array(i === 0 ? 40 : 10).fill({}) });
+    await kvSet(KV.hydoriaNetworks, [hydoria]);
+    const file = await exportBackup();
+    const body = JSON.parse(Buffer.from(file.sealed, 'base64').toString());
+    expect(body.paths).toEqual([{ ...btc, count: 40 }, safe, { family: 'hydoria', ...hydoria }]);
+    expect(body.quarantine).toEqual(quarantine);
+    expect(body.gaps).toEqual([{ missing: 1 }]);
+    for (const s of Object.values(STORES)) await clear(s);
+    await importBackup(JSON.stringify(file), 'pw');
+    expect(await getAll(STORES.recipients)).toEqual([]);
+    expect(await kvGet(KV.tokens)).toEqual([]);
+    expect(await kvGet('safeVaults')).toBeUndefined();
+  }
+  await kvSet(KV.hydoriaNetworks, [{ ...hydoria, chainDomain: 'different' }]);
+  await expect(exportBackup()).rejects.toThrow('BACKUP_INTEGRITY');
+});
+
+it('V1 recovery stays keys-only through JSON export and restore', async () => {
+  await importBackup(await backupV1(), 'pw');
+  for (let i = 0; i < 2; i++) {
+    const file = await exportBackup();
+    expect(JSON.parse(Buffer.from(file.sealed, 'base64').toString()).recoveryScope).toBe('keys');
+    for (const s of Object.values(STORES)) await clear(s);
+    await importBackup(JSON.stringify(file), 'pw');
+  }
+});

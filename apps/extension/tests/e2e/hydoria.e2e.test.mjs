@@ -1,3 +1,4 @@
+import { roundTripPayload } from './harness.mjs';
 // Hydoria 公链端到端：真实 Chrome 加载构建产物，模拟网关用官方 SDK 核对钱包提交的每个签名帧。
 // 运行：pnpm build && node --test tests/e2e/hydoria.e2e.test.mjs
 import { test, before, after } from 'node:test';
@@ -188,6 +189,15 @@ test('H4 配置失败重试后恢复草稿，显示四个资金域余额并添�
   assert.equal(opts[0][0], 'hyd:hydoria:' + gw.pins.evmChainId);
   assert.ok(opts.some(([v, t]) => v === `eip155:${gw.pins.evmChainId}` && /EVM/.test(t)), JSON.stringify(opts));
   assert.equal(await wallet.getAttribute(tid('network'), 'data-value'), `hyd:hydoria:${gw.pins.evmChainId}`);
+});
+
+test('Hydoria identity survives binary recovery without the gateway', async () => {
+  const file = await wallet.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'exportBackup' })).result);
+  const restored = await roundTripPayload(file);
+  const pins = restored.paths.filter(x => x.family === 'hydoria');
+  assert.equal(pins.length, 1);
+  for (const field of ['evmChainId','chainDomain','protocolDomain','nativeAsset']) assert.deepEqual(pins[0][field], gw.pins[field]);
+  assert(!JSON.stringify(restored).includes(gw.url));
 });
 
 test('H5 Native 转账：确认窗口独立解码并显示金额、收款人、请求 ID；网关核对签名后执行', async () => {

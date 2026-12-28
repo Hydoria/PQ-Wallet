@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as core from '../../wasm-pkg/bindings_wasm.js';
+import { newPasswordProblem } from '../../lib/password';
 import { assessPersonal } from '../../lib/risk';
 import { utf8ToHex } from '../../lib/hex';
 
@@ -192,3 +193,25 @@ describe('WASM 核心', () => {
     expect(f.length).toBeGreaterThan(8);
   });
 });
+
+it('V3.1 checks new passwords against wallet policy but still migrates old weak JSON', () => {
+  const weak = 'a'.repeat(12);
+  for (const pw of [weak, 'Password1234!', 'abcdefghijkl', '🐋'.repeat(12), '123abc']) {
+    expect(newPasswordProblem(pw)).not.toBeNull();
+    expect(() => core.backup_convert([], TEST_MNEMONIC, pw, '', false, 'phrase', rnd(80))).toThrow(/PASSWORD/);
+  }
+  const v = core.vault_import(TEST_MNEMONIC, weak, rnd(28), ...KDF);
+  const session = core.Session.unlock(v, weak, new Uint8Array());
+  try {
+    const encoded = Buffer.from(v).toString('base64');
+    const payload = { format: 'pqw-backup', formatVersion: 2, vault: encoded, accounts: [{ index: 0, address: ANVIL0 }] };
+    const sealed = session.seal('wallet-backup-v3', '', JSON.stringify(payload), rnd(12));
+    const file = Buffer.from(JSON.stringify({ format: payload.format, formatVersion: 3, vault: encoded, sealed: Buffer.from(sealed).toString('base64') }));
+    const next = '🐋海豚ab123'.repeat(32);
+    expect(newPasswordProblem(next)).toBeNull();
+    expect(() => core.backup_convert(file, weak, next, 'note ' + weak, false, 'encrypt', rnd(80))).toThrow(/HINT/);
+    const raw = core.backup_convert(file, weak, next, '', false, 'encrypt', rnd(80));
+    expect(() => core.backup_convert(raw, next, weak, '', false, 'wallet', rnd(40))).toThrow(/PASSWORD_WEAK/);
+    expect(core.backup_convert(raw, next, PW, '', false, 'wallet', rnd(40)).length).toBeGreaterThan(0);
+  } finally { session.free(); }
+}, 30000);

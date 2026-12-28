@@ -67,7 +67,7 @@ async function initialize(vault: string, password: string, imported: boolean) {
     const { addresses } = await signer<{ addresses: string[] }>({ op: 'addresses', indices: [0] });
     if (!addresses[0]) throw new Error('NO_WALLET');
     await commitVault(undefined, {
-      [KV.vault]: vault, [KV.backupConfirmed]: imported,
+      [KV.vault]: vault, [KV.backupConfirmed]: imported, [KV.keysOnlyOrigin]: imported,
       [KV.accounts]: [{ index: 0, address: addresses[0], label: tr('账户 {0}', { 0: 1 }) }],
     });
   } catch (error) {

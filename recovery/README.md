@@ -26,8 +26,10 @@ AI data and external keys are excluded. Public network identities, token
 descriptors, recipients, multisig packages and derivation history are kept
 in an encrypted archive and carried into subsequent V3.1 exports. No
 automatic activation, balance discovery, or on-chain verification is performed.
-Retain the binary original. The legacy JSON exporter only exports the active
-wallet. Reconfigure services and independently verify recipients and signers.
+Both export formats use the same snapshot. Encrypted JSON separates inactive
+records under `quarantine` inside the sealed payload. Older readers can ignore
+this field. Retain the original and use an updated reader. Reconfigure services
+and independently verify recipients and signers.
 
 ## Build from repository root
 
@@ -85,6 +87,16 @@ exports. Adding settings to a keys-only restore does not recover missing
 history. If an older extension already discarded the original scope,
 restore from the original file to preserve it.
 
+Direct mnemonic, V1 and new or replacement keystore imports retain keys-only
+provenance. A same-wallet keystore password change preserves the existing scope.
+BTC paths keep the largest observed count. Safe paths use chain, address and
+member index. Conflicting Hydoria identities for one chain ID block export.
+
+New passwords follow the wallet policy, including checks for common passwords,
+sequences and repeated characters. Existing passwords remain readable. Both
+the CLI and browser reject public hints containing the original or new password.
+Avoid all sensitive information in hints.
+
 ## Interoperability
 
 The registered suite is 1. Revision 1 stores the library version in `app`.
@@ -102,7 +114,7 @@ sealed plaintext, 1 MiB legacy MAC input). No silent trimming to capacity.
 
 ```sh
 cargo test --locked -p pqw-backup
-node --test recovery/offline.test.mjs recovery/roundtrip.test.mjs
+PQW_TEST_CLI=1 node --test recovery/offline.test.mjs recovery/roundtrip.test.mjs
 node recovery/vector.mjs
 python3 -B recovery/reference.py
 ```

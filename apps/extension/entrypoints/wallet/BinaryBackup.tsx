@@ -10,7 +10,7 @@ export function BinaryBackup({ onDone }: { onDone?: () => void }) {
     if (!root.current) return;
     return recovery(root.current, {
       load: loadCore, zh: getLang() === 'zh',
-      snapshot: onDone ? undefined : async () => new TextEncoder().encode(JSON.stringify(await call('exportBackup', { binary: true }))),
+      snapshot: onDone ? undefined : async () => new TextEncoder().encode(JSON.stringify(await call('exportBackup'))),
       restore: onDone ? async (text, password) => {
         const result = await call('importBackup', { text, password });
         if (result.warnings.length) window.alert(result.warnings.join('\n'));

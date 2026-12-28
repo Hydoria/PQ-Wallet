@@ -103,9 +103,9 @@ fn batches() -> R<()> {
     ] {
         b.data[k] = J::Array(vec![json!("x".repeat(350)); n]);
     }
-    let raw = b.encrypt(&"🐋".repeat(256), "", false, &[9; 80])?;
+    let raw = b.encrypt(&"🐋海豚ab123".repeat(32), "", false, &[9; 80])?;
     assert!(raw.len() > 442368);
-    assert!(password(&"🐋".repeat(257)).is_err());
+    assert!(password(&("🐋海豚ab123".repeat(32) + "x")).is_err());
     Ok(())
 }
 
@@ -294,5 +294,35 @@ fn independent_recipient_account_and_safe_records() -> R<()> {
         J::Array(data["recipients"].as_array().ok_or(BAD)?[1..].to_vec())
     );
     assert_eq!(b.data["gaps"][0]["missing"], 1);
+    Ok(())
+}
+
+#[test]
+fn new_password_and_source_hint_policy() -> R<()> {
+    let b = Backup::phrase(WORDS)?;
+    for pw in [
+        "aaaaaaaaaaaa",
+        "121212121212",
+        "Password1234!",
+        "abcdefghijkl",
+        "🐋🐋🐋🐋🐋🐋🐋🐋🐋🐋🐋🐋",
+    ] {
+        assert_eq!(b.wallet(pw, &[0; 40]).err(), Some("PASSWORD_WEAK"));
+        assert_eq!(
+            b.encrypt(pw, "", false, &[0; 80]).err(),
+            Some("PASSWORD_WEAK")
+        );
+    }
+    assert_eq!(
+        b.encrypt_from(
+            PW,
+            "another-pw-6789",
+            &format!("note {PW}"),
+            false,
+            &[1; 80]
+        )
+        .err(),
+        Some("HINT")
+    );
     Ok(())
 }

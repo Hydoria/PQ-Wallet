@@ -130,6 +130,7 @@ async function doImport(text: unknown, password: unknown, currentPassword: unkno
     ...(!sameWallet && {
       [KV.accounts]: [{ index: 0, address: r.address, label: tr('账户 {0}', { 0: 1 }) }],
       [KV.backupConfirmed]: false,
+      [KV.keysOnlyOrigin]: true,
     }),
   }, replace);
   try {
