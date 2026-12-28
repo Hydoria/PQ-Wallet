@@ -3,7 +3,7 @@ import { SessionBoundary } from '@/ui/session';
 // 显示内容只来自：待签字节的解码（WASM）、本窗口重新计算的计划摘要、风险引擎与本地记录。
 // AI 或 DApp 的说明折叠显示，并标明不作为确认依据。
 import { watchBackground } from '@/ui/stale';
-import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../../ui/ui.css';
 import './confirm.css';
@@ -683,7 +683,9 @@ function MessageDetails({ v }: { v: View }) {
   );
 }
 
-function PlanConfirm({ planId }: { planId: string }) {
+type OnUnavailable = (error: unknown) => void;
+
+function PlanConfirm({ planId, unavailable }: { planId: string; unavailable: OnUnavailable }) {
   const [v, setV] = useState<View>();
   const [err, setErr] = useState<string>();
   const [acks, setAcks] = useState<Record<string, boolean>>({});
@@ -704,10 +706,13 @@ function PlanConfirm({ planId }: { planId: string }) {
 
   useEffect(() => {
     (async () => {
-      const st = await call('state');
+      const st = await call('state').catch(unavailable);
+      if (!st) return;
       if (syncPrefs(st.settings)) return;
       setHasAuth(!!st.hasAuthenticator);
-      const { plan } = await call<{ plan: Plan }>('getPlan', { planId });
+      const reply = await call<{ plan: Plan }>('getPlan', { planId }).catch(unavailable);
+      if (!reply) return;
+      const { plan } = reply;
       if (plan.status !== 'awaiting') return setErr(tr('请求已结束，请重新发起。'));
       setV(await buildView(plan, st.accounts, st.networks));
     })().catch((e) => setErr(describeError(e)));
@@ -754,7 +759,9 @@ function PlanConfirm({ planId }: { planId: string }) {
     setErr(undefined);
     try {
       const signal = lifetime.current!.signal;
-      const { plan } = await call<{ plan: Plan }>('getPlan', { planId });
+      const reply = await call<{ plan: Plan }>('getPlan', { planId }).catch(unavailable);
+      if (!reply) return;
+      const { plan } = reply;
       signal.throwIfAborted();
       if (plan.status !== 'awaiting' || plan.digest !== v.plan.digest) {
         setPassword('');
@@ -889,7 +896,7 @@ function PlanConfirm({ planId }: { planId: string }) {
   );
 }
 
-function ConnectConfirm({ id }: { id: string }) {
+function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavailable }) {
   const [info, setInfo] = useState<{ origin: string }>();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [vaults, setVaults] = useState<Vault[]>([]);
@@ -898,10 +905,12 @@ function ConnectConfirm({ id }: { id: string }) {
   const [err, setErr] = useState<string>();
   useEffect(() => {
     (async () => {
-      const r = await call('getPlan', { connect: id });
-      setInfo(r.connect);
-      const st = await call('state');
+      const r = await call('getPlan', { connect: id }).catch(unavailable);
+      if (!r) return;
+      const st = await call('state').catch(unavailable);
+      if (!st) return;
       if (syncPrefs(st.settings)) return;
+      setInfo(r.connect);
       setAccounts(st.accounts);
       const net = st.networks.find((n: Network) => n.id === st.settings.networkId);
       const list = await call<{ vaults: Vault[] }>('safeList').catch(() => ({ vaults: [] as Vault[] }));
@@ -952,17 +961,25 @@ function App() {
   const planId = params.get('plan');
   const connect = params.get('connect');
   const [ended, setEnded] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const unavailable = useCallback((error: unknown) => {
+    if (error instanceof Error && ['UNKNOWN_PLAN', 'UNKNOWN_REQUEST'].includes(error.message)) setEnded(true);
+    else setRecovering(true);
+  }, []);
   useEffect(() => {
     if (ended || (!connect && !planId)) return;
+    let disposed = false;
     let pending = false;
     const check = async () => {
       if (pending) return;
       pending = true;
       try {
         const { plan } = await call('getPlan', connect ? { connect } : { planId });
-        if (plan && ['expired', 'rejected'].includes(plan.status)) setEnded(true);
-      } catch {
-        setEnded(true);
+        if (disposed) return;
+        if (plan && (['expired', 'rejected'].includes(plan.status) || (recovering && plan.status !== 'awaiting'))) setEnded(true);
+        else if (recovering) setRecovering(false);
+      } catch (error) {
+        if (!disposed) unavailable(error);
       } finally {
         pending = false;
       }
@@ -974,14 +991,16 @@ function App() {
     window.addEventListener('focus', check);
     const timer = setInterval(check, 2000);
     return () => {
+      disposed = true;
       off();
       clearInterval(timer);
       window.removeEventListener('focus', check);
     };
-  }, [connect, planId, ended]);
+  }, [connect, planId, ended, recovering, unavailable]);
   if (ended) return <div className="page" data-testid="request-ended">{tr('请求已结束，请重新发起。')}</div>;
-  if (connect) return <ConnectConfirm id={connect} />;
-  if (planId) return <PlanConfirm planId={planId} />;
+  if (recovering) return <div className="page" role="status" data-testid="request-recovering">{tr('暂时无法核对请求，正在重试…')}</div>;
+  if (connect) return <ConnectConfirm id={connect} unavailable={unavailable} />;
+  if (planId) return <PlanConfirm planId={planId} unavailable={unavailable} />;
   return <p>{tr('无效请求')}</p>;
 }
 

@@ -1,5 +1,5 @@
 import { finishPlan } from './plan-state';
-import { walletEpoch, checkWallet } from '../lib/wallet-epoch';
+import { walletEpoch, walletSignal, checkWallet } from '../lib/wallet-epoch';
 // Hydoria 公链（原生接入）。
 // - 钱包账户 = 以太坊地址：Native/Spot/Perp/EVM 四个资金域里是同一个 20 字节账户；
 // - Native 账本控制（转账、把 HYDO 移到 Spot/Perp/EVM）由钱包对 EIP-712 Action 签名，组装成 NUP7 提交网关；
@@ -62,12 +62,12 @@ function client(n: HydoriaNetwork) {
 }
 
 /** 核对网关的链身份与网络配置一致；返回签名域。 */
-async function verifiedDomain(n: HydoriaNetwork): Promise<SigningDomainV1> {
+async function verifiedDomain(n: HydoriaNetwork, signal?: AbortSignal): Promise<SigningDomainV1> {
   const c = client(n);
   let d: { chainDomain: string; protocolDomain: string };
   let sd: SigningDomainV1;
   try {
-    [d, sd] = await Promise.all([c.domains(), c.signingDomain()]);
+    [d, sd] = await Promise.all([c.domains(signal), c.signingDomain(signal)]);
   } catch (e) {
     throw gatewayError(e);
   }
@@ -495,7 +495,7 @@ export async function approveHydoria(p: HydoriaPlan, proofJson: unknown): Promis
   }
   // 提交前先持久化已签帧：回复丢失后可以原样重发
   await saveAction(action, false, p);
-  void submitAction(action.actionId);
+  void trackAction(action, true).catch(() => {});
   return { actionId: action.actionId };
 }
 
@@ -503,7 +503,7 @@ async function actions(): Promise<HydoriaAction[]> {
   return (await kvGet<HydoriaAction[]>(KV.hydoriaActions)) ?? [];
 }
 
-export async function saveAction(a: HydoriaAction, existingOnly = false, plan?: HydoriaPlan) {
+export async function saveAction(a: HydoriaAction, existingOnly = false, plan?: HydoriaPlan, born = walletEpoch()) {
   const merge = (cur?: HydoriaAction[]) => {
     if (existingOnly && !cur?.some(x => x.actionId === a.actionId && !TERMINAL.has(x.state))) return undefined;
     const list = [a, ...(cur ?? []).filter((x) => x.actionId !== a.actionId)];
@@ -513,7 +513,7 @@ export async function saveAction(a: HydoriaAction, existingOnly = false, plan?: 
       .map(x => TERMINAL.has(x.state) ? { ...x, frame: '' } : x);
   };
   if (plan) await finishPlan(plan, 'approved', { key: KV.hydoriaActions, apply: rows => merge(rows as HydoriaAction[] | undefined) });
-  else if (!await update<HydoriaAction[] | undefined>(STORES.kv, KV.hydoriaActions, merge)) return;
+  else if (!await update<HydoriaAction[] | undefined>(STORES.kv, KV.hydoriaActions, merge, born)) return;
   chrome.runtime.sendMessage({ type: 'event', event: 'hydoria', actionId: a.actionId }).catch(() => {});
 }
 
@@ -533,50 +533,70 @@ export async function actionByPlan(planId: string): Promise<HydoriaAction | unde
 
 const TERMINAL = new Set(['executed', 'expired', 'refused']);
 
-async function submitAction(actionId: string) {
-  const a = (await actions()).find((x) => x.actionId === actionId);
-  if (!a) return;
-  const n = (await networks()).find((x) => x.id === a.networkId);
-  if (!n) return;
-  const c = client(n);
+// 短定时器用于及时刷新，持久化的下次检查时间由统一闹钟兜底。
+const tracking = new Set<string>();
+
+async function trackAction(a: HydoriaAction, submit: boolean, born = walletEpoch()) {
+  const key = born + ':' + a.actionId;
+  if (tracking.has(key) || TERMINAL.has(a.state)) return;
+  tracking.add(key);
   try {
-    if (a.chainDomain && a.chainDomain !== n.chainDomain) throw new Error('HYDORIA_PIN_MISMATCH');
-    await verifiedDomain(n);
-    const r = await c.submit(a.lane ?? 'native', hexToBytes(a.frame), undefined, true);
-    Object.assign(a, { state: r.status.state, rejected: r.status.rejected, height: r.status.height, updatedAt: Date.now() });
-  } catch (e) {
-    if (e instanceof LaneGatewayErrorV3 && e.code === 'duplicate') {
-      if (e.status) Object.assign(a, { state: e.status.state, rejected: e.status.rejected, height: e.status.height });
-    } else if (e instanceof LaneGatewayErrorV3 && !e.retryable) {
-      Object.assign(a, { state: 'refused', refusalCode: e.code, error: REFUSAL_TEXT[e.code] ?? e.code });
-    } else {
-      a.error = gatewayError(e).message;
+    const n = (await networks()).find(x => x.id === a.networkId);
+    checkWallet(born);
+    if (!n || (a.chainDomain && a.chainDomain !== n.chainDomain)) return;
+    const c = client(n);
+    // 每轮在下次闹钟前释放占用。提交超时的结果未知，下轮先查状态。
+    const signal = AbortSignal.any([walletSignal(born), AbortSignal.timeout(25_000)]);
+    try {
+      if (!submit) {
+        try {
+          const s = await c.status(a.actionId, signal);
+          Object.assign(a, { state: s.state, rejected: s.rejected, height: s.height, error: undefined });
+        } catch (e) {
+          if (!(e instanceof LaneGatewayErrorV3 && e.code === 'unknown_action')) throw e;
+          submit = true;
+        }
+      }
+      if (submit) {
+        checkWallet(born);
+        await verifiedDomain(n, signal);
+        checkWallet(born);
+        const r = await c.submit(a.lane ?? 'native', hexToBytes(a.frame), signal, true);
+        Object.assign(a, { state: r.status.state, rejected: r.status.rejected, height: r.status.height, error: undefined });
+      }
+    } catch (e) {
+      if (submit && e instanceof LaneGatewayErrorV3 && e.code === 'duplicate') {
+        if (e.status) Object.assign(a, { state: e.status.state, rejected: e.status.rejected, height: e.status.height, error: undefined });
+      } else if (submit && e instanceof LaneGatewayErrorV3 && !e.retryable) {
+        Object.assign(a, { state: 'refused', refusalCode: e.code, error: REFUSAL_TEXT[e.code] ?? e.code });
+      } else {
+        a.error = gatewayError(e).message;
+      }
     }
+    checkWallet(born);
     a.updatedAt = Date.now();
+    if (TERMINAL.has(a.state)) {
+      delete a.nextCheckAt;
+      delete a.retryCount;
+    } else {
+      a.retryCount = (a.retryCount ?? 0) + 1;
+      a.nextCheckAt = a.updatedAt + Math.min(1000 * 2 ** Math.min(a.retryCount - 1, 4), 15000);
+    }
+    await saveAction(a, true, undefined, born);
+    if (a.nextCheckAt && (a.retryCount ?? 0) <= 5) {
+      setTimeout(() => {
+        if (born === walletEpoch()) void resumeHydoria(a.actionId).catch(() => {});
+      }, Math.max(0, a.nextCheckAt - Date.now()));
+    }
+  } finally {
+    tracking.delete(key);
   }
-  await saveAction(a, true);
-  if (!TERMINAL.has(a.state)) setTimeout(() => void followAction(actionId, 0), 1000);
 }
 
-/** 跟踪状态直到执行或过期；网关不认识（重启、换节点）时原样重发同一帧。 */
-async function followAction(actionId: string, round: number) {
-  const a = (await actions()).find((x) => x.actionId === actionId);
-  if (!a || TERMINAL.has(a.state)) return;
-  const n = (await networks()).find((x) => x.id === a.networkId);
-  if (!n) return;
-  try {
-    const s = await client(n).status(actionId);
-    Object.assign(a, { state: s.state, rejected: s.rejected, height: s.height, updatedAt: Date.now(), error: undefined });
-    await saveAction(a, true);
-  } catch (e) {
-    if (e instanceof LaneGatewayErrorV3 && e.code === 'unknown_action') return void submitAction(actionId);
-  }
-  if (!TERMINAL.has(a.state) && round < 60) setTimeout(() => void followAction(actionId, round + 1), Math.min(1000 * 2 ** Math.min(round, 4), 15_000));
-}
-
-/** 启动时恢复未完成的请求（浏览器重启、Service Worker 休眠后）。 */
-export async function resumeHydoria() {
-  for (const a of await actions()) if (!TERMINAL.has(a.state)) void followAction(a.actionId, 0);
+export async function resumeHydoria(only?: string) {
+  const born = walletEpoch();
+  const due = (await actions()).filter(a => (!only || only === a.actionId) && !TERMINAL.has(a.state) && (a.nextCheckAt ?? 0) <= Date.now());
+  await Promise.allSettled(due.map(a => trackAction(a, false, born)));
 }
 
 export { formatUnits as formatHydo };

@@ -62,6 +62,8 @@ export interface Simulation {
 }
 
 export interface PlanBase {
+  endReason?: string;
+  endedAt?: number;
   planId: string;
   revision: number;
   networkId: string;
@@ -167,6 +169,8 @@ export interface HydoriaPlan extends PlanBase {
 
 /** 已提交的 Hydoria 原生请求（保存在 KV.hydoriaActions，保留所有待处理记录及最近 200 条终态记录）。 */
 export interface HydoriaAction {
+  nextCheckAt?: number;
+  retryCount?: number;
   operation?: import('./hydoria').HydoriaOp;
   refusalCode?: string;
   lane?: 'spot' | 'perp';

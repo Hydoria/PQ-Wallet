@@ -218,8 +218,9 @@ export default defineBackground(() => {
   });
   async function pollPending() {
     await ready();
-    await plans.sweepPlans();
-    void resumeSafeExecutions().catch(() => {});
+    await Promise.allSettled([plans.sweepPlans(), resumeSafeExecutions(), resumeHydoria(), pollTransfers()]);
+  }
+  async function pollTransfers() {
     // 定时器唤醒时没有经过 handle：这里也按设置取语言（交易后总结里的文字）
     setLang(resolveLang((await getSettings()).language));
     const pending = (await getAll<Execution>(STORES.executions)).some((e) => ['signed', 'submitted', 'unknown', 'included'].includes(e.status));
@@ -232,7 +233,6 @@ export default defineBackground(() => {
   void chrome.action?.setBadgeText({ text: '' });
   void pollPending().catch(() => {});
   void pruneHistory().catch(() => undefined);
-  void resumeHydoria().catch(() => undefined);
 
   chrome.runtime.onInstalled.addListener((d) => {
     if (d.reason === 'install') void chrome.tabs.create({ url: chrome.runtime.getURL('/wallet.html') });

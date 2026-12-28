@@ -245,7 +245,7 @@ export async function openConfirm(plan: Plan, born: number): Promise<{ done: Pro
       void done.catch(() => {});
     });
   } catch (error) {
-    await reject(planId, 'CONNECTION_CHANGED').catch(() => {});
+    await reject(planId, (error as Error).message === 'LOCKED' ? 'LOCKED' : 'CONNECTION_CHANGED').catch(() => {});
     throw error;
   }
   const cancel = () => {
@@ -308,7 +308,7 @@ export async function reject(planId: string, reason = 'USER_REJECTED'): Promise<
 
 async function cancelPlan(p: Plan, reason: string) {
   const { planId } = p;
-  await finishPlan(p, reason === 'PLAN_EXPIRED' ? 'expired' : 'rejected');
+  await finishPlan(p, reason === 'PLAN_EXPIRED' ? 'expired' : 'rejected', undefined, reason);
   waiters.get(planId)?.reject(new Error(reason));
   waiters.delete(planId);
   void chrome.runtime.sendMessage({ type: 'event', event: 'planClosed', planId, reason }).catch(() => {});
@@ -462,11 +462,14 @@ export async function authenticatorOptions() {
 }
 
 /** 计划的结果（供 AI 对话显示）：只返回状态与交易哈希，不含计划内容。 */
-export async function planOutcome(planId: unknown): Promise<{ status: string; txHash?: string; execStatus?: string }> {
+export async function planOutcome(planId: unknown): Promise<{ status: string; txHash?: string; execStatus?: string; endReason?: string; endedAt?: number }> {
   if (typeof planId !== 'string') throw new Error('UNKNOWN_PLAN');
   let p = await get<Plan>(STORES.plans, planId);
   if (!p) return { status: 'unknown' };
   if (p.status === 'awaiting' && nowSec() >= p.expiresAt) p = await currentPlan(planId);
+  if (p.status === 'rejected' || p.status === 'expired') {
+    return { status: p.status, endReason: p.endReason, endedAt: p.endedAt };
+  }
   if (p.kind === 'hydoria-native') {
     const a = await actionByPlan(planId);
     const map: Record<string, string> = { pending: 'submitted', accepted: 'submitted', certified: 'submitted', ordered: 'included', executed: a?.rejected ? 'failed' : 'finalized', expired: 'dropped', refused: 'failed' };

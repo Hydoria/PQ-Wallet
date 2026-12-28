@@ -274,6 +274,12 @@ export const EN_SAFETY: Record<string, string> = {
   '也可选择 {length} 个保险箱。': 'You can also choose from {length} vault(s).',
   '网站发起的交易会转为待签提案，需 {0} 人签名。不支持消息签名。': 'Transactions from the site become pending proposals that need {0} signatures. Message signing is not supported.',
   '连接': 'Connect',
+  '暂时无法核对请求，正在重试…': 'Unable to verify this request. Retrying…',
+  '钱包后台已重启，请重新发起交易。': 'The wallet restarted. Start the transaction again.',
+  '网站授权已变更，交易已取消。': 'Site permissions changed. The transaction was canceled.',
+  '钱包会话已结束，交易已取消。': 'Your wallet session ended. The transaction was canceled.',
+  '你已拒绝这笔交易。': 'You rejected this transaction.',
+  '确认窗口已关闭，交易已取消。': 'The confirmation window closed. The transaction was canceled.',
   '请求已结束，请重新发起。': 'This request has ended. Start a new request.',
   '无效请求': 'Invalid request',
   // ---- vault (SafeView) ----
