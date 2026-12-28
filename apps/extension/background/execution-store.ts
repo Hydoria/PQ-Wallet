@@ -5,9 +5,12 @@ import type { Execution } from '../lib/types';
 // 防止重置、替换或并发轮询后把旧快照写回。
 export async function saveExecution(e: Execution, patch: Partial<Execution>): Promise<boolean> {
   const next = await update<Execution | undefined>(STORES.executions, e.planId, current => {
-    if (!current || current.txHash !== e.txHash || current.status !== e.status ||
+    if (!current || current.txHash !== e.txHash || current.raw !== e.raw || current.status !== e.status ||
+        current.chainId !== e.chainId || current.networkId !== e.networkId || current.safeProposalId !== e.safeProposalId ||
+        current.blockNumber !== e.blockNumber || current.replacementBlockNumber !== e.replacementBlockNumber ||
         current.updatedAt !== e.updatedAt || current.hold !== e.hold || current.blockHash !== e.blockHash ||
-        current.finalityCheck !== e.finalityCheck || current.reviewedAt !== e.reviewedAt) return undefined;
+        current.finalityCheck !== e.finalityCheck || current.reviewedAt !== e.reviewedAt ||
+        current.replacementHash !== e.replacementHash || current.replacementBlockHash !== e.replacementBlockHash) return undefined;
     const reviewOnly = patch.reviewedAt !== undefined || patch.finalityCheck === 'checked';
     const row = { ...current, ...patch, updatedAt: reviewOnly ? current.updatedAt : Date.now() };
     if (row.chain !== 'btc' && ['finalized', 'failed', 'dropped'].includes(row.status)) {

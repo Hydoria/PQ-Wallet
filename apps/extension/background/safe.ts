@@ -1,5 +1,6 @@
+import { receiptEvidence } from '../lib/receipt-evidence';
 import { safePayment } from '../lib/payment-evidence';
-import { attemptFor, blocksRetry, type ExecutionAttempt } from '../lib/execution-state';
+import { attemptFor, blocksRetry, executionState, type ExecutionAttempt } from '../lib/execution-state';
 import { saveExecution } from './execution-store';
 import { matchesExecution } from './business-outcome';
 import { canonicalHash, chainSnapshot, receiptState, snapshotRead, coolDown, verifySnapshot, type ChainSnapshot } from './finality';
@@ -509,22 +510,9 @@ async function syncThreshold(v: Vault, net: Network, born: number) {
   await syncIdentityThreshold(v, t, born);
 }
 
-// Safe v1.4.1 ExecutionSuccess(bytes32,uint256) / ExecutionFailure(bytes32,uint256)。
-// 只认本保险箱、本次外层交易、同一 safeTxHash 的日志。
-const SUCCESS = '0x442e715f626346e8c54381002da614f62bee8d27386535b2521ec8540898556e';
-const FAILURE = '0x23428b18acfb3ea64b08dc0c1d296ea9c09702c09083ca5272e64d115b687d23';
-
 function safeOutcome(p: SafeProposal, receipt: rpc.Receipt | null) {
-  if (!p.execTxHash || !receipt || receipt.transactionHash?.toLowerCase() !== p.execTxHash.toLowerCase()) return;
-  if (receipt.status === '0x0') return 'failed';
-  if (receipt.status !== '0x1') return;
-  for (const log of receipt.logs ?? []) {
-    if (!sameAddress(log.address, p.vault)) continue;
-    const hash = log.topics[1] ?? log.data.slice(0, 66);
-    if (hash.toLowerCase() !== p.id.toLowerCase()) continue;
-    if (log.topics[0]?.toLowerCase() === SUCCESS) return 'executed';
-    if (log.topics[0]?.toLowerCase() === FAILURE) return 'failed';
-  }
+  if (!receipt || !p.execTxHash) return;
+  return receiptEvidence(receipt, p.execTxHash).outcome(p.vault, p.id);
 }
 
 // 重启时只查询有未决执行的保险箱。复用回执核验，不重发交易。
@@ -563,20 +551,25 @@ async function reopenEvidence(p: SafeProposal, outer: Execution, born: number) {
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction([STORES.kv, STORES.executions], 'readwrite', { durability: 'strict' });
     const kv = tx.objectStore(STORES.kv);
-    const current = tx.objectStore(STORES.executions).get(outer.planId);
+    const current = tx.objectStore(STORES.executions).getAll();
     const read = kv.get(PROPOSALS);
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error ?? new Error('STALE_PROPOSAL'));
     read.onsuccess = () => {
       const rows: SafeProposal[] = read.result ?? [];
       const row = rows.find(x => x.id === p.id);
-      const e: Execution | undefined = current.result;
+      const attempts: Execution[] = current.result;
+      const e = attempts.find(a => a.planId === outer.planId);
       if (born !== walletEpoch() || !row || !e || e.status !== outer.status || e.finalityCheck === 'conflict' ||
           e.txHash !== outer.txHash || e.blockHash !== outer.blockHash || e.blockNumber !== outer.blockNumber ||
           row.chainId !== p.chainId || !sameAddress(row.vault, p.vault)) return tx.abort();
       const restore = row.execPlanId !== p.execPlanId;
       if (restore) {
-        if (!attemptFor(e, row) || e.status !== 'finalized' || row.status === 'executed' && !row.unverified) return tx.abort();
+        const previous = attempts.find(a => a.planId === row.execPlanId);
+        if (!attemptFor(e, row) || e.status !== 'finalized' ||
+            (row.status === 'executed' && !row.unverified && (!previous || !attemptFor(previous, row) ||
+              previous.txHash !== row.execTxHash || blocksRetry(previous)))) return tx.abort();
+        delete row.execPayment;
         row.execPlanId = e.planId;
         row.execTxHash = e.txHash;
         delete row.execBlockHash;
@@ -673,7 +666,7 @@ export async function refreshProposals(v: Vault, net: Network, nonce?: bigint, b
         await saveProposal(p, born, false, expectedTx);
       }
     } else if (p.status === 'executing' && p.execTxHash) {
-      if (receipt?.status === '0x0' || (!receipt && outer?.status === 'dropped' && outer.chainId === p.chainId &&
+      if (receipt?.status === '0x0' || (!receipt && outer && executionState(outer).status === 'dropped' && outer.chainId === p.chainId &&
           outer.txHash === p.execTxHash && outer.safeProposalId === p.id)) {
         p.status = 'collecting';
         delete p.unverified;
@@ -852,6 +845,7 @@ export async function signProposal(id: unknown, source: RequestSource = { kind: 
   if (!mine.length) throw new Error('NOT_A_MEMBER');
   const me = mine.find((m) => !p.signatures.some((s) => sameAddress(s.owner, m.adapter)));
   if (!me) throw new Error('ALREADY_SIGNED');
+  await ownerAuthority(p, v, born);
   return withPendingSlot(source, async () => {
     const core = await loadCore();
     const planId = crypto.randomUUID();
@@ -889,13 +883,21 @@ export async function signProposal(id: unknown, source: RequestSource = { kind: 
 
 /** 确认窗口批准后：签名器核验批准并签名，签名经链上 isValidSignature 验证后加入提案。 */
 export async function approveSafe(p: SafeOwnerPlan, proof: object): Promise<{ signature: Hex }> {
-  const approval = { planId: p.planId, planRevision: p.revision, planDigest: p.digest, chainId: p.chainId, maxFeeWei: '0', expiresAt: p.expiresAt, proof };
-  const plan = { planId: p.planId, revision: p.revision, chainId: p.chainId, safe: p.safe, ownerIndex: p.ownerIndex, hybrid: p.hybrid, tx: p.tx, expiresAt: p.expiresAt, policyVersion: p.policyVersion };
-  const r = await signer<{ signature: Hex; authRecord: string }>({ op: 'signSafe', plan, approval, now: nowSec() });
-  if (r.authRecord) await kvSet(KV.authenticator, r.authRecord);
+  const born = walletEpoch();
   const v = await findVault(p.safe, p.chainId);
   const me = v.members.find((m) => m.ownerIndex === p.ownerIndex);
   if (!me) throw new Error('NOT_A_MEMBER');
+  const proposal = (await proposals()).find(x => x.id === p.proposalId);
+  if (!proposal || proposal.id !== p.safeTxHash || me.hybrid !== p.hybrid ||
+      JSON.stringify(proposal.tx) !== JSON.stringify(p.tx)) throw new Error('STALE_PROPOSAL');
+  await ownerAuthority(proposal, v, born);
+  checkWallet(born);
+  const approval = { planId: p.planId, planRevision: p.revision, planDigest: p.digest, chainId: p.chainId, maxFeeWei: '0', expiresAt: p.expiresAt, proof };
+  const plan = { planId: p.planId, revision: p.revision, chainId: p.chainId, safe: p.safe, ownerIndex: p.ownerIndex, hybrid: p.hybrid, tx: p.tx, expiresAt: p.expiresAt, policyVersion: p.policyVersion };
+  const r = await signer<{ signature: Hex; authRecord: string }>({ op: 'signSafe', plan, approval, now: nowSec() });
+  checkWallet(born);
+  if (r.authRecord) await kvSet(KV.authenticator, r.authRecord);
+  checkWallet(born);
   await addSignature(p.proposalId, me.adapter, r.signature, p);
   return { signature: r.signature };
 }
@@ -905,16 +907,17 @@ async function addSignature(id: Hex, owner: string, signature: Hex, plan?: SafeO
   const p = (await proposals()).find((x) => x.id === id);
   if (!p) throw new Error('UNKNOWN_PROPOSAL');
   const v = await findVault(p.vault, p.chainId);
-  let adapter = v.members.find((x) => sameAddress(x.adapter, owner))?.adapter;
-  // 本机记录落后于链上（其他成员执行了换人或轮换密钥）：以链上 getOwners 为准，签名照样经链上验证
-  if (!adapter && (await chainOwners(v)).some((o) => sameAddress(o, owner))) adapter = (await loadCore()).evm_checksum_address(owner);
+  const adapter = v.members.find(x => sameAddress(x.adapter, owner))?.adapter;
   if (!adapter) throw new Error('NOT_A_MEMBER');
-  if (!(await verifyOnChain(v, adapter, id, signature))) throw new Error('SIGNATURE_INVALID');
+  const data = (await loadCore()).safe_is_valid_signature_calldata(id, signature) as Hex;
+  await ownerAuthority(p, v, born, { adapter, data });
   checkWallet(born);
   const merge = (all: SafeProposal[] = []) => {
     const current = all.find(x => x.id === id);
     if (!current) throw new Error('UNKNOWN_PROPOSAL');
     if (current.status !== 'collecting') throw new Error('PROPOSAL_NOT_OPEN');
+    if (current.chainId !== p.chainId || !sameAddress(current.vault, p.vault) ||
+        JSON.stringify(current.tx) !== JSON.stringify(p.tx)) throw new Error('STALE_PROPOSAL');
     if (!current.signatures.some(s => sameAddress(s.owner, owner))) {
       current.signatures.push({ owner: adapter, signature });
       if (current.service) current.service.synced = false;
@@ -984,7 +987,7 @@ async function syncService(v: Vault, nonce: bigint, born: number) {
     }
     for (const s of r.signatures) {
       if (p.signatures.some((x) => sameAddress(x.owner, s.owner))) continue;
-      if (!v.members.some((m) => sameAddress(m.adapter, s.owner)) && !(await chainOwners(v)).some((o) => sameAddress(o, s.owner))) continue;
+      if (!v.members.some(m => sameAddress(m.adapter, s.owner))) continue;
       checkWallet(born);
       await addSignature(id, s.owner, s.signature).catch(() => undefined); // 链上验证不过的签名直接丢弃
       p = (await proposals()).find((x) => x.id === id)!;
@@ -1013,19 +1016,40 @@ async function serviceInfo(v: Vault) {
   return { supported: hasService(v.chainId), enabled: await serviceOn(v), webUrl: safeWebUrl(v.chainId, v.address), queueUrl: safeQueueUrl(v.chainId, v.address), membersUrl: safeMembersUrl(v.chainId, v.address) };
 }
 
-/** 链上验活：eth_call 适配器 isValidSignature(safeTxHash, sig)。 */
 async function chainOwners(v: Vault): Promise<string[]> {
   return addressArray(await call(await netOf(v), v.address, SAFE_SEL.getOwners as Hex));
 }
 
-async function verifyOnChain(v: Vault, adapter: string, hash: Hex, sig: Hex): Promise<boolean> {
+async function currentAuthority(snapshot: ChainSnapshot, p: SafeProposal, v: Vault, owners: string[], threshold: number,
+    born: number, queued: boolean, verify?: { adapter: string; data: Hex }) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const stable = await snapshotRead(snapshot, async () => {
+      const head = await rpc.blockNumber(snapshot.net);
+      if (head < snapshot.head) throw new Error('CHAIN_REORG');
+      const hash = await canonicalHash(snapshot.net, head);
+      const [members, limit, nonce] = await Promise.all([SAFE_SEL.getOwners, SAFE_SEL.getThreshold, SAFE_SEL.nonce]
+        .map(data => snapshotCall(snapshot, v.address, data as Hex, toQuantity(head))));
+      if (!sameSet(owners, addressArray(members!)) || wordAt(limit!, 0) !== BigInt(threshold)) throw new Error('OWNERS_MISMATCH');
+      const spent = wordAt(nonce!, 0);
+      if (queued ? BigInt(p.tx.nonce) < spent : BigInt(p.tx.nonce) !== spent) throw new Error('SAFE_NONCE_MISMATCH');
+      if (verify && !isMagic(await snapshotCall(snapshot, verify.adapter, verify.data, toQuantity(head)))) throw new Error('SIGNATURE_INVALID');
+      if (await canonicalHash(snapshot.net, head) !== hash) throw new Error('CHAIN_REORG');
+      return await rpc.blockNumber(snapshot.net) === head;
+    });
+    if (stable) break;
+    if (attempt === 1) throw new Error('CHAIN_REORG');
+  }
+  checkWallet(born);
+}
+
+async function ownerAuthority(p: SafeProposal, v: Vault, born: number, verify?: { adapter: string; data: Hex }) {
+  if (p.status !== 'collecting') throw new Error('PROPOSAL_NOT_OPEN');
   const core = await loadCore();
   const net = await netOf(v);
-  try {
-    return isMagic(await call(net, adapter, core.safe_is_valid_signature_calldata(hash, sig) as Hex));
-  } catch {
-    return false;
-  }
+  if (net.chainId !== v.chainId || p.chainId !== v.chainId || !sameAddress(p.vault, v.address) ||
+      core.safe_tx_hash(BigInt(v.chainId), v.address, JSON.stringify(p.tx)).toLowerCase() !== p.id.toLowerCase()) throw new Error('STALE_PROPOSAL');
+  const snapshot = await chainSnapshot(net);
+  await currentAuthority(snapshot, p, v, v.members.map(m => m.adapter), v.threshold, born, true, verify);
 }
 
 /** 导出待签包（文本）：保险箱成员表、Safe 交易、已有签名。 */
@@ -1172,8 +1196,8 @@ function memberSignatures(p: SafeProposal, owners: string[]) {
   return p.signatures.filter(s => isEvmAddress(s.owner) && isHex(s.signature) && allowed.delete(s.owner.toLowerCase()));
 }
 
-async function safeAuthorization(p: SafeProposal, v: Vault, born: number): Promise<SafeAuthorization> {
-  if ((await getAll<Execution>(STORES.executions)).some(e => attemptFor(e, p) && blocksRetry(e))) throw new Error('PROPOSAL_NOT_OPEN');
+async function safeAuthorization(p: SafeProposal, v: Vault, born: number, current?: string): Promise<SafeAuthorization> {
+  if ((await getAll<Execution>(STORES.executions)).some(e => e.planId !== current && attemptFor(e, p) && blocksRetry(e))) throw new Error('PROPOSAL_NOT_OPEN');
   const net = await netOf(v);
   if (net.chainId !== v.chainId) throw new Error('CHAIN_ID_MISMATCH');
   const { snapshot, owners, threshold } = await confirmedVaultIdentity(net, v.address);
@@ -1202,31 +1226,17 @@ async function safeAuthorization(p: SafeProposal, v: Vault, born: number): Promi
   checkWallet(born);
   if (signatures.length < threshold) throw new Error('SIGNATURE_INVALID');
   // ERC-1271 验签可能耗时。对同一最新区块复读授权，并确认读取期间头部未被替换。
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const stable = await snapshotRead(snapshot, async () => {
-      const head = await rpc.blockNumber(snapshot.net);
-      if (head < snapshot.head) throw new Error('CHAIN_REORG');
-      const hash = await canonicalHash(snapshot.net, head);
-      const [members, limit, nonce] = await Promise.all([SAFE_SEL.getOwners, SAFE_SEL.getThreshold, SAFE_SEL.nonce]
-        .map(data => snapshotCall(snapshot, v.address, data as Hex, toQuantity(head))));
-      if (await canonicalHash(snapshot.net, head) !== hash) throw new Error('CHAIN_REORG');
-      if (!sameSet(owners, addressArray(members!)) || wordAt(limit!, 0) !== BigInt(threshold)) throw new Error('OWNERS_MISMATCH');
-      if (BigInt(p.tx.nonce) !== wordAt(nonce!, 0)) throw new Error('SAFE_NONCE_MISMATCH');
-      return await rpc.blockNumber(snapshot.net) === head;
-    });
-    if (stable) break;
-    if (attempt === 1) throw new Error('CHAIN_REORG');
-  }
-  checkWallet(born);
+  await currentAuthority(snapshot, p, v, owners, threshold, born, false);
   return { threshold, signatures };
 }
 
-export async function validateSafePayment(id: Hex, to: string, chainId: number, data: Hex) {
+export async function validateSafePayment(id: Hex, to: string, chainId: number, data: Hex, current?: Execution) {
   const born = walletEpoch();
   const p = (await proposals()).find(x => x.id === id && x.chainId === chainId && sameAddress(x.vault, to));
-  if (!p || p.status !== 'collecting') throw new Error('PROPOSAL_NOT_OPEN');
+  if (!p || (current ? p.status !== 'executing' || p.unverified || p.execPlanId !== current.planId ||
+      p.execTxHash !== current.txHash : p.status !== 'collecting')) throw new Error('PROPOSAL_NOT_OPEN');
   const v = await findVault(to, chainId);
-  const auth = await safeAuthorization(p, v, born);
+  const auth = await safeAuthorization(p, v, born, current?.planId);
   const core = await loadCore();
   const sigs = core.safe_encode_signatures(JSON.stringify(auth.signatures));
   if (core.safe_exec_calldata(JSON.stringify(p.tx), sigs) !== data) throw new Error('STALE_PROPOSAL');

@@ -1,3 +1,4 @@
+import { isHex } from './hex';
 import type { Execution, SafeProposal } from './types';
 
 export interface ExecutionState {
@@ -8,7 +9,9 @@ export interface ExecutionState {
 
 // 隔离只改变对外状态。即使视图为 unknown，也没有重播权限。
 export function executionState(e: Execution): ExecutionState {
-  const conflict = e.finalityCheck === 'conflict';
+  const conflict = e.finalityCheck === 'conflict' || (e.chain !== 'btc' && e.status === 'dropped' &&
+    (!isHex(e.replacementHash, 32) || e.replacementHash.toLowerCase() === e.txHash.toLowerCase() ||
+      !isHex(e.replacementBlockHash, 32) || !Number.isSafeInteger(e.replacementBlockNumber) || e.replacementBlockNumber! < 0));
   const status = conflict ? 'unknown' : e.status;
   const holdsNonce = ['signed', 'submitted', 'unknown', 'included'].includes(status);
   return { status, holdsNonce, canBroadcast: !conflict && holdsNonce && status !== 'included' && e.raw !== '0x' };
