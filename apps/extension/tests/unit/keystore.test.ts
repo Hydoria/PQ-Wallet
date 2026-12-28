@@ -182,3 +182,21 @@ it('核验期间本机密钥库发生变化，导入不能覆盖新版本', asyn
   expect(await kvGet(KV.vault)).toBe('newer');
   expect(await kvGet(KV.accounts)).toEqual([{ index: 0, address: A, label: 'Mine' }]);
 });
+
+it('密钥库替换已提交但自动解锁失败时返回成功并提示重新解锁', async () => {
+  const text = await exportedOther();
+  const signer = mocks.signer.getMockImplementation()!;
+  mocks.signer.mockImplementation(async m => {
+    if (m.op === 'unlock') throw new Error('WORKER_UNAVAILABLE');
+    return signer(m);
+  });
+  const sendMessage = vi.fn(async () => {});
+  vi.stubGlobal('chrome', { runtime: { sendMessage } });
+  try {
+    const result = await importKeystore(text, 'pw-b-correct', 'pw-a-correct');
+    expect(result).toMatchObject({ address: B, replaced: true, needsUnlock: true });
+    expect(sendMessage).toHaveBeenCalledWith({ type: 'event', event: 'walletReplaced', needsUnlock: true });
+    expect(await kvGet(KV.vault)).toBe('VaultB');
+    expect(session).toBeNull();
+  } finally { vi.unstubAllGlobals(); }
+});

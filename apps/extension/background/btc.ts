@@ -1,3 +1,4 @@
+import { saveExecution as save } from './execution-store';
 // Bitcoin（X7，ADR-009）：Esplora 查询、地址发现（间隔上限 20）、选币、计划构建、签名后广播与状态跟踪。
 // 地址默认 P2WPKH（花费前不暴露公钥）；P2TR 在链上暴露公钥，界面标注。金额一律用聪（bigint / 十进制字符串）。
 import { b64, fromB64 } from '../lib/hex';
@@ -33,12 +34,17 @@ export async function btcConfig(): Promise<BtcConfig> {
   return (await kvGet<BtcConfig>(KV.btcConfig)) ?? { network: 'bitcoin', esploraUrl: DEFAULT_ESPLORA.bitcoin };
 }
 
-export async function setBtcConfig(c: Record<string, unknown>): Promise<BtcConfig> {
+export function parseBtcConfig(c: Record<string, unknown>): BtcConfig {
   const network = ['bitcoin', 'testnet', 'signet', 'regtest'].includes(c.network as string) ? (c.network as BtcNetworkName) : null;
   if (!network) throw new Error('BTC_NETWORK');
   const esploraUrl = String(c.esploraUrl || DEFAULT_ESPLORA[network]).replace(/\/+$/, '');
   if (!rpcUrlAllowed(esploraUrl)) throw new Error('RPC_URL_NOT_ALLOWED');
-  const cfg = { network, esploraUrl };
+  return { network, esploraUrl };
+}
+
+export async function setBtcConfig(c: Record<string, unknown>): Promise<BtcConfig> {
+  const cfg = parseBtcConfig(c);
+  const { network, esploraUrl } = cfg;
   await kvSet(KV.btcConfig, cfg);
   await audit('wallet-ui', 'setBtcConfig', `${network} ${esploraUrl}`);
   return cfg;
@@ -422,14 +428,24 @@ export async function btcReadSigned(planId: string) {
 
 /** 广播此前只签名未广播（导入 PSBT 时选择）的交易。 */
 export async function btcBroadcast(planId: string): Promise<void> {
-  const e = await get<Execution>(STORES.executions, planId);
-  if (!e || e.chain !== 'btc' || e.status !== 'signed') throw new Error('NOT_BROADCASTABLE');
-  const epoch = walletEpoch();
-  const signed = await openHold(e);
-  if (epoch !== walletEpoch()) throw new Error('LOCKED');
-  await save(e, { ...signed, sealedHold: undefined, hold: false });
-  await audit('wallet-ui', 'btcBroadcast', planId);
-  await submitBtc(planId);
+  await navigator.locks.request(`btc-broadcast:${planId}`, async () => {
+    const epoch = walletEpoch();
+    const e = await get<Execution>(STORES.executions, planId);
+    if (!e || e.chain !== 'btc' || e.status !== 'signed' || !e.hold) throw new Error('NOT_BROADCASTABLE');
+    const cfg = await btcConfig();
+    if (`btc:${cfg.network}` !== e.networkId) throw new Error('BTC_NETWORK_CHANGED');
+    const signed = await openHold(e);
+    const current = await btcConfig();
+    if (epoch !== walletEpoch()) throw new Error('WALLET_CHANGED');
+    if (cfg.network !== current.network || cfg.esploraUrl !== current.esploraUrl) throw new Error('BTC_NETWORK_CHANGED');
+    // 只有节点确认收到了对应交易才解除 hold，失败时仍须用户明确重试。
+    const txid = await esplora<string>(cfg, '/tx', { method: 'POST', body: signed.raw.slice(2), headers: { 'content-type': 'text/plain' } });
+    if (String(txid).trim() !== e.txHash) throw new Error('BTC_TXID_MISMATCH');
+    if (!await save(e, { ...signed, sealedHold: undefined, hold: false, status: 'submitted', attempts: e.attempts + 1 })) return;
+    clearBtcOverviewCache();
+    followBtc(planId);
+    await audit('wallet-ui', 'btcBroadcast', planId).catch(() => {});
+  });
 }
 
 export async function approveBtc(p: BtcPlan, proof: object): Promise<{ txid: string }> {
@@ -472,20 +488,6 @@ export async function approveBtc(p: BtcPlan, proof: object): Promise<{ txid: str
 // ---------------------------------------------------------------------------
 // 广播与状态
 // ---------------------------------------------------------------------------
-
-function notify(planId: string) {
-  chrome.runtime.sendMessage({ type: 'event', event: 'execution', planId }).catch(() => {});
-}
-
-async function save(e: Execution, patch: Partial<Execution>) {
-  Object.assign(e, patch, { updatedAt: Date.now() });
-  if (!e.hold && ['finalized', 'failed', 'dropped'].includes(e.status)) {
-    e.raw = '0x';
-    delete e.signedPsbt;
-  }
-  await put(STORES.executions, e);
-  notify(e.planId);
-}
 
 export async function submitBtc(planId: string): Promise<void> {
   const e = await get<Execution>(STORES.executions, planId);

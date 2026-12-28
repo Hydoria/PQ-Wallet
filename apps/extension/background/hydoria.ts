@@ -493,15 +493,16 @@ async function actions(): Promise<HydoriaAction[]> {
   return (await kvGet<HydoriaAction[]>(KV.hydoriaActions)) ?? [];
 }
 
-export async function saveAction(a: HydoriaAction) {
-  await update<HydoriaAction[]>(STORES.kv, KV.hydoriaActions, (cur) => {
+export async function saveAction(a: HydoriaAction, existingOnly = false) {
+  const saved = await update<HydoriaAction[] | undefined>(STORES.kv, KV.hydoriaActions, (cur) => {
+    if (existingOnly && !cur?.some(x => x.actionId === a.actionId && !TERMINAL.has(x.state))) return undefined;
     const list = [a, ...(cur ?? []).filter((x) => x.actionId !== a.actionId)];
     // 历史上限只淘汰终态记录，待恢复的已签帧不能被截掉。
     let completed = 0;
     return list.filter((x) => !TERMINAL.has(x.state) || completed++ < 200)
       .map(x => TERMINAL.has(x.state) ? { ...x, frame: '' } : x);
   });
-  chrome.runtime.sendMessage({ type: 'event', event: 'hydoria', actionId: a.actionId }).catch(() => {});
+  if (saved) chrome.runtime.sendMessage({ type: 'event', event: 'hydoria', actionId: a.actionId }).catch(() => {});
 }
 
 export async function hydoriaHistory(networkId?: string): Promise<HydoriaAction[]> {
@@ -541,7 +542,7 @@ async function submitAction(actionId: string) {
     }
     a.updatedAt = Date.now();
   }
-  await saveAction(a);
+  await saveAction(a, true);
   if (!TERMINAL.has(a.state)) setTimeout(() => void followAction(actionId, 0), 1000);
 }
 
@@ -554,7 +555,7 @@ async function followAction(actionId: string, round: number) {
   try {
     const s = await client(n).status(actionId);
     Object.assign(a, { state: s.state, rejected: s.rejected, height: s.height, updatedAt: Date.now(), error: undefined });
-    await saveAction(a);
+    await saveAction(a, true);
   } catch (e) {
     if (e instanceof LaneGatewayErrorV3 && e.code === 'unknown_action') return void submitAction(actionId);
   }

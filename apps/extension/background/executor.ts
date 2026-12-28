@@ -1,6 +1,7 @@
+import { saveExecution as save } from './execution-store';
 // 执行状态机（架构 §9）：广播前已持久化；超时进入 unknown，先查链再决定重播同一笔交易；
 // 不因重试创建新付款（只会重播同一份已签字节）。
-import { STORES, audit, get, getAll, put } from '../lib/db';
+import { STORES, audit, get, getAll } from '../lib/db';
 import { quantity, type Hex } from '../lib/hex';
 import * as rpc from '../lib/rpc';
 import type { Execution } from '../lib/types';
@@ -11,16 +12,6 @@ import { getNetwork } from './settings';
 
 const CONFIRMATIONS = 2n;
 const inflight = new Set<string>();
-
-function notify(planId: string) {
-  chrome.runtime.sendMessage({ type: 'event', event: 'execution', planId }).catch(() => {});
-}
-
-async function save(e: Execution, patch: Partial<Execution>) {
-  Object.assign(e, patch, { updatedAt: Date.now() });
-  await put(STORES.executions, e);
-  notify(e.planId);
-}
 
 /** 广播（或重播）已签交易。 */
 export async function submitExecution(planId: string): Promise<void> {
@@ -69,7 +60,7 @@ async function pollOne(e: Execution): Promise<void> {
     const head = await rpc.blockNumber(net);
     const status = r.status === '0x1' ? (head - bn >= CONFIRMATIONS ? 'finalized' : 'included') : 'failed';
     const changed = status !== e.status;
-    await save(e, { status, blockNumber: Number(bn), gasUsed: quantity(r.gasUsed).toString(), effectiveGasPrice: quantity(r.effectiveGasPrice).toString() });
+    if (!await save(e, { status, blockNumber: Number(bn), gasUsed: quantity(r.gasUsed).toString(), effectiveGasPrice: quantity(r.effectiveGasPrice).toString() })) return;
     if (changed && !e.report) {
       try {
         await save(e, { report: await maybeNarrate(await buildReport(e, net, r)) });

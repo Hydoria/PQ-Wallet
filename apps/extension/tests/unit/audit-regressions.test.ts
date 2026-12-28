@@ -138,13 +138,27 @@ it('审计 5：切网后自动与手动广播均不向错误端点发送，切�
   const fetcher = vi.fn(async () => new Response('cd', { headers: { 'content-type': 'text/plain' } }));
   vi.stubGlobal('fetch', fetcher);
   await kvSet(KV.btcConfig, { network: 'bitcoin', esploraUrl: 'https://mainnet.test' });
-  await put(STORES.executions, execution({ chain: 'btc', networkId: 'btc:signet', status: 'signed', hold: true, txHash: 'cd' as `0x${string}` }));
-  await btcBroadcast('e');
+  const { migrateHeldTransactions } = await import('../../background/btc');
+  await put(STORES.executions, execution({ chain: 'btc', networkId: 'btc:signet', status: 'signed', hold: true, signedPsbt: 'fixture', txHash: 'cd' as `0x${string}` }));
+  await migrateHeldTransactions();
+  const held = await get<Execution>(STORES.executions, 'e');
+  expect(held?.sealedHold).toBeTruthy();
+  await expect(btcBroadcast('e')).rejects.toThrow('BTC_NETWORK_CHANGED');
+  expect(mocks.signer).not.toHaveBeenCalledWith(expect.objectContaining({ op: 'open' }));
+  expect(await get(STORES.executions, 'e')).toEqual(held);
   await pollBtcExecutions();
   expect(fetcher).not.toHaveBeenCalled();
   expect((await get<Execution>(STORES.executions, 'e'))!.status).toBe('signed');
   await kvSet(KV.btcConfig, { network: 'signet', esploraUrl: 'https://signet.test' });
   await submitBtc('e');
+  expect(fetcher).not.toHaveBeenCalled();
+  fetcher.mockRejectedValueOnce(new Error('offline'));
+  await expect(btcBroadcast('e')).rejects.toThrow();
+  expect(await get(STORES.executions, 'e')).toEqual(held);
+  fetcher.mockResolvedValueOnce(new Response('wrong'));
+  await expect(btcBroadcast('e')).rejects.toThrow('BTC_TXID_MISMATCH');
+  expect(await get(STORES.executions, 'e')).toEqual(held);
+  await btcBroadcast('e');
   expect(fetcher.mock.calls[0]![0]).toBe('https://signet.test/tx');
   expect((await get<Execution>(STORES.executions, 'e'))!.status).toBe('submitted');
 });
@@ -574,4 +588,149 @@ it.each(['create', 'import', 'changePassword'])('%s 最后一笔写入中断后�
   expect(await kvGet(KV.backupConfirmed)).toBeUndefined();
   expect(await kvGet(KV.accounts)).toEqual([{ index: 0, address: A, label: 'A' }]);
   if (!old) expect(mocks.signer).toHaveBeenLastCalledWith({ op: 'lock' });
+});
+
+it.each(['evm', 'btc'])('%s 广播回执晚于重置时，不得复活已删除交易', async chain => {
+  const { submitExecution } = await import('../../background/executor');
+  const { resetWallet } = await import('../../background/wallet');
+  await kvSet(KV.vault, 'fixture');
+  let finish!: () => void, started!: () => void;
+  const sent = new Promise<void>(resolve => { started = resolve; });
+  const response = new Promise<void>(resolve => { finish = resolve; });
+  if (chain === 'btc') {
+    await put(STORES.executions, execution({ chain, networkId: 'btc:bitcoin', status: 'signed' }));
+    vi.stubGlobal('fetch', async () => { started(); await response; return new Response('0xcd'); });
+  } else {
+    await put(STORES.executions, execution({ status: 'signed' }));
+    mocks.rpc.sendRawTransaction.mockImplementationOnce(async () => { started(); await response; return '0xcd'; });
+  }
+  const task = chain === 'btc' ? submitBtc('e') : submitExecution('e');
+  await sent;
+  await resetWallet();
+  expect(await getAll(STORES.executions)).toEqual([]);
+  finish();
+  await task;
+  expect(await getAll(STORES.executions)).toEqual([]);
+  expect(await kvGet(KV.vault)).toBeUndefined();
+});
+
+it('Hydoria 旧回执不能重新插入已清除的交易', async () => {
+  const a = { actionId: 'old', state: 'pending', frame: 'signed' } as HydoriaAction;
+  await saveAction(a);
+  await clear(STORES.kv);
+  await saveAction(a, true);
+  expect(await kvGet(KV.hydoriaActions)).toBeUndefined();
+});
+
+it('旧备份缺少授权时关闭外部同步，提示检查缺失的网络配置', async () => {
+  const text = await backup({ settings: { theme: 'dark' } });
+  const result = await importBackup(text, 'pw');
+  expect((await getSettings()).safeServiceSync).toBe(false);
+  expect(result.warnings.join(' ')).toContain('Hydoria');
+});
+
+it.each([true, false])('v3 恢复 Safe 同步偏好 %s、Bitcoin 端点与 Hydoria 选中网络', async enabled => {
+  const networks = [41, 42].map(evmChainId => ({
+    id: 'hydoria:' + evmChainId, name: 'Local', kind: 'local', gateway: 'https://gateway.invalid',
+    evmChainId, chainDomain: '11'.repeat(32), nativeAsset: '22'.repeat(32), protocolDomain: '33'.repeat(32),
+  }));
+  await kvSet(KV.vault, 'fixture');
+  await kvSet(KV.hydoriaNetworks, networks);
+  await kvSet(KV.hydoriaSelected, networks[1]!.id);
+  const btc = { network: 'signet', esploraUrl: 'https://btc.invalid/index' };
+  await kvSet(KV.btcConfig, btc);
+  const prefs = { language: 'en', theme: 'dark', safeServiceSync: enabled, aiNarrative: false } as const;
+  await setSettings(prefs);
+  const file = JSON.stringify(await exportBackup());
+  for (const store of Object.values(STORES)) await clear(store);
+  await importBackup(file, 'pw');
+  expect(await getSettings()).toMatchObject(prefs);
+  expect(await kvGet(KV.hydoriaNetworks)).toEqual(networks);
+  expect(await kvGet(KV.hydoriaSelected)).toBe(networks[1]!.id);
+  expect(await kvGet(KV.btcConfig)).toEqual(btc);
+});
+
+it('手动广播解密期间切网，既不提交也不解除密封', async () => {
+  const cfg = { network: 'signet', esploraUrl: 'https://index.invalid' };
+  await kvSet(KV.btcConfig, cfg);
+  const row = execution({ chain: 'btc', networkId: 'btc:signet', status: 'signed', hold: true, raw: '0x', sealedHold: 'sealed' });
+  await put(STORES.executions, row);
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  mocks.signer.mockImplementationOnce(async m => {
+    expect(m.op).toBe('open');
+    await kvSet(KV.btcConfig, { ...cfg, network: 'bitcoin' });
+    return { plaintext: Buffer.from('{"raw":"0xab","signedPsbt":"fixture"}').toString('base64') };
+  });
+  await expect(btcBroadcast('e')).rejects.toThrow('BTC_NETWORK_CHANGED');
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(await get(STORES.executions, 'e')).toEqual(row);
+});
+
+async function v3Fixture(change: (body: any) => void) {
+  await kvSet(KV.vault, 'fixture');
+  const file = await exportBackup();
+  // 此文件的 Worker 测试替身把 JSON 编成 base64，模拟已经过认证的旧版数据体。
+  const body = JSON.parse(Buffer.from(file.sealed, 'base64').toString());
+  change(body);
+  file.sealed = Buffer.from(JSON.stringify(body)).toString('base64');
+  for (const store of Object.values(STORES)) await clear(store);
+  return JSON.stringify(file);
+}
+
+it('早期 v3 配置缺失时明确提示并关闭外部同步', async () => {
+  const file = await v3Fixture(body => {
+    delete body.settings.safeServiceSync;
+    delete body.bitcoin;
+    delete body.hydoria;
+  });
+  const { warnings } = await importBackup(file, 'pw');
+  expect((await getSettings()).safeServiceSync).toBe(false);
+  expect(warnings.join(' ')).toMatch(/外部同步|External sync/);
+  expect(warnings.join(' ')).toContain('Hydoria');
+});
+
+it.each(['bitcoin', 'hydoria'])('v3 的 %s 网络配置无效时不写入半个钱包', async field => {
+  const file = await v3Fixture(body => {
+    body[field] = field === 'bitcoin'
+      ? { network: 'signet', esploraUrl: 'file:///invalid' }
+      : { networks: [], selected: 'hydoria:404' };
+  });
+  await expect(importBackup(file, 'pw')).rejects.toThrow();
+  expect(await kvGet(KV.vault)).toBeUndefined();
+  expect(await kvGet(KV.btcConfig)).toBeUndefined();
+  expect(await kvGet(KV.hydoriaNetworks)).toBeUndefined();
+  expect(mocks.signer).toHaveBeenLastCalledWith({ op: 'lock' });
+});
+
+it('旧回执不能回滚已完成的交易或覆盖新交易', async () => {
+  const { saveExecution } = await import('../../background/execution-store');
+  const stale = execution({ status: 'submitted' });
+  for (const current of [execution({ status: 'finalized' }), execution({ txHash: '0x1234' })]) {
+    await put(STORES.executions, current);
+    expect(await saveExecution(stale, { status: 'unknown' })).toBe(false);
+    expect(await get(STORES.executions, 'e')).toEqual(current);
+  }
+});
+
+it('重置与签名交错时，签名写入和批准记录在重置前完成并一起清除', async () => {
+  const { resetWallet } = await import('../../background/wallet');
+  await kvSet(KV.vault, 'fixture');
+  await put(STORES.plans, plan('signing'));
+  let started!: () => void, release!: () => void;
+  const ready = new Promise<void>(resolve => { started = resolve; });
+  const pause = new Promise<void>(resolve => { release = resolve; });
+  mocks.signer.mockImplementationOnce(async () => {
+    started();
+    await pause;
+    return { raw: JSON.stringify({ from: A, nonce: 0, txHash: '0xcd' }) };
+  });
+  const signing = approve('signing', 'signing', { kind: 'password', password: 'fixture' });
+  await ready;
+  const reset = resetWallet();
+  release();
+  await Promise.all([signing, reset]);
+  expect(await getAll(STORES.executions)).toEqual([]);
+  expect(await getAll(STORES.plans)).toEqual([]);
+  expect(await kvGet(KV.vault)).toBeUndefined();
 });

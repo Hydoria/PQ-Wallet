@@ -90,6 +90,7 @@ export interface KeystoreImportResult {
   address: string;
   /** 本机原有钱包与 keystore 是同一个钱包：只换了密钥库（密码），其它数据保留 */
   sameWallet: boolean;
+  needsUnlock?: boolean;
   /** 本机原有其它钱包的数据已清除 */
   replaced: boolean;
   /** keystore 的密码达不到新密码规则（例如旧版本导出的 8 位密码）：界面建议立即改密码 */
@@ -132,11 +133,17 @@ async function doImport(text: unknown, password: unknown, currentPassword: unkno
       [KV.backupConfirmed]: false,
     }),
   }, replace);
+  // 落盘已完成，自动解锁失败只能要求重新解锁，不能把导入报为失败。
+  let needsUnlock = false;
   try {
     await unlock(password);
-  } finally {
-    if (replace) await globalThis.chrome?.runtime?.sendMessage({ type: 'event', event: 'walletReplaced' }).catch(() => {});
+  } catch {
+    needsUnlock = true;
+    await lock();
+  }
+  if (replace || needsUnlock) {
+    await globalThis.chrome?.runtime?.sendMessage({ type: 'event', event: 'walletReplaced', needsUnlock }).catch(() => {});
   }
   await audit('wallet-ui', 'importKeystore', r.address).catch(() => {});
-  return { address: r.address, sameWallet, replaced: exists && !sameWallet, weakPassword: !!newPasswordProblem(password) };
+  return { ...(needsUnlock && { needsUnlock }), address: r.address, sameWallet, replaced: exists && !sameWallet, weakPassword: !!newPasswordProblem(password) };
 }

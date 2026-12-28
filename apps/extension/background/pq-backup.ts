@@ -1,4 +1,6 @@
 // 后量子凭证（ADR-009 首发：生成、备份、导出公钥）与备份文件 v1（架构 §8）。
+import { parseHydoriaNetwork, type HydoriaNetwork } from '../lib/hydoria';
+import { btcConfig, parseBtcConfig, type BtcConfig } from './btc';
 import { BUILTIN_NETWORKS, rpcUrlAllowed } from '../lib/networks';
 import { isEvmAddress } from '../lib/address-safety';
 import { loadCore } from '../lib/core';
@@ -106,6 +108,8 @@ export interface BackupV1 {
   networks: Network[];
   tokens: Token[];
   settings: Partial<Settings>;
+  bitcoin?: BtcConfig;
+  hydoria?: { networks: HydoriaNetwork[]; selected?: string };
   /** 保险箱备份文本（只含公开信息）；旧备份没有这一项 */
   safeVaults?: string[];
   integrity: { alg: 'sha-256' | 'hmac-sha-256'; digest: string };
@@ -154,6 +158,8 @@ export async function exportBackup(): Promise<BackupV3> {
   const vault = await kvGet<string>(KV.vault);
   if (!vault) throw new Error('NO_WALLET');
   const s = await getSettings();
+  const hydoria = (await kvGet<HydoriaNetwork[]>(KV.hydoriaNetworks)) ?? [];
+  const selected = await kvGet<string>(KV.hydoriaSelected);
   const body: Omit<BackupV1, 'integrity'> = {
     format: 'pqw-backup',
     formatVersion: BACKUP_FORMAT_VERSION,
@@ -164,7 +170,13 @@ export async function exportBackup(): Promise<BackupV3> {
     recipients: (await getAll<Recipient>(STORES.recipients)).map((r) => ({ address: r.address, label: r.label })),
     networks: await customNetworks(),
     tokens: (await kvGet<Token[]>(KV.tokens)) ?? [],
-    settings: { networkId: s.networkId, idleMinutes: s.idleMinutes, showTestnets: s.showTestnets },
+    settings: {
+      networkId: s.networkId, idleMinutes: s.idleMinutes, showTestnets: s.showTestnets,
+      safeServiceSync: s.safeServiceSync, language: s.language, theme: s.theme,
+      aiNarrative: s.aiNarrative, web: s.web,
+    },
+    bitcoin: await btcConfig(),
+    hydoria: { networks: hydoria, selected: hydoria.find(n => n.id === selected)?.id ?? hydoria[0]?.id },
     safeVaults: await (await import('./safe')).allVaultBackups(),
   };
   const bytes = new TextEncoder().encode(JSON.stringify(body));
@@ -260,8 +272,33 @@ async function restoreBackup(text: unknown, password: unknown): Promise<{ accoun
       typeof x.symbol === 'string' && Number.isInteger(x.decimals) && x.decimals >= 0 && x.decimals <= 255);
     if (recipients.length !== (b.recipients ?? []).length || networks.length !== (b.networks ?? []).length ||
         tokens.length !== (b.tokens ?? []).length || new Set(recipients.map(r => r.address.toLowerCase())).size !== recipients.length) throw new Error('BACKUP_FORMAT');
-    const settings = settingsWithPatch(await getSettings(), b.settings ?? {}, [...BUILTIN_NETWORKS, ...networks]);
+    // 旧版没有记录同步偏好。恢复时不能把缺失的同意当作开启。
+    const settings = settingsWithPatch({ ...await getSettings(), safeServiceSync: false }, b.settings ?? {}, [...BUILTIN_NETWORKS, ...networks]);
+    if (typeof b.settings?.safeServiceSync !== 'boolean') warnings.push(tr('备份未记录保险箱同步偏好，已关闭外部同步。'));
+    if (!encrypted || !b.bitcoin || !b.hydoria) warnings.push(tr('备份缺少部分网络配置，请核对 Bitcoin 和 Hydoria 网络后再使用。'));
+    const extra: [string, unknown][] = [];
+    if (encrypted && b.bitcoin) {
+      if (!b.bitcoin.esploraUrl || typeof b.bitcoin.esploraUrl !== 'string') throw new Error('BACKUP_FORMAT');
+      extra.push([KV.btcConfig, parseBtcConfig({ ...b.bitcoin })]);
+    }
+    if (encrypted && b.hydoria) {
+      if (!Array.isArray(b.hydoria.networks)) throw new Error('BACKUP_FORMAT');
+      const restoredNetworks = b.hydoria.networks.map(raw => {
+        const n = parseHydoriaNetwork(raw);
+        if (raw.id !== n.id) throw new Error('BACKUP_FORMAT');
+        if (n.evmRpc) n.evmNetworkId = `eip155:${n.evmChainId}`;
+        return n;
+      });
+      const ids = new Set(restoredNetworks.map(n => n.id));
+      if (ids.size !== restoredNetworks.length) throw new Error('BACKUP_FORMAT');
+      extra.push([KV.hydoriaNetworks, restoredNetworks]);
+      if (b.hydoria.selected !== undefined) {
+        if (!ids.has(b.hydoria.selected)) throw new Error('BACKUP_FORMAT');
+        extra.push([KV.hydoriaSelected, b.hydoria.selected]);
+      }
+    }
     const entries: [string, unknown][] = [
+      ...extra,
       [KV.vault, b.vault], [KV.accounts, restored], [KV.backupConfirmed, true], [KV.pqCredentials, creds],
       [KV.networks, networks], [KV.tokens, tokens], [KV.settings, settings],
     ];

@@ -84,6 +84,8 @@ const errorMessages = (): Record<string, string> => ({
   RPC_TIMEOUT: tr('RPC 请求超时'),
   RPC_NETWORK: tr('无法连接 RPC 节点'),
   INSUFFICIENT_FUNDS: tr('余额不足以支付金额与手续费（只计已确认的 UTXO）'),
+  BTC_NETWORK_CHANGED: tr('请切回签名时的比特币网络后重新广播。'),
+  BTC_TXID_MISMATCH: tr('节点返回的交易编号不匹配，请核对链上状态。'),
   BTC_ADDRESS_NETWORK: tr('地址属于其他比特币网络'),
   PSBT_BASE64: tr('PSBT 不是有效的 base64 文本'),
   PSBT_FOREIGN_INPUT: tr('PSBT 含有不属于本钱包（或不属于当前网络）的输入，暂不支持多签与部分签名'),
