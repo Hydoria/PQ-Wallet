@@ -491,6 +491,9 @@ test('H14b EVM 域：添加代币、HYDO 与代币转给别人，记录与 Nativ
   gw.state.token = { address: token, symbol: 'USDC', decimals: 6, balances: { [a0]: 120_500_000n } };
   await tab('hassets');
   await wallet.click(tid('hydoria-add-token'));
+  await wallet.fill(tid('token-address'), '0x00000000000000000000000000000000000000aa');
+  await wallet.click(tid('add-token'));
+  await wallet.getByText('这个地址上没有合约，请核对代币地址和网络').waitFor({ timeout: 5000 });
   await wallet.fill(tid('token-address'), token);
   await wallet.click(tid('add-token'));
   const row = wallet.locator('[data-asset^="0x"]');
@@ -501,7 +504,18 @@ test('H14b EVM 域：添加代币、HYDO 与代币转给别人，记录与 Nativ
     await wallet.click(tid('hydoria-op-transfer'));
     await wallet.click(tid('hydoria-src-evm'));
     assert.match(await wallet.textContent(tid('hydoria-available')), /^1 HYDO$/);
+    await wallet.focus(tid('hydoria-src-evm'));
+    await wallet.keyboard.press('ArrowLeft');
+    assert.equal(await wallet.getAttribute(tid('hydoria-src-native'), 'aria-checked'), 'true', '方向键切换');
+    await wallet.keyboard.press('ArrowRight');
+    assert.equal(await wallet.getAttribute(tid('hydoria-src-evm'), 'aria-checked'), 'true');
+    assert.equal(await wallet.getByLabel('收款地址').count(), 1, '输入框有关联标签');
     await wallet.fill(tid('hydoria-to'), ACC1);
+    const windows = ctx.pages().length;
+    await wallet.fill(tid('hydoria-amount'), '99999');
+    await wallet.click(tid('hydoria-submit'));
+    await wallet.getByText('余额不足', { exact: true }).waitFor({ timeout: 5000 });
+    assert.equal(ctx.pages().length, windows, '余额不足不打开确认窗口');
     await wallet.fill(tid('hydoria-amount'), '0.25');
   });
   await approveWithPassword(page, { tail: ACC1.slice(-4) });
@@ -527,6 +541,15 @@ test('H14b EVM 域：添加代币、HYDO 与代币转给别人，记录与 Nativ
   const list = wallet.locator(tid('hydoria-history'));
   await list.waitFor();
   assert.equal(await list.locator(tid('history-row')).count(), 2);
+  // 链上确认前也能看到金额，点开看收款人与交易哈希
+  assert.deepEqual(await list.locator(tid('pending-amount')).allInnerTexts(), ['-50 USDC', '-0.25 HYDO']);
+  const first = list.locator(tid('history-row')).first();
+  assert.equal(await first.getAttribute('aria-expanded'), 'false');
+  await first.click();
+  assert.equal(await first.getAttribute('aria-expanded'), 'true');
+  assert.match(await wallet.innerText(tid('pending-detail')), /交易哈希\s*0x[0-9a-f]+…[0-9a-f]+/);
+  assert.ok((await wallet.innerText(tid('pending-detail'))).toLowerCase().includes(a1));
+  await first.click();
   assert.ok(await list.locator(tid('hydoria-row')).count() >= 3);
   // 新的在前：两笔 EVM 转账排在之前的 Native 记录前面
   assert.deepEqual(await list.locator('.list-row').evaluateAll((els) => els.slice(0, 3).map((e) => e.dataset.testid)), ['history-row', 'history-row', 'hydoria-row']);

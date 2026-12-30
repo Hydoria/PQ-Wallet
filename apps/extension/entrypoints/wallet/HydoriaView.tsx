@@ -1,12 +1,12 @@
 // Hydoria 公链：资产（四个资金域）、转账与跨域移动、记录、开发者（网络配置、链身份、接入说明）。
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { gatewayAccess } from '@/lib/gateway-access';
 import { call } from '@/lib/client';
 import { DOMAIN_SHORT, HYDO_DECIMALS, isCoreReturn, sumDomains, type HydoriaDomain, type HydoriaNetwork } from '@/lib/hydoria';
 import { NATIVE_REJECT_TEXT } from '@/lib/hydoria-text';
 import type { Execution, HydoriaAction } from '@/lib/types';
 import { decodeSignedEip1559 } from '@/lib/signed-evm';
-import { formatBalance, formatUnits } from '@/lib/units';
+import { formatBalance, formatUnits, parseUnits } from '@/lib/units';
 import { ErrorText, describeError, useAsync, useLive } from '@/ui/components';
 import { Icon } from '@/ui/icons';
 import { CopyButton, Callout, Empty, Skeleton, SkeletonRows, TokenIcon, short, toast } from '@/ui/kit';
@@ -201,6 +201,17 @@ export interface HydoriaDraft extends SendPreset {
   amount: string;
 }
 
+/** 单选按钮组：方向键切换选项，Tab 只停在当前选项上。 */
+function radioKeys(e: KeyboardEvent<HTMLElement>) {
+  const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+  if (!step) return;
+  e.preventDefault();
+  const all = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)')];
+  const next = all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length];
+  next?.focus();
+  next?.click();
+}
+
 export function HydoriaSend({ account, address, net, preset, onDraft, onNav }: {
   account: number; address: string; net?: HydoriaNetwork; preset?: Partial<HydoriaDraft>;
   onDraft: (draft: HydoriaDraft | undefined) => void;
@@ -223,6 +234,7 @@ export function HydoriaSend({ account, address, net, preset, onDraft, onNav }: {
   // 读取失败后不沿用旧数据
   const info = ov.error ? undefined : ov.data;
   const transfer = op === 'transfer';
+  const id = useId();
   const token = transfer ? info?.tokens.find((t) => t.address === tokenAddr) : undefined;
   // 选中的代币已被移除时不能悄悄改成转 HYDO
   const tokenGone = transfer && !!tokenAddr && !token;
@@ -258,6 +270,8 @@ export function HydoriaSend({ account, address, net, preset, onDraft, onNav }: {
     setBusy(true);
     edited();
     try {
+      // 手续费在确认窗口核对；余额没读到时交给确认窗口判断
+      if (source === 'evm' && balance != null && parseUnits(amount, decimals) > BigInt(balance)) throw new Error('INSUFFICIENT_BALANCE');
       if (evmTransfer) await call('proposeTransfer', { accountIndex: account, to: to.trim(), amount: amount.trim(), token: token?.address, networkId: net.evmNetworkId, hydoriaId: net.id });
       else await call('hydoriaPropose', { accountIndex: account, networkId: net.id, op, fromDomain: source, domain: !transfer && source === 'native' ? domain : undefined, to: transfer ? to.trim() : undefined, amount: amount.trim() });
       setSent(true);
@@ -270,62 +284,62 @@ export function HydoriaSend({ account, address, net, preset, onDraft, onNav }: {
 
   return (
     <div className="hyd-send">
-      <div className="segmented full" role="radiogroup">
-        <button role="radio" aria-checked={transfer} className={transfer ? 'on' : ''} disabled={busy} onClick={() => switchOp('transfer')} data-testid="hydoria-op-transfer">{tr('发送')}</button>
-        <button role="radio" aria-checked={!transfer} className={transfer ? '' : 'on'} disabled={busy} onClick={() => switchOp('move')} data-testid="hydoria-op-move">{tr('划转')}</button>
+      <div className="segmented full" role="radiogroup" aria-label={tr('操作')} onKeyDown={radioKeys}>
+        <button role="radio" aria-checked={transfer} tabIndex={transfer ? 0 : -1} className={transfer ? 'on' : ''} disabled={busy} onClick={() => switchOp('transfer')} data-testid="hydoria-op-transfer">{tr('发送')}</button>
+        <button role="radio" aria-checked={!transfer} tabIndex={transfer ? -1 : 0} className={transfer ? '' : 'on'} disabled={busy} onClick={() => switchOp('move')} data-testid="hydoria-op-move">{tr('划转')}</button>
       </div>
       <div className="card form-card">
         <ErrorText error={ov.error} />
         {info && info.mode !== 'single' && <p role="alert" className="warnc small">{modes[info.mode]}</p>}
         {transfer ? (
           <>
-            <label style={{ marginTop: 0 }}>{tr('资产')}</label>
-            <select value={tokenAddr} disabled={busy} data-testid="hydoria-asset" onChange={(e) => { setTokenAddr(e.target.value); setFrom('native'); setAmount(''); edited(); }}>
+            <label htmlFor={id + 'asset'} style={{ marginTop: 0 }}>{tr('资产##field')}</label>
+            <select id={id + 'asset'} value={tokenAddr} disabled={busy} data-testid="hydoria-asset" onChange={(e) => { setTokenAddr(e.target.value); setFrom('native'); setAmount(''); edited(); }}>
               <option value="">HYDO</option>
               {info?.tokens.map((t) => <option key={t.address} value={t.address}>{t.symbol} · {short(t.address)}</option>)}
               {tokenGone && <option value={tokenAddr}>{short(tokenAddr)}</option>}
             </select>
             {!tokenAddr && net?.evmNetworkId && (
               <>
-                <label>{tr('转出位置')}</label>
-                <div className="pick" role="radiogroup">
+                <label id={id + 'src'}>{tr('转出位置')}</label>
+                <div className="pick" role="radiogroup" aria-labelledby={id + 'src'} onKeyDown={radioKeys}>
                   {(['native', 'evm'] as const).map((d) => (
-                    <button key={d} role="radio" aria-checked={from === d} className={from === d ? 'on' : ''} disabled={busy} data-testid={`hydoria-src-${d}`} onClick={() => pickSource(d)}>{DOMAIN_SHORT[d]}<span>{fmt(info?.balances[d])}</span></button>
+                    <button key={d} role="radio" aria-checked={from === d} tabIndex={from === d ? 0 : -1} className={from === d ? 'on' : ''} disabled={busy} data-testid={`hydoria-src-${d}`} onClick={() => pickSource(d)}>{DOMAIN_SHORT[d]}<span>{fmt(info?.balances[d])}</span></button>
                   ))}
                 </div>
               </>
             )}
-            <label>{tr('收款地址')}</label>
-            <RecipientInput value={to} disabled={busy} testid="hydoria-to" onChange={(v) => { setTo(v); edited(); }} />
+            <label htmlFor={id + 'to'}>{tr('收款地址')}</label>
+            <RecipientInput id={id + 'to'} value={to} disabled={busy} testid="hydoria-to" onChange={(v) => { setTo(v); edited(); }} />
           </>
         ) : (
           <div className="from-to">
             <div>
-              <label>{tr('从')}</label>
-              <select data-testid="hydoria-from" value={from} disabled={busy} onChange={(e) => pickSource(e.target.value as HydoriaDomain)}>
+              <label htmlFor={id + 'from'}>{tr('从')}</label>
+              <select id={id + 'from'} data-testid="hydoria-from" value={from} disabled={busy} onChange={(e) => pickSource(e.target.value as HydoriaDomain)}>
                 {(['native', 'spot', 'perp'] as const).map((d) => <option value={d} key={d}>{DOMAIN_SHORT[d]}</option>)}
                 {(!net || net.evmNetworkId || from === 'evm') && <option value="evm" disabled={missingRpc}>EVM</option>}
               </select>
             </div>
             <Icon name="chevronRight" size={18} />
             <div>
-              <label>{tr('到')}</label>
-              <select data-testid="hydoria-domain" value={from === 'native' ? domain : 'native'} disabled={busy || from !== 'native'} onChange={(e) => { setDomain(e.target.value as SendPreset['domain']); edited(); }}>
+              <label htmlFor={id + 'domain'}>{tr('到')}</label>
+              <select id={id + 'domain'} data-testid="hydoria-domain" value={from === 'native' ? domain : 'native'} disabled={busy || from !== 'native'} onChange={(e) => { setDomain(e.target.value as SendPreset['domain']); edited(); }}>
                 {(from === 'native' ? ['spot', 'perp', 'evm'] as const : ['native'] as const).map((d) => <option value={d} key={d}>{DOMAIN_SHORT[d]}</option>)}
               </select>
             </div>
           </div>
         )}
 
-        <label>{tr('金额')}</label>
+        <label htmlFor={id + 'amount'}>{tr('金额')}</label>
         <div className="input-wrap">
-          <input value={amount} disabled={busy} onChange={(e) => { setAmount(e.target.value); edited(); }} placeholder="0.0" inputMode="decimal" className="amount-input" data-testid="hydoria-amount" />
+          <input id={id + 'amount'} value={amount} disabled={busy} onChange={(e) => { setAmount(e.target.value); edited(); }} placeholder="0.0" inputMode="decimal" className="amount-input" data-testid="hydoria-amount" />
           <span className="addon muted">{symbol}</span>
         </div>
         <div className="hint">{tr('可用：')}<span data-testid="hydoria-available">{fmt(balance, decimals)} {symbol}</span>{canMax && <> <button className="link-btn" data-testid="hydoria-max" disabled={busy || (evmTransfer && !token && !isAddr(to))} onClick={fillMax}>{tr('全部')}</button></>}</div>
         {missingRpc && <div className="field-note bad">{tr('未配置 EVM RPC')}</div>}
 
-        <button className="primary large block" style={{ marginTop: 20 }} disabled={!net || missingRpc || tokenGone || busy || blocked || !amount.trim() || (transfer && !isAddr(to))} data-testid="hydoria-submit" onClick={submit}>{busy ? tr('正在准备…') : tr('继续：在确认窗口核对')}</button>
+        <button className="primary large block" style={{ marginTop: 20 }} disabled={!net || missingRpc || tokenGone || busy || blocked || !amount.trim() || (transfer && !isAddr(to))} data-testid="hydoria-submit" onClick={submit}>{busy ? tr('正在准备…') : tr('在确认窗口核对')}</button>
         {source === 'native' && info && <p className="hint" style={{ textAlign: 'center' }} data-testid="native-gas">{info.maxGas ? tr('最高手续费') + ' ' + formatUnits(BigInt(info.maxGas), 18) + ' HYDO' : tr('Native Gas 策略不可用、已变化或超出钱包上限，请刷新后重试')}</p>}
         <ErrorText error={err} />
         {sent && <Callout kind="ok" testid="hydoria-msg" title={tr('确认窗口已打开')} action={<button className="small" onClick={() => onNav('hhistory')}>{tr('查看记录')}</button>} />}
@@ -351,7 +365,7 @@ function ActionRow({ a, place }: { a: HydoriaAction; place?: string }) {
   const label = done ? tr('已执行') : a.state === 'expired' ? tr('已过期') : bad ? tr('被拒绝') : a.state === 'pending' ? tr('已提交') : tr('处理中');
   return (
     <>
-      <button className="list-row" data-testid="hydoria-row" data-state={a.state} onClick={() => setOpen(!open)}>
+      <button className="list-row" data-testid="hydoria-row" data-state={a.state} aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className={`ic-circle ${bad ? 'bad' : done ? 'ok' : 'accent'}`}><Icon name={bad ? 'x' : outgoing ? 'send' : 'swap'} size={17} /></span>
         <div className="meta">
           <div className="title">{title}</div>

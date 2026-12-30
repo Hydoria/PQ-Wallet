@@ -1,5 +1,5 @@
 import { businessLabel, broadcastLabel } from '@/lib/business-label';
-import { Fragment, useState } from 'react';
+import { Fragment, useId, useState } from 'react';
 import { call } from '@/lib/client';
 import type { Account, DappConnection, Execution, Recipient } from '@/lib/types';
 import { formatBalance, formatUnits } from '@/lib/units';
@@ -98,10 +98,11 @@ export function AddToken({ networkId, onClose, onAdded }: { networkId?: string; 
   const [addr, setAddr] = useState('');
   const [err, setErr] = useState<unknown>();
   const [busy, setBusy] = useState(false);
+  const id = useId();
   return (
     <Modal title={tr('添加代币')} onClose={onClose}>
-      <label style={{ marginTop: 0 }}>{tr('代币合约地址')}</label>
-      <input placeholder="0x…" value={addr} onChange={(e) => setAddr(e.target.value)} data-testid="token-address" autoFocus spellCheck={false} />
+      <label htmlFor={id} style={{ marginTop: 0 }}>{tr('代币合约地址')}</label>
+      <input id={id} placeholder="0x…" value={addr} onChange={(e) => setAddr(e.target.value)} data-testid="token-address" autoFocus spellCheck={false} />
       <p className="hint">{tr('名称可能被伪造，以合约地址为准。')}</p>
       <ErrorText error={err} />
       <div className="row" style={{ marginTop: 16, justifyContent: 'flex-end' }}>
@@ -147,12 +148,12 @@ export function Receive({ account, state, hydoriaName }: { account: Account; sta
 export const isAddr = (s: string) => /^0x[0-9a-fA-F]{40}$/.test(s.trim());
 
 /** 收款地址输入：格式检查、已保存收款人提示与快捷选择（EVM 与 Hydoria 共用）。 */
-export function RecipientInput({ value, onChange, disabled, testid }: { value: string; onChange: (v: string) => void; disabled?: boolean; testid: string }) {
+export function RecipientInput({ id, value, onChange, disabled, testid }: { id: string; value: string; onChange: (v: string) => void; disabled?: boolean; testid: string }) {
   const { data: recipients } = useAsync<Recipient[]>(() => call('recipients').catch(() => []), []);
   const known = recipients?.find((r) => r.address.toLowerCase() === value.trim().toLowerCase());
   return (
     <>
-      <input value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} placeholder="0x…" data-testid={testid} autoComplete="off" spellCheck={false} className="mono-input" />
+      <input id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} placeholder="0x…" data-testid={testid} autoComplete="off" spellCheck={false} className="mono-input" />
       {value && (isAddr(value) ? (
         known ? <div className="field-note ok"><Icon name="check" size={14} />{tr('已保存的收款人：{label}', { label: known.label })}</div>
           : <div className="field-note warn"><Icon name="alert" size={14} />{tr('新地址：确认窗口会要求核对尾号')}</div>
@@ -182,21 +183,22 @@ export function Send({ account, state, onNav }: { account: number; state: Wallet
   const asset = token ? data?.tokens.find((t: any) => t.address === token) : data?.native;
   const bal = asset && asset.balance !== null ? formatBalance(asset.balance, asset.decimals ?? 18) : undefined;
   const looksAddr = isAddr(to);
+  const id = useId();
   return (
     <div className="card form-card">
       <ErrorText error={balances.error} />
-      <label style={{ marginTop: 0 }}>{tr('资产')}</label>
-      <select value={token} disabled={busy} onChange={(e) => { setToken(e.target.value); setAmount(''); setErr(undefined); setSent(false); }} data-testid="send-asset">
+      <label htmlFor={id + 'asset'} style={{ marginTop: 0 }}>{tr('资产##field')}</label>
+      <select id={id + 'asset'} value={token} disabled={busy} onChange={(e) => { setToken(e.target.value); setAmount(''); setErr(undefined); setSent(false); }} data-testid="send-asset">
         <option value="">{data?.native.symbol ?? tr('原生币')}</option>
         {data?.tokens.map((t: any) => <option key={t.address} value={t.address}>{t.symbol} · {short(t.address)}</option>)}
       </select>
 
-      <label>{tr('收款地址')}</label>
-      <RecipientInput value={to} disabled={busy} testid="send-to" onChange={(v) => { setTo(v); setErr(undefined); setSent(false); }} />
+      <label htmlFor={id + 'to'}>{tr('收款地址')}</label>
+      <RecipientInput id={id + 'to'} value={to} disabled={busy} testid="send-to" onChange={(v) => { setTo(v); setErr(undefined); setSent(false); }} />
 
-      <label>{tr('金额')}</label>
+      <label htmlFor={id + 'amount'}>{tr('金额')}</label>
       <div className="input-wrap">
-        <input value={amount} disabled={busy} onChange={(e) => { setAmount(e.target.value); setErr(undefined); setSent(false); }} placeholder="0.0" data-testid="send-amount" inputMode="decimal" className="amount-input" />
+        <input id={id + 'amount'} value={amount} disabled={busy} onChange={(e) => { setAmount(e.target.value); setErr(undefined); setSent(false); }} placeholder="0.0" data-testid="send-amount" inputMode="decimal" className="amount-input" />
         <span className="addon muted">{asset?.symbol ?? ''}</span>
       </div>
       {bal !== undefined && <div className="hint">{tr('可用：')}<span>{bal} {asset?.symbol}</span> <button className="link-btn" data-testid="send-max" disabled={busy || !asset || (!token && !looksAddr)} onClick={async () => {
@@ -219,7 +221,7 @@ export function Send({ account, state, onNav }: { account: number; state: Wallet
         } finally {
           setBusy(false);
         }
-      }}>{busy ? tr('正在准备…') : tr('继续：在确认窗口核对')}</button>
+      }}>{busy ? tr('正在准备…') : tr('在确认窗口核对')}</button>
       <ErrorText error={err} />
       {sent && (
         <Callout kind="ok" title={tr('确认窗口已打开')} action={<button className="small" onClick={() => onNav('history')}>{tr('查看记录')}</button>}>
@@ -243,27 +245,35 @@ export function ExecutionRow({ e, state, reload, place, move }: { e: Execution; 
   const changes = e.report?.balanceChanges;
   const token = changes?.find(c => c.asset !== 'native');
   const amount = token ? (token.delta.startsWith('-') ? token : undefined) : changes?.[0];
+  const pending = !e.report && e.payment;
   const ic: IconName = e.status === 'failed' || e.status === 'dropped' ? 'x' : move ? 'swap' : 'send';
   return (
     <Fragment>
-      <button className="list-row" data-testid="history-row" data-status={e.status} onClick={() => e.report && setOpen(!open)}>
+      <button className="list-row" data-testid="history-row" data-status={e.status} aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className={`ic-circle ${cls.includes('bad') ? 'bad' : cls.includes('ok') ? 'ok' : 'accent'}`}><Icon name={ic} size={17} /></span>
         <div className="meta">
           <div className="title">{move ?? <>{tr('发送')}{(e.paymentRecipient || e.counterparty) ? tr(' 至 {0}', { 0: short(e.paymentRecipient || e.counterparty!) }) : ''}</>}</div>
-          <div className="sub">{fmtTime(e.createdAt)} · {e.chain === 'btc' ? tr('比特币 {0}', { 0: e.networkId.slice(4) }) : place ?? net?.name}{e.lastError ? ` · ${e.lastError}` : ''}</div>
+          <div className="sub">{fmtTime(e.createdAt)} · {e.chain === 'btc' ? tr('比特币 {0}', { 0: e.networkId.slice(4) }) : place ?? net?.name}{e.lastError ? ` · ${describeError(new Error(e.lastError))}` : ''}</div>
         </div>
         <div className="end">
           {amount && <div className="title mono">{formatUnits(BigInt(amount.delta), amount.decimals, 6)} {amount.symbol}</div>}
+          {pending && <div className="title mono" data-testid="pending-amount">{formatUnits(-BigInt(pending.amount), pending.decimals, 6)} {pending.symbol}</div>}
           {e.chain === 'btc' && e.btcAmount && !amount && <div className="title mono">-{formatUnits(BigInt(e.btcAmount), 8, 8)} BTC</div>}
           <span className={`status ${cls}`}>{businessLabel(e.business) ?? broadcastLabel(e.status, e.broadcast?.phase) ?? label}</span>
         </div>
-        {e.report && <span className="chev" data-testid="show-report"><Icon name={open ? 'chevronDown' : 'chevronRight'} size={16} /></span>}
+        <span className="chev" data-testid={e.report ? 'show-report' : undefined}><Icon name={open ? 'chevronDown' : 'chevronRight'} size={16} /></span>
       </button>
       {e.receiptConflict && <div className="small">
         {tr('回执冲突，请核对交易哈希并配置独立节点。')} <span className="mono">{e.txHash}</span>
         <button className="small" onClick={() => call('reviewConflict', { planId: e.planId }).then(reload, reload)}>{tr('重新核对回执')}</button>
       </div>}
-      {open && e.report && <div className="list-detail"><Report e={e} explorer={net?.explorerUrl} /></div>}
+      {open && <div className="list-detail">{e.report ? <Report e={e} explorer={net?.explorerUrl} /> : (
+        <dl className="kv" data-testid="pending-detail">
+          <dt>{tr('状态')}</dt><dd>{label}{e.lastError ? ` · ${describeError(new Error(e.lastError))}` : ''}</dd>
+          {(e.paymentRecipient || e.counterparty) && <><dt>{tr('收款地址')}</dt><dd className="mono">{e.paymentRecipient || e.counterparty}</dd></>}
+          <dt>{tr('交易哈希')}</dt><dd className="mono"><TxHash e={e} explorer={net?.explorerUrl} /></dd>
+        </dl>
+      )}</div>}
     </Fragment>
   );
 }
@@ -283,6 +293,11 @@ export function History({ state, chain, networkId, address }: { state: WalletSta
   );
 }
 
+function TxHash({ e, explorer }: { e: Execution; explorer?: string }) {
+  const text = short(e.txHash, 8);
+  return <>{explorer && e.chain !== 'btc' ? <a href={`${explorer}/tx/${e.txHash}`} target="_blank" rel="noreferrer noopener">{text} <Icon name="external" size={12} /></a> : text} <CopyButton text={e.txHash} /></>;
+}
+
 function Report({ e, explorer }: { e: Execution; explorer?: string }) {
   const r = e.report!;
   return (
@@ -290,11 +305,10 @@ function Report({ e, explorer }: { e: Execution; explorer?: string }) {
       <div className="row" style={{ marginBottom: 8 }}>
         <span className="muted small">{tr('交易后总结（钱包根据链上数据计算）')}</span>
         <span className="spacer" />
-        <span className="mono small">{explorer ? <a href={`${explorer}/tx/${e.txHash}`} target="_blank" rel="noreferrer noopener">{short(e.txHash, 8)} <Icon name="external" size={12} /></a> : short(e.txHash, 8)}</span>
-        <CopyButton text={e.txHash} />
+        <span className="mono small"><TxHash e={e} explorer={explorer} /></span>
       </div>
       <table>
-        <thead><tr><th>{tr('资产')}</th><th>{tr('交易前')}</th><th>{tr('交易后')}</th><th>{tr('变化')}</th></tr></thead>
+        <thead><tr><th>{tr('资产##field')}</th><th>{tr('交易前')}</th><th>{tr('交易后')}</th><th>{tr('变化')}</th></tr></thead>
         <tbody>
           {r.balanceChanges.map((c) => (
             <tr key={c.asset}>

@@ -100,6 +100,32 @@ const errorMessages = (): Record<string, string> => ({
   PSBT_INPUT_SPENT: tr('PSBT 引用的输入已被花费'),
   PSBT: tr('PSBT 格式错误或版本不支持'),
   AMOUNT_DUST: tr('金额低于粉尘线（546 聪）'),
+  // 添加代币与网络、交易进度
+  NOT_A_CONTRACT: tr('这个地址上没有合约，请核对代币地址和网络'),
+  TOKEN_EXISTS: tr('这个代币已经添加过'),
+  BAD_DECIMALS: tr('读不到有效的代币精度，可能不是代币合约'),
+  ABI_: tr('合约返回的内容无法识别'),
+  CHAIN_ID_MISMATCH: tr('节点的链 ID 与填写的不一致'),
+  RPC_URL_NOT_ALLOWED: tr('RPC 地址不可用（需要 https，或本机 http://127.0.0.1）'),
+  NAME_REQUIRED: tr('请填写网络名称'),
+  RPC_MALFORMED: tr('RPC 节点返回的内容无法识别'),
+  RPC_BEHIND: tr('RPC 节点落后，请稍后再试'),
+  UNKNOWN_ACCOUNT: tr('找不到该账户'),
+  UNKNOWN_NETWORK: tr('找不到该网络，可能已被删除'),
+  UNKNOWN_PLAN: tr('这笔请求已不存在，请重新发起'),
+  PLAN_NOT_AWAITING: tr('这笔请求已处理过'),
+  INSUFFICIENT_BALANCE: tr('余额不足'),
+  BACKGROUND_RESTARTED: tr('钱包后台重启过，请重新发起'),
+  BROADCAST_: tr('交易未能确认已广播，请核对链上状态'),
+  CHAIN_REORG: tr('链上区块有变动，正在重新核对'),
+  HASH_MISMATCH: tr('节点返回的交易哈希不一致，请核对链上状态'),
+  NONCE_USED_BY_OTHER_TX: tr('同一序号已被另一笔交易使用'),
+  SUPERSEDED: tr('已被另一笔交易取代'),
+  INSUFFICIENT_CONFIRMATIONS: tr('确认数还不够，请稍后再看'),
+  INVALID_RECEIPT: tr('节点返回的回执无效'),
+  INVALID_BLOCK: tr('节点返回的区块无效'),
+  UNVERIFIED_REPLACEMENT: tr('无法核实取代它的交易'),
+  STALE_PROPOSAL: tr('提案内容已变化，请重新核对'),
   // 抗量子保险箱
   ADAPTER_MISMATCH: tr('成员适配器地址与公钥推算的地址不一致，已拒绝'),
   ALREADY_PURE: tr('该成员已经是纯 ML-DSA'),
@@ -139,7 +165,7 @@ const errorMessages = (): Record<string, string> => ({
   HYDORIA_NO_NETWORK: tr('还没有添加 Hydoria 网络'),
   HYDORIA_UNKNOWN_NETWORK: tr('找不到该 Hydoria 网络'),
   HYDORIA_BAD_DOMAIN: tr('目标资金域不正确'),
-  HYDORIA_SELF_TRANSFER: tr('不能转给自己（同一账户在各资金域之间请用“移动”）'),
+  HYDORIA_SELF_TRANSFER: tr('不能转给自己（同一账户在各资金域之间请用“划转”）'),
   HYDORIA_INSUFFICIENT_FUNDS: tr('Native 余额不足'),
   HYDORIA_DIGEST_MISMATCH: tr('钱包独立计算的待签摘要与 SDK 不一致，已拒绝'),
   HYDORIA_UNSUPPORTED_INTENT: tr('钱包不认识这种 Hydoria 操作，不能签名'),
@@ -164,6 +190,11 @@ export function describeError(e: unknown): string {
   if (m.startsWith('ESPLORA_HTTP_')) return tr('比特币索引服务拒绝了请求（{0}）', { 0: m.slice(13, 200) });
   if (m.startsWith('HYDORIA_GATEWAY:')) return tr('Hydoria 网关拒绝：{0}', { 0: REFUSAL_TEXT[m.slice(16)] ?? m.slice(16) });
   for (const [k, v] of Object.entries(ERRORS)) if (m.startsWith(k)) return v;
+  // RPC 层的错误只带消息、不带代码
+  if (/^HTTP \d{3}$/.test(m)) return tr('RPC 节点返回错误（{0}）', { 0: m });
+  if (m === 'timeout') return ERRORS.RPC_TIMEOUT!;
+  if (m === 'no endpoint') return ERRORS.RPC_NETWORK!;
+  if (m === 'no result') return ERRORS.RPC_MALFORMED!;
   if (m === 'Failed to fetch' || m.startsWith('NetworkError')) return tr('无法连接服务（地址不可达或服务未启动）');
   if (m.startsWith('SIGNER:UserVerification')) return tr('系统验证核验失败，已拒绝签名');
   if (m.startsWith('SIGNER:Password')) return tr('密码错误，已拒绝签名');

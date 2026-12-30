@@ -485,6 +485,7 @@ input.amount-input { font-size: 22px; font-weight: 650; padding: 12px 70px 12px 
 .list-row .end .status { margin-top: 3px; }
 .list-detail { padding: 14px 18px 16px 66px; background: var(--surface-2); border-bottom: 1px solid var(--line); animation: fade .15s var(--ease); }
 .list-detail .callout { margin: 10px 0 0; }
+.form-card button.block ~ .callout { margin: 12px 0 0; }
 .list.flat { box-shadow: none; }
 .list-row.compact { padding: 10px 16px; }
 .ic-circle.sm { width: 28px; height: 28px; }

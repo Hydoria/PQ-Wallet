@@ -299,7 +299,7 @@ async function buildPlan(p: HydoriaProposal): Promise<{ planId: string; done: Pr
   if (p.fromDomain !== undefined && p.fromDomain !== 'native') {
     if (p.op !== 'move' || (p.fromDomain !== 'spot' && p.fromDomain !== 'perp') || p.domain || p.to) throw new Error('HYDORIA_BAD_DOMAIN');
     const [nonce, bal] = await Promise.all([freshNonce(c, account), c.balance(p.fromDomain, account, n.nativeAsset)]);
-    if (bal.amount < amount) throw new Error('INSUFFICIENT_FUNDS');
+    if (bal.amount < amount) throw new Error('INSUFFICIENT_BALANCE');
     const returnMove = { from: p.fromDomain, amount: amount.toString(), asset: n.nativeAsset, evmChainId: n.evmChainId };
     return createPlan(born, { n, acc, prepared: prepareReturn(returnMove, domain, account, nonce), returnMove,
       source: p.source, mode: 'submit', balanceBefore: bal.amount.toString() });

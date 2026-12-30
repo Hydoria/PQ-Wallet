@@ -146,7 +146,7 @@ export default defineBackground(() => {
         return { planId };
       }
       case 'history':
-        return history();
+        return Promise.all((await history()).map(async (e) => ({ ...e, payment: await assets.signedPayment(e) })));
       case 'connections':
         return dapp.connections();
       case 'switchConnection':

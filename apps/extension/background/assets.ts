@@ -1,6 +1,6 @@
 import { walletEpoch, checkWallet } from '../lib/wallet-epoch';
 // 余额、代币、收款人、网络管理与钱包页转账。
-import { SEL, decodeAbiString, encodeBalanceOf, encodeTransfer } from '../lib/abi';
+import { SEL, decodeAbiString, decodeCall, encodeBalanceOf, encodeTransfer } from '../lib/abi';
 import { isEvmAddress, sameAddress } from '../lib/address-safety';
 import { loadCore } from '../lib/core';
 import { KV, STORES, audit, del, getAll, kvGet, kvSet, put } from '../lib/db';
@@ -8,7 +8,8 @@ import type { Hex } from '../lib/hex';
 import { BUILTIN_NETWORKS, rpcUrlAllowed } from '../lib/networks';
 import * as rpc from '../lib/rpc';
 import { sanitizeText, symbolSuspicious } from '../lib/text-safety';
-import type { Network, Recipient, RequestSource, Token } from '../lib/types';
+import { decodeSignedEip1559 } from '../lib/signed-evm';
+import type { Execution, Network, Recipient, RequestSource, Token } from '../lib/types';
 import { formatUnits, parseUnits } from '../lib/units';
 import { proposeTx } from './plans';
 import { accounts, allNetworks, currentNetwork, customNetworks, getNetwork, tokens } from './settings';
@@ -38,6 +39,19 @@ export async function tokenBalances(net: Network, owner: string) {
       }
     }),
   );
+}
+
+/** 已签交易要转出的金额，用于链上确认前的记录；合约调用没有附带原生币、或代币不在列表里时没有。 */
+export async function signedPayment(e: Execution): Promise<Execution['payment']> {
+  const tx = e.chain === 'btc' ? null : decodeSignedEip1559(e.raw);
+  if (!tx?.to) return undefined;
+  const c = decodeCall(tx.data);
+  if (c.kind === 'erc20-transfer') {
+    const t = (await tokens(e.networkId)).find((x) => sameAddress(x.address, tx.to!));
+    return t && { amount: c.amount.toString(), symbol: t.symbol, decimals: t.decimals };
+  }
+  const net = tx.value > 0n ? await getNetwork(e.networkId) : undefined;
+  return net && { amount: tx.value.toString(), symbol: net.nativeSymbol, decimals: 18 };
 }
 
 export async function addToken(address: unknown, networkId?: string): Promise<Token> {

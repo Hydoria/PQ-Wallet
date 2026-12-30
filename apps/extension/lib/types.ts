@@ -312,6 +312,8 @@ export interface Execution {
   business?: BusinessOutcome;
   /** 仅用于本地对账，不能随业务状态直接发送给 AI。 */
   paymentRecipient?: string;
+  /** 仅供记录页展示：从已签交易读出的转出金额，不入库。 */
+  payment?: { amount: string; symbol: string; decimals: number };
   planId: string;
   digest: Hex;
   networkId: string;
