@@ -466,7 +466,7 @@ button.icon-btn.on-dark:hover:not(:disabled) { background: rgba(255, 255, 255, .
 .hero .label { color: rgba(255, 255, 255, .82); }
 .promo { display: flex; align-items: center; gap: 14px; margin-top: 18px; padding: 16px 18px; border-radius: var(--r-lg); border: 1px dashed color-mix(in srgb, var(--accent) 40%, var(--line)); background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface)); }
 .promo .meta { flex: 1; min-width: 0; }
-.form-card { max-width: 560px; }
+.form-card, .hyd-send { max-width: 560px; }
 .receive { max-width: 520px; }
 .receive-row { display: flex; gap: 18px; align-items: flex-start; }
 @media (max-width: 640px) { .receive-row { flex-direction: column; align-items: center; } }

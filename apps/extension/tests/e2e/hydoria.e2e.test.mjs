@@ -68,6 +68,16 @@ async function propose(fill) {
   return nextConfirm(ctx, () => wallet.click(tid('hydoria-submit')), wallet);
 }
 
+async function assertSendLayout(page) {
+  const [tabs, form] = await Promise.all([
+    page.locator('.hyd-send > [role="radiogroup"]').boundingBox(),
+    page.locator('.hyd-send > .card').boundingBox(),
+  ]);
+  assert.ok(tabs && form);
+  assert.equal(tabs.x, form.x);
+  assert.equal(tabs.width, form.width);
+}
+
 test('H1 网络搜索过滤、离线草稿交接、切链清空及配置页往返', async () => {
   wallet = await ctx.newPage();
   await wallet.goto(ext('wallet.html'));
@@ -113,10 +123,12 @@ test('H1 网络搜索过滤、离线草稿交接、切链清空及配置页往�
       await page.click(tid('tab-hsend'));
       assert.ok(await page.isChecked(tid('hydoria-op-transfer')));
     } else await page.click(tid('tab-hsend'));
+    await assertSendLayout(page);
     await page.fill(tid('hydoria-to'), ACC1);
     await page.fill(tid('hydoria-amount'), '1');
     assert.ok(await page.isDisabled(tid('hydoria-submit')));
     await page.click(tid('hydoria-op-move'));
+    await assertSendLayout(page);
     await page.selectOption(tid('hydoria-from'), 'perp');
     assert.ok(await page.isDisabled(tid('hydoria-submit')));
     await page.click(tid('tab-hhistory'));
