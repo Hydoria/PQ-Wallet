@@ -1,13 +1,13 @@
 // Hydoria 账户管理：子账户（开立、改名、切换）与代理（新建、撤销）。只在完整钱包页面提供。
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { agentPossessionV1, secp256k1SignerV1 } from '@/vendor/hydoria-sdk/index.js';
 import { call } from '@/lib/client';
 import type { HydoriaNetwork, HydoriaTarget } from '@/lib/hydoria';
 import { locale, tr } from '@/lib/i18n';
 import { Address, ErrorText, useAsync, useLive } from '@/ui/components';
 import { Icon } from '@/ui/icons';
-import { Avatar, Callout, CopyButton, Empty, Modal, SkeletonRows, short } from '@/ui/kit';
-import { HydoriaMultisigs } from './HydoriaMultisig';
+import { Avatar, Callout, CopyButton, Modal, Skeleton, short, toast } from '@/ui/kit';
+import { Panel, Requests, Setup, TextDialog, cosign, useRequests } from './HydoriaMultisig';
 import type { HydoriaMultisig, HydoriaSub } from './HydoriaView';
 
 interface Agent { slot: number; name: string; address: string; approvedMs: number; expiresMs: number; state: 'live' | 'expired' | 'revoked' }
@@ -15,83 +15,135 @@ interface Agent { slot: number; name: string; address: string; approvedMs: numbe
 const DAY = 86_400_000;
 const nameOk = (s: string) => !!s.trim() && new TextEncoder().encode(s.trim()).length <= 32;
 
-export function HydoriaAccounts({ account, address, label, sub, net, subs, multisigs, onPick, onFund }: {
-  account: number; address: string; label: string; sub?: HydoriaTarget; net: HydoriaNetwork;
+export function HydoriaAccounts({ account, main, address, label, sub, net, subs, multisigs, onPick, onFund }: {
+  account: number; main: { address: string; label: string }; address: string; label: string; sub?: HydoriaTarget; net: HydoriaNetwork;
   subs: { data?: HydoriaSub[]; error: unknown; reload: () => void };
   multisigs: { data?: HydoriaMultisig[]; error: unknown; reload: () => void };
   onPick: (target?: HydoriaTarget) => void;
   onFund: (to: string) => void;
 }) {
   const [naming, setNaming] = useState<HydoriaSub | 'new'>();
+  const [dialog, setDialog] = useState<'add' | 'import' | 'setup'>();
+  const [err, setErr] = useState<unknown>();
+  const requests = useRequests(net.id, multisigs.reload);
+  useLive(subs.reload, 15000);
+  useLive(multisigs.reload, 15000);
+  const mainAddress = main.address.toLowerCase();
+  // 当前操作的多签账户，或当前账户自己已是多签
+  const current = multisigs.data?.find((m) => m.address === address.toLowerCase());
+  const hasSubs = !!subs.data?.length;
+  const pending = !!requests.rows.data?.length;
+  const pendingPanel = <Requests x={requests} onImport={() => setDialog('import')} />;
+
+  return (
+    <div data-testid="hydoria-accounts" className="panels">
+      {pending && pendingPanel}
+
+      <Panel title={tr('账户')} desc={tr('子账户资金独立，由主账户签名，Gas 从它自己的 HYDO 扣。')} actions={<>
+        <button className="ghost small" onClick={() => setDialog('add')} data-testid="ms-add">{tr('添加已有多签')}</button>
+        <button className="small" disabled={!subs.data} onClick={() => setNaming('new')} data-testid="sub-new"><Icon name="plus" size={14} />{tr('新建子账户')}</button>
+      </>}>
+        <ErrorText error={err ?? subs.error ?? multisigs.error} />
+        {/* 主账户自己已是多签时，只列多签那一行 */}
+        {!multisigs.data?.some((m) => m.address === mainAddress && m.member) && (
+          <AccountRow address={main.address} name={main.label} kind={tr('主账户')} on={sub === undefined} onPick={() => onPick(undefined)} testid="main-switch" />
+        )}
+        {subs.data?.map((s) => (
+          <AccountRow key={s.index} data={{ 'data-sub-row': s.index }} address={s.address} name={s.name || tr('子账户 {index}', { index: s.index })} kind={tr('子账户##one')} on={s.index === sub} onPick={() => onPick(s.index)} testid="sub-switch">
+            <button className="ghost small" onClick={() => onFund(s.address)} data-testid="sub-fund">{tr('转入 HYDO')}</button>
+            <button className="ghost small" onClick={() => setNaming(s)} data-testid="sub-rename">{tr('改名')}</button>
+          </AccountRow>
+        ))}
+        {multisigs.data?.map((m) => (
+          <AccountRow key={m.address} data={{ 'data-ms': m.address }} address={m.address} name={m.address === mainAddress ? main.label : tr('多签账户')} kind={tr('{m}/{n} 多签', { m: m.threshold, n: m.members.length })}
+            on={m.address === sub} disabled={!m.member} note={m.member ? undefined : tr('本钱包不是成员')} onPick={() => onPick(m.address)} testid="ms-switch">
+            {m.address !== mainAddress && <button className="ghost small" onClick={() => cosign(net.id, 'forget', { address: m.address }).then(multisigs.reload, setErr)} data-testid="ms-forget">{tr('移除')}</button>}
+          </AccountRow>
+        ))}
+        {!subs.data && !subs.error && <div className="panel-note"><Skeleton w="36%" /></div>}
+      </Panel>
+
+      <Agents key={sub ?? 'main'} account={account} address={address} label={current?.address === mainAddress ? main.label : label} sub={sub} net={net} />
+
+      {typeof sub !== 'number' && multisigs.data && (
+        <Panel title={current ? tr('{m}/{n} 多签', { m: current.threshold, n: current.members.length }) : tr('多签')}
+          desc={current ? tr('{n} 名成员中需 {m} 人签名', { m: current.threshold, n: current.members.length }) : hasSubs ? tr('这个账户有子账户，暂时不能改为多签') : tr('改为由多名成员共同控制，凑够签名才能操作。')}
+          actions={(!current || sub !== undefined) && <button className="small" disabled={!current && hasSubs} onClick={() => setDialog('setup')} data-testid="ms-setup">{current ? tr('修改成员') : tr('改为多签')}</button>}>
+          {current?.members.map((m) => (
+            <div className="list-row slim" key={m}><Avatar seed={m} size={24} /><span className="mono meta">{m}</span><CopyButton text={m} /></div>
+          ))}
+        </Panel>
+      )}
+
+      {!pending && pendingPanel}
+
+      {naming && <SubName sub={naming === 'new' ? undefined : naming} onClose={() => setNaming(undefined)}
+        onSubmit={async (name) => { await call('hydoriaManage', { accountIndex: account, networkId: net.id, op: { kind: 'set-sub-account', index: naming === 'new' ? undefined : naming.index, name } }); }} />}
+      {dialog === 'add' && <TextDialog title={tr('添加已有多签')} label={tr('多签账户地址')} onClose={() => setDialog(undefined)} onSubmit={async (v) => { await cosign(net.id, 'add', { address: v }); multisigs.reload(); setDialog(undefined); }} />}
+      {/* 放在页面层：待签请求卡换位置时，对话框和已粘贴的文本不会丢 */}
+      {dialog === 'import' && <TextDialog title={tr('导入待签请求')} label={tr('粘贴其他成员发来的文本')} area onClose={() => setDialog(undefined)} onSubmit={async (v) => { await requests.load(v); toast(tr('已导入，签名已核对')); setDialog(undefined); }} />}
+      {dialog === 'setup' && <Setup current={current} onClose={() => setDialog(undefined)} onSubmit={async (threshold, members) => {
+        await cosign(net.id, 'policy', { accountIndex: account, sub, threshold, members });
+        requests.rows.reload();
+        setDialog(undefined);
+        window.scrollTo({ top: 0 }); // 新请求显示在页面顶部
+      }} />}
+    </div>
+  );
+}
+
+/** 换账户时整块重建，不会把上一个账户的代理显示在这个账户名下。 */
+function Agents({ account, address, label, sub, net }: { account: number; address: string; label: string; sub?: HydoriaTarget; net: HydoriaNetwork }) {
   const [adding, setAdding] = useState(false);
   const [err, setErr] = useState<unknown>();
   const list = useAsync<{ agents: Agent[]; freeSlot: number | null }>(() => call('hydoriaAgents', { accountIndex: account, sub, networkId: net.id }), [account, sub, net.id]);
   useLive(list.reload, 15000);
-  useLive(subs.reload, 15000);
-  const manage = (op: object, target = sub) => call('hydoriaManage', { accountIndex: account, networkId: net.id, sub: target, op });
-  const revoke = async (op: object) => {
+  const manage = (op: object) => call('hydoriaManage', { accountIndex: account, networkId: net.id, sub, op });
+  const attempt = async (f: () => Promise<unknown>) => {
     setErr(undefined);
-    try { await manage(op); } catch (e) { setErr(e); }
+    try { await f(); } catch (e) { setErr(e); }
   };
-  const agents = list.data?.agents;
+  const order = { live: 0, expired: 1, revoked: 2 };
+  const agents = list.data && [...list.data.agents].sort((a, b) => order[a.state] - order[b.state] || a.slot - b.slot);
   const live = agents?.filter((a) => a.state === 'live') ?? [];
-
   return (
-    <div data-testid="hydoria-accounts">
-      <div className="section-title" style={{ marginTop: 0 }}>
-        <h3>{tr('子账户')}</h3><span className="spacer" />
-        <button className="small" disabled={!subs.data} onClick={() => setNaming('new')} data-testid="sub-new"><Icon name="plus" size={14} />{tr('新建子账户')}</button>
-      </div>
-      <p className="hint">{tr('子账户资金独立，由主账户签名。它的操作从自己的 Native HYDO 扣 Gas，开立后请先转入少量 HYDO。')}</p>
-      <ErrorText error={subs.error} />
-      {!subs.data ? !subs.error && <SkeletonRows n={1} /> : subs.data.length === 0 ? <Empty icon="user" title={tr('还没有子账户')} /> : (
-        <div className="list" data-testid="sub-list">
-          {subs.data.map((s) => (
-            <div className="list-row" key={s.index} data-sub-row={s.index}>
-              <Avatar seed={s.address} size={36} label={s.name} />
-              <div className="meta">
-                <div className="title">{s.name || tr('子账户 {index}', { index: s.index })}{s.index === sub && <>{' '}<span className="badge">{tr('当前')}</span></>}</div>
-                <div className="sub mono" title={s.address}>{short(s.address, 6)}</div>
-              </div>
-              <div className="row">
-                <button className="ghost small" onClick={() => onFund(s.address)} data-testid="sub-fund">{tr('转入 HYDO')}</button>
-                <button className="ghost small" onClick={() => setNaming(s)} data-testid="sub-rename">{tr('改名')}</button>
-                <button className="small" disabled={s.index === sub} onClick={() => onPick(s.index)} data-testid="sub-switch">{tr('切换')}</button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="section-title">
-        <h3>{tr('{label} 的代理', { label })}</h3><span className="spacer" />
-        {live.length > 1 && <button className="ghost small" onClick={() => revoke({ kind: 'revoke-all-agents' })} data-testid="agent-revoke-all">{tr('撤销全部')}</button>}
-        {typeof sub !== 'string' && <button className="small" disabled={list.data?.freeSlot == null} onClick={() => setAdding(true)} data-testid="agent-new"><Icon name="plus" size={14} />{tr('新建代理')}</button>}
-      </div>
-      <p className="hint">{tr('代理是一把给程序用的密钥，能在 Spot 交易，也能在本账户的资金域之间移动部分资产，不能对外转账。用于 Perp 前，要先在交易 Portal 设置权限范围。')}</p>
-      {list.data && list.data.freeSlot === null && <Callout kind="warn">{tr('代理槽位已用完。撤销的槽位 3 天后才能再用。')}</Callout>}
+    <Panel title={<>{tr('代理##list')}{' '}<span className="badge test">{label}</span></>} desc={tr('给程序用的密钥，可以在 Spot 交易，不能对外转账。')} actions={<>
+      {live.length > 1 && <button className="ghost small" onClick={() => attempt(() => manage({ kind: 'revoke-all-agents' }))} data-testid="agent-revoke-all">{tr('撤销全部')}</button>}
+      {typeof sub !== 'string' && <button className="small" disabled={list.data?.freeSlot == null} onClick={() => setAdding(true)} data-testid="agent-new"><Icon name="plus" size={14} />{tr('新建代理')}</button>}
+    </>}>
       <ErrorText error={err ?? list.error} />
-      {!agents ? !list.error && <SkeletonRows n={1} /> : agents.length === 0 ? <Empty icon="key" title={tr('还没有代理')} /> : (
-        <div className="list" data-testid="agent-list">
-          {agents.map((a) => (
-            <div className="list-row" key={a.slot} data-agent={a.slot} data-state={a.state}>
-              <div className="meta">
-                <div className="title">{a.name || tr('槽位 {slot}', { slot: a.slot })}{' '}
-                  <span className={`badge ${a.state === 'live' ? 'ok' : 'test'}`}>{a.state === 'live' ? tr('有效') : a.state === 'revoked' ? tr('已撤销') : tr('已过期')}</span>
-                </div>
-                <div className="sub"><span className="mono" title={a.address}>{short(a.address, 6)}</span>{a.state === 'live' && <> · {tr('有效期至')}{' '}{new Date(a.expiresMs).toLocaleString(locale())}</>}</div>
-              </div>
-              {a.state === 'live' && <button className="ghost small" onClick={() => revoke({ kind: 'revoke-agent', slot: a.slot })} data-testid="agent-revoke">{tr('撤销')}</button>}
-            </div>
-          ))}
+      {list.data?.freeSlot === null && <div className="panel-note warnc">{tr('代理槽位已用完。撤销的槽位 3 天后才能再用。')}</div>}
+      {!agents ? !list.error && <div className="panel-note"><Skeleton w="36%" /></div> : !agents.length ? <div className="panel-note">{tr('还没有代理')}</div> : agents.map((a) => (
+        <div className={`list-row ${a.state === 'live' ? '' : 'off'}`} key={a.slot} data-agent={a.slot} data-state={a.state}>
+          <span className={`ic-circle ${a.state === 'live' ? 'accent' : ''}`}><Icon name="key" size={17} /></span>
+          <div className="meta">
+            <div className="title">{a.name || tr('槽位 {slot}', { slot: a.slot })}</div>
+            <div className="sub"><span className="mono" title={a.address}>{short(a.address, 6)}</span>{a.state === 'live' && <> · {tr('有效期至')}{' '}{new Date(a.expiresMs).toLocaleDateString(locale())}</>}</div>
+          </div>
+          {a.state === 'live'
+            ? <div className="row"><button className="ghost small" onClick={() => attempt(() => manage({ kind: 'revoke-agent', slot: a.slot }))} data-testid="agent-revoke">{tr('撤销')}</button></div>
+            : <span className="badge test">{a.state === 'revoked' ? tr('已撤销') : tr('已过期')}</span>}
         </div>
-      )}
-
-      <HydoriaMultisigs account={account} address={address} sub={sub} net={net} list={multisigs} hasSubs={!!subs.data?.length} onPick={onPick} />
-
-      {naming && <SubName sub={naming === 'new' ? undefined : naming} onClose={() => setNaming(undefined)}
-        onSubmit={async (name) => { await call('hydoriaManage', { accountIndex: account, networkId: net.id, op: { kind: 'set-sub-account', index: naming === 'new' ? undefined : naming.index, name } }); }} />}
+      ))}
       {adding && list.data?.freeSlot != null && <NewAgent slot={list.data.freeSlot} address={address} chainDomain={net.chainDomain} onClose={() => setAdding(false)} onSubmit={manage} />}
+    </Panel>
+  );
+}
+
+function AccountRow({ address, name, kind, note, on, disabled, onPick, testid, data, children }: {
+  address: string; name: string; kind: string; note?: string; on: boolean; disabled?: boolean; onPick: () => void; testid: string; data?: Record<string, string | number>; children?: ReactNode;
+}) {
+  return (
+    <div className={`list-row ${on ? 'on' : ''}`} {...data}>
+      <Avatar seed={address} size={38} label={name} />
+      <div className="meta">
+        <div className="title">{name}{' '}<span className="badge test">{kind}</span>{note && <>{' '}<span className="badge exp">{note}</span></>}</div>
+        <div className="sub row" style={{ gap: 2 }}><span className="mono" title={address}>{short(address, 6)}</span><CopyButton text={address} /></div>
+      </div>
+      <div className="row">
+        {children}
+        {on ? <span className="status ok">{tr('当前')}</span> : <button className="small" disabled={disabled} onClick={onPick} data-testid={testid}>{tr('切换')}</button>}
+      </div>
     </div>
   );
 }
@@ -151,6 +203,7 @@ function NewAgent({ slot: freeSlot, address, chainDomain, onClose, onSubmit }: {
     <Modal title={tr('新建代理')} onClose={onClose} testid="agent-dialog">
       {!signer ? (
         <>
+          <p className="hint" style={{ margin: '0 0 14px' }}>{tr('代理是一把给程序用的密钥，能在 Spot 交易，也能在本账户的资金域之间移动部分资产，不能对外转账。用于 Perp 前，要先在交易 Portal 设置权限范围。')}</p>
           <label htmlFor={id + 'n'} style={{ marginTop: 0 }}>{tr('名称')}</label>
           <input id={id + 'n'} value={name} onChange={(e) => setName(e.target.value)} data-testid="agent-name" autoFocus />
           <p className="hint">{tr('最长 32 字节，约 10 个汉字。名称在链上公开。')}</p>

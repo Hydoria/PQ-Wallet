@@ -420,6 +420,7 @@ const picker = (sub) => `${tid('hydoria-picker')} [data-sub="${sub}"]`;
 test('A1 开立子账户、改名、转入 HYDO，再由主账户签名从子账户转出', async () => {
   await pickNetwork(wallet, 'hyd:hydoria:' + gw.pins.evmChainId);
   await tab('haccounts');
+  if (process.env.SHOTS) { await wallet.waitForTimeout(500); await wallet.screenshot({ path: `${process.env.SHOTS}/accounts-empty.png` }); }
   await wallet.click(tid('sub-new'));
   await wallet.fill(tid('sub-name'), '超过三十二个字节的名称一定不能提交');
   assert.ok(await wallet.isDisabled(tid('sub-submit')));
@@ -448,6 +449,8 @@ test('A1 开立子账户、改名、转入 HYDO，再由主账户签名从子账
 
   await tab('haccounts');
   await wallet.click(tid('sub-switch'));
+  await wallet.waitForSelector('[data-sub-row="0"].on');
+  await tab('hassets');
   await wallet.waitForSelector(tid('hydoria-balances'));
   await waitFor(async () => (await wallet.textContent(tid('hydoria-total'))) === '3 HYDO');
   await tab('hreceive');
@@ -532,7 +535,7 @@ test('A2 给子账户新建代理：私钥只在页面显示，链上授权地�
 });
 
 test('A3 切换账户与弹窗：弹窗没有账户管理，后台拒绝弹窗和网站的管理请求', async () => {
-  await wallet.click(picker('main'));
+  await wallet.click(tid('main-switch'));
   await tab('hreceive');
   assert.equal((await wallet.textContent(tid('receive-address'))).toLowerCase(), a0);
   const popup = await ctx.newPage();

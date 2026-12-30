@@ -48,7 +48,6 @@ const STATE_TEXT: Record<HydoriaAction['state'], string> = lazyTr({
 });
 
 /** 没读到的余额按 0 显示。 */
-/** 没读到的余额按 0 显示。 */
 const fmt = (v: string | bigint | null | undefined, decimals = HYDO_DECIMALS) => formatBalance(v ?? 0n, decimals);
 
 /** 保留比特币索引服务原有的主机权限格式。 */
@@ -193,7 +192,7 @@ export interface HydoriaSub { index: number; name: string; address: string }
 export interface HydoriaMultisig { address: string; threshold: number; members: string[]; member: boolean }
 
 /** 主账户、子账户与多签账户切换。只有主账户时不显示。 */
-export function HydoriaAccountPicker({ subs, multisigs, value, onPick }: { subs: HydoriaSub[]; multisigs: HydoriaMultisig[]; value?: HydoriaTarget; onPick: (target?: HydoriaTarget) => void }) {
+export function HydoriaAccountPicker({ subs, multisigs, own, value, onPick }: { own?: string; subs: HydoriaSub[]; multisigs: HydoriaMultisig[]; value?: HydoriaTarget; onPick: (target?: HydoriaTarget) => void }) {
   const mine = multisigs.filter((m) => m.member);
   if (!subs.length && !mine.length) return null;
   const chip = (target: HydoriaTarget | undefined, label: string, title?: string) => (
@@ -201,7 +200,7 @@ export function HydoriaAccountPicker({ subs, multisigs, value, onPick }: { subs:
   );
   return (
     <div className="chips" role="group" aria-label={tr('操作账户')} data-testid="hydoria-picker" style={{ marginBottom: 14 }}>
-      {chip(undefined, tr('主账户'))}
+      {!mine.some((m) => m.address === own) && chip(undefined, tr('主账户'))}
       {subs.map((s) => chip(s.index, s.name || tr('子账户 {index}', { index: s.index }), s.address))}
       {mine.map((m) => chip(m.address, `${tr('多签')} ${short(m.address)}`, m.address))}
     </div>

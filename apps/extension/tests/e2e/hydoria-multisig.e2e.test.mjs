@@ -134,7 +134,7 @@ test('M1 单钥账户改为 2/3 多签：新成员同意后才能提交，高风
   assert.equal(gw.state.multisigs.size, 0);
   await approve(await nextConfirm(O.ctx, () => O.page.click(tid('cs-submit')), O.page), async (p) => {
     assert.ok(await p.locator('[data-testid^="ack-"]').count());
-    if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/ms-convert.png` });
+    if (process.env.SHOTS) { await p.setViewportSize({ width: 440, height: 760 }); await p.screenshot({ path: `${process.env.SHOTS}/ms-convert.png` }); }
   });
   await waitFor(() => gw.state.multisigs.get(M)?.revision === 1);
   assert.deepEqual(gw.state.multisigs.get(M).members, [A, B.address, C.address].sort());
@@ -145,8 +145,9 @@ test('M1 单钥账户改为 2/3 多签：新成员同意后才能提交，高风
 
 let transfer;
 test('M2 2/3 转账：O 发起，C 导入后签名并提交；一个签名不能提交', async () => {
-  await click(O, `[data-ms="${M}"] ${tid('ms-switch')}`);
-  await O.page.click(tid('tab-hsend'));
+  // 账户自己改成了多签，默认就按多签操作
+  await O.page.waitForSelector(`[data-ms="${M}"].on`);
+  await click(O, tid('tab-hsend'));
   await O.page.fill(tid('hydoria-to'), ACC1);
   await O.page.fill(tid('hydoria-amount'), '2');
   await approve(await nextConfirm(O.ctx, () => O.page.click(tid('hydoria-submit')), O.page), async (p) => assert.match(await p.textContent(tid('hydoria-sub')), /多签账户/));
@@ -161,6 +162,22 @@ test('M2 2/3 转账：O 发起，C 导入后签名并提交；一个签名不能
   if (process.env.SHOTS) {
     await C.page.setViewportSize({ width: 1280, height: 960 });
     await C.page.screenshot({ path: `${process.env.SHOTS}/ms-requests.png` });
+    await C.page.click(tid('ms-switch'));
+    await C.page.waitForSelector(tid('agent-revoke-all'), { state: 'detached' });
+    await C.page.waitForTimeout(500);
+    await C.page.screenshot({ path: `${process.env.SHOTS}/ms-current.png`, fullPage: true });
+    await C.page.setViewportSize({ width: 480, height: 900 });
+    await C.page.screenshot({ path: `${process.env.SHOTS}/ms-narrow.png` });
+    await C.page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await C.page.setViewportSize({ width: 1280, height: 960 });
+    await C.page.waitForTimeout(400);
+    await C.page.screenshot({ path: `${process.env.SHOTS}/ms-dark.png` });
+    await C.page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+    await C.page.click(tid('main-switch'));
+    await C.page.click(tid('agent-new'));
+    await C.page.waitForTimeout(300);
+    await C.page.screenshot({ path: `${process.env.SHOTS}/agent-dialog.png` });
+    await C.page.keyboard.press('Escape');
   }
   assert.equal(gw.balance('native', A), 0n);
   await C.page.click(tid('cs-submit'));
@@ -235,8 +252,6 @@ test('M4 多签账户划到 Spot 再划回、撤销代理', async () => {
     assert.equal(await O.page.locator(tid('agent-new')).count(), 0);
     await O.page.reload();
     await O.page.click(tid('tab-haccounts'));
-    await click(O, `[data-ms="${M}"] ${tid('ms-switch')}`);
-    await O.page.click(tid('tab-haccounts'));
     await O.page.waitForSelector(tid('agent-revoke'));
     await approve(await nextConfirm(O.ctx, () => O.page.click(tid('agent-revoke')), O.page));
   });
@@ -278,5 +293,6 @@ test('M6 弹窗不能发起多签操作，单钥路径不能动用多签账户�
   await O.page.reload();
   await O.page.click(tid('tab-haccounts'));
   await O.page.waitForSelector(`[data-ms="${M}"]`);
+  if (process.env.SHOTS) await O.page.screenshot({ path: `${process.env.SHOTS}/ms-en.png` });
   assert.doesNotMatch(await O.page.innerText(tid('hydoria-accounts')), /[一-鿿]/);
 });

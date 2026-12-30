@@ -1,11 +1,10 @@
 // Hydoria 多签：设置多签、添加已有多签、待签请求。成员之间复制文本交换签名。
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { call } from '@/lib/client';
-import type { HydoriaNetwork, HydoriaTarget } from '@/lib/hydoria';
 import { locale, tr } from '@/lib/i18n';
 import { ErrorText, describeError, useAsync, useLive } from '@/ui/components';
 import { Icon } from '@/ui/icons';
-import { Callout, CopyButton, Modal, short, toast } from '@/ui/kit';
+import { Callout, CopyButton, Modal, short } from '@/ui/kit';
 import type { HydoriaMultisig } from './HydoriaView';
 
 interface Row {
@@ -13,92 +12,68 @@ interface Row {
   expiresAt: number; canSign: boolean; ready: boolean; stale: boolean; submitted: boolean; error?: string; text: string;
 }
 
-export function HydoriaMultisigs({ account, address, sub, net, list, hasSubs, onPick }: {
-  account: number; address: string; sub?: HydoriaTarget; net: HydoriaNetwork; hasSubs: boolean;
-  list: { data?: HydoriaMultisig[]; error: unknown; reload: () => void };
-  onPick: (target?: HydoriaTarget) => void;
-}) {
-  const [dialog, setDialog] = useState<'add' | 'import' | 'setup'>();
+export const cosign = (networkId: string, action: string, x: object = {}) => call<any>('hydoriaCosign', { action, networkId, ...x });
+
+/** 待签请求列表与操作。放在页面层，便于有请求时把它提到最前。 */
+export function useRequests(networkId: string, onChange: () => void) {
   const [err, setErr] = useState<unknown>();
   const [busy, setBusy] = useState(false);
-  const run = (action: string, x: object = {}) => call<any>('hydoriaCosign', { action, networkId: net.id, ...x });
-  const rows = useAsync<Row[]>(() => run('list'), [net.id]);
+  const rows = useAsync<Row[]>(() => cosign(networkId, 'list'), [networkId]);
   useLive(rows.reload, 10000);
-  useLive(list.reload, 15000);
-  const act = async (action: string, x: object) => {
+  const done = () => { rows.reload(); onChange(); };
+  const act = async (action: string, id: string) => {
     setErr(undefined);
     setBusy(true);
-    try { await run(action, x); rows.reload(); list.reload(); } catch (e) { setErr(e); } finally { setBusy(false); }
+    try { await cosign(networkId, action, { id }); done(); } catch (e) { setErr(e); } finally { setBusy(false); }
   };
-  // 当前操作的多签账户，或当前账户自己已是多签
-  const current = list.data?.find((m) => m.address === (sub ?? address).toString().toLowerCase());
-  const done = () => { setDialog(undefined); rows.reload(); list.reload(); };
+  const load = async (text: string) => { await cosign(networkId, 'import', { text }); done(); };
+  return { rows, err, busy, act, load };
+}
 
+/** 一块内容：标题、一句说明和操作在上，列表在下。 */
+export function Panel({ title, desc, actions, children, testid }: { title: ReactNode; desc: string; actions?: ReactNode; children?: ReactNode; testid?: string }) {
   return (
-    <div data-testid="hydoria-multisig">
-      <div className="section-title">
-        <h3>{tr('多签账户')}</h3><span className="spacer" />
-        <button className="ghost small" onClick={() => setDialog('add')} data-testid="ms-add">{tr('添加已有多签')}</button>
-        {typeof sub !== 'number' && list.data && (current ? sub !== undefined : true) &&
-          <button className="small" disabled={!current && hasSubs} onClick={() => setDialog('setup')} data-testid="ms-setup">{current ? tr('修改成员') : tr('改为多签')}</button>}
-      </div>
-      <p className="hint">{!current && hasSubs ? tr('这个账户有子账户，暂时不能改为多签') : tr('多签账户由多名成员共同控制，凑够签名才能操作。')}</p>
-      <ErrorText error={list.error} />
-      {!!list.data?.length && (
-        <div className="list" data-testid="ms-list">
-          {list.data.map((m) => (
-            <div className="list-row" key={m.address} data-ms={m.address}>
-              <div className="meta">
-                <div className="title">{tr('{m}/{n} 多签', { m: m.threshold, n: m.members.length })}{' '}{m.address === sub ? <span className="badge">{tr('当前')}</span> : !m.member && <span className="badge test">{tr('本钱包不是成员')}</span>}</div>
-                <div className="sub mono" title={m.address}>{short(m.address, 6)}</div>
-              </div>
-              <div className="row">
-                <CopyButton text={m.address} />
-                <button className="ghost small" onClick={() => act('forget', { address: m.address })} data-testid="ms-forget">{tr('移除')}</button>
-                <button className="small" disabled={!m.member || m.address === sub} onClick={() => onPick(m.address)} data-testid="ms-switch">{tr('切换')}</button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="section-title">
-        <h3>{tr('待签请求')}</h3><span className="spacer" />
-        <button className="small" onClick={() => setDialog('import')} data-testid="cs-import">{tr('导入')}</button>
-      </div>
-      <p className="hint">{tr('签名后复制请求发给其他成员，对方导入、签名，再把新文本发回来。请求 48 小时内有效。')}</p>
-      <ErrorText error={err ?? rows.error} />
-      {!!rows.data?.length && (
-        <div className="list" data-testid="cs-list">
-          {rows.data.map((r) => (
-            <div className="list-row" key={r.id} data-cs={r.id} data-kind={r.kind} data-signed={r.signed.length} style={{ flexWrap: 'wrap' }}>
-              <div className="meta" style={{ minWidth: 220 }}>
-                <div className="title" style={{ overflowWrap: 'anywhere' }}>{r.error ? describeError(new Error(r.error)) : r.summary}</div>
-                {!r.error && <div className="sub">
-                  {tr('签名 {a}/{b}', { a: r.signed.length, b: r.threshold })} · {short(r.account)} · {r.stale ? <span className="err">{tr('已失效，请重新发起')}</span> : r.submitted ? tr('已提交') : tr('{t} 前有效', { t: new Date(r.expiresAt).toLocaleString(locale()) })}
-                </div>}
-              </div>
-              <div className="row">
-                <button className="ghost small" onClick={() => act('remove', { id: r.id })} data-testid="cs-remove">{tr('删除')}</button>
-                {!r.error && !r.stale && !r.submitted && <>
-                  <CopyButton text={r.text} label={tr('复制请求')} className="ghost small" testid="cs-copy" />
-                  {r.canSign && <button className={r.ready ? 'ghost small' : 'small'} disabled={busy} onClick={() => act('sign', { id: r.id })} data-testid="cs-sign">{tr('签名')}</button>}
-                  {r.ready && <button className="primary small" disabled={busy} onClick={() => act(r.kind === 'policy' ? 'migrate' : 'submit', { id: r.id })} data-testid="cs-submit">{r.kind === 'policy' ? tr('下一步') : tr('提交')}</button>}
-                </>}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {dialog === 'add' && <TextDialog title={tr('添加已有多签')} label={tr('多签账户地址')} onClose={() => setDialog(undefined)} onSubmit={async (v) => { await run('add', { address: v }); done(); }} />}
-      {dialog === 'import' && <TextDialog title={tr('导入待签请求')} label={tr('粘贴其他成员发来的文本')} area onClose={() => setDialog(undefined)} onSubmit={async (v) => { await run('import', { text: v }); toast(tr('已导入，签名已核对')); done(); }} />}
-      {dialog === 'setup' && <Setup current={current} onClose={() => setDialog(undefined)} onSubmit={async (threshold, members) => { await run('policy', { accountIndex: account, sub, threshold, members }); done(); }} />}
-    </div>
+    <section className="list panel" data-testid={testid}>
+      <header><div className="meta"><h3>{title}</h3><p>{desc}</p></div>{actions && <div className="row">{actions}</div>}</header>
+      {children}
+    </section>
   );
 }
 
-function TextDialog({ title, label, area, onClose, onSubmit }: { title: string; label: string; area?: boolean; onClose: () => void; onSubmit: (v: string) => Promise<void> }) {
+export function Requests({ x: { rows, err, busy, act }, onImport }: { x: ReturnType<typeof useRequests>; onImport: () => void }) {
+  return (
+    <Panel testid="hydoria-multisig" title={<>{tr('待签请求')}{!!rows.data?.length && <>{' '}<span className="badge">{rows.data.length}</span></>}</>}
+      desc={tr('签名后复制给其他成员，收到对方发回的文本再导入。')}
+      actions={<button className="small" onClick={onImport} data-testid="cs-import"><Icon name="download" size={14} />{tr('导入')}</button>}>
+      <ErrorText error={err ?? rows.error} />
+      {rows.data?.map((r) => {
+        const open = !r.error && !r.stale && !r.submitted;
+        return (
+          <div className="list-row" key={r.id} data-cs={r.id} data-kind={r.kind} data-signed={r.signed.length}>
+            <span className={`ic-circle ${r.error || r.stale ? 'bad' : r.ready || r.submitted ? 'ok' : 'accent'}`}>{r.error ? <Icon name="alert" size={17} /> : <b className="small">{r.signed.length}/{r.threshold}</b>}</span>
+            <div className="meta">
+              <div className="title">{r.error ? describeError(new Error(r.error)) : r.summary}</div>
+              {!r.error && <div className="sub">
+                {tr('多签')} <span className="mono">{short(r.account)}</span> · {r.stale ? <span className="err">{tr('已失效，请重新发起')}</span> : r.submitted ? tr('已提交') : r.ready ? tr('签名已够') : tr('还差 {n} 人签名', { n: Math.max(0, r.threshold - r.signed.length) })}
+                {open && <> · {tr('{t} 前有效', { t: new Date(r.expiresAt).toLocaleString(locale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) })}</>}
+              </div>}
+            </div>
+            <div className="row">
+              <button className="icon-btn" title={tr('删除')} aria-label={tr('删除')} onClick={() => act('remove', r.id)} data-testid="cs-remove"><Icon name="trash" size={15} /></button>
+              {open && <>
+                <CopyButton text={r.text} label={tr('复制请求')} className="small" testid="cs-copy" />
+                {r.canSign && <button className={r.ready ? 'small' : 'primary small'} disabled={busy} onClick={() => act('sign', r.id)} data-testid="cs-sign">{tr('签名')}</button>}
+                {r.ready && <button className="primary small" disabled={busy} onClick={() => act(r.kind === 'policy' ? 'migrate' : 'submit', r.id)} data-testid="cs-submit">{r.kind === 'policy' ? tr('下一步') : tr('提交')}</button>}
+              </>}
+            </div>
+          </div>
+        );
+      })}
+    </Panel>
+  );
+}
+
+export function TextDialog({ title, label, area, onClose, onSubmit }: { title: string; label: string; area?: boolean; onClose: () => void; onSubmit: (v: string) => Promise<void> }) {
   const id = useId();
   const [v, setV] = useState('');
   const [busy, setBusy] = useState(false);
@@ -121,7 +96,7 @@ function TextDialog({ title, label, area, onClose, onSubmit }: { title: string; 
   );
 }
 
-function Setup({ current, onClose, onSubmit }: { current?: HydoriaMultisig; onClose: () => void; onSubmit: (threshold: number, members: string[]) => Promise<void> }) {
+export function Setup({ current, onClose, onSubmit }: { current?: HydoriaMultisig; onClose: () => void; onSubmit: (threshold: number, members: string[]) => Promise<void> }) {
   const id = useId();
   const [text, setText] = useState(current?.members.join('\n') ?? '');
   const [threshold, setThreshold] = useState(current?.threshold ?? 2);
