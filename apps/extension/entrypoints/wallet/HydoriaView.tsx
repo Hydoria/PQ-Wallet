@@ -108,26 +108,25 @@ interface AssetBalances {
 
 const excludes = (missing: HydoriaDomain[]) => tr('不含 {domains}', { domains: missing.map((d) => DOMAIN_SHORT[d]).join(' / ') });
 
-/** 一种资产一行：右侧是各资金域合计，下方备注每个域的余额。未连接网络时（ready=false）全部显示“—”。 */
+/** 一种资产一行：右侧是合计，下方只列有余额的资金域；没读到的域也要列出，免得合计看起来是全部。 */
 function AssetRow({ asset, ready, errors, noEvmRpc }: { asset: AssetBalances; ready: boolean; errors: Record<string, string>; noEvmRpc: boolean }) {
-  const { total, missing } = sumDomains(asset.balances);
-  const domains = Object.entries(asset.balances) as [HydoriaDomain, string | null][];
+  const { total } = sumDomains(asset.balances);
+  const domains = ready ? (Object.entries(asset.balances) as [HydoriaDomain, string | null][]).filter(([, v]) => v === null || BigInt(v) !== 0n) : [];
   return (
     <div className="list-row" data-asset={asset.symbol}>
       <TokenIcon symbol={asset.symbol} />
       <div className="meta">
         <div className="asset-line">
           <div className="title">{asset.symbol}</div>
-          <div className="title" data-testid={`hydoria-total-${asset.symbol}`}>{fmt(total, asset.decimals)}{total !== null && missing.length > 0 && <span className="warnc partial">{excludes(missing)}</span>}</div>
+          <div className="title" data-testid={`hydoria-total-${asset.symbol}`}>{fmt(total, asset.decimals)}</div>
         </div>
-        <div className="sub domain-note">
+        {domains.length > 0 && <div className="sub domain-note">
           {domains.map(([d, v]) => (
-            <span key={d} data-domain={d}>{DOMAIN_SHORT[d]}{' '}
-              <b className={errors[d] ? 'err' : v && v !== '0' ? 'has' : ''} data-testid={`hydoria-bal-${d}`}>{!ready || v !== null ? fmt(v, asset.decimals) : errors[d] ? tr('读取失败') : d === 'evm' && noEvmRpc ? tr('未配置') : '—'}</b>
+            <span key={d} data-domain={d} title={errors[d]}>{DOMAIN_SHORT[d]}{' '}
+              <b className={v === null ? 'warnc' : ''} data-testid={`hydoria-bal-${d}`}>{v !== null ? fmt(v, asset.decimals) : d === 'evm' && noEvmRpc ? tr('未配置') : tr('读取失败')}</b>
             </span>
           ))}
-        </div>
-        {domains.map(([d]) => errors[d] && <div className="err small" key={d}>{DOMAIN_SHORT[d]} · {errors[d]}</div>)}
+        </div>}
       </div>
     </div>
   );
@@ -169,7 +168,6 @@ export function HydoriaAssets({ address, account, net, onNav }: { address: strin
           <div className="list" data-testid="hydoria-balances">
             {assets.map((a) => <AssetRow key={a.symbol} asset={a} ready={!!ov.data} errors={ov.data?.errors ?? {}} noEvmRpc={!!net && !net.evmRpc} />)}
           </div>
-          <p className="muted small" style={{ margin: '12px 4px' }}>{tr('Native 与 EVM 共用这个收款地址。Spot 和 Perp 可划回 Native。')}</p>
         </>
       )}
     </>

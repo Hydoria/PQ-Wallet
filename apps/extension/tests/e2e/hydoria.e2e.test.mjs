@@ -88,7 +88,8 @@ test('H1 网络搜索过滤、离线草稿交接、切链清空及配置页往�
     await page.click(tid('tab-hassets'));
     await page.waitForSelector(tid('hydoria-balances'), {timeout: 5000});
     assert.equal(await page.locator(tid('hydoria-config')).count(), 0);
-    assert.match(await page.textContent(tid('hydoria-bal-native')), /—/);
+    assert.equal(await page.textContent(tid('hydoria-total-HYDO')), '—');
+    assert.equal(await page.locator('[data-domain]').count(), 0);
     assert.equal((await networkOptions(page))[0][0], 'hyd:offline');
     await page.click(tid('network'));
     for (const query of ['ethereum', '比特币', 'hYdOrIa']) {
@@ -180,7 +181,7 @@ test('H3 “从网关读取”只填写网关报告的值，nativeAsset 仍需�
   assert.match(await wallet.textContent(tid('hydoria-probe-result')), /nativeAsset/);
 });
 
-test('H4 配置失败重试后恢复草稿，显示四个资金域余额并添加 EVM 网络', async () => {
+test('H4 配置失败重试后恢复草稿，显示有余额的资金域并添加 EVM 网络', async () => {
   await wallet.fill(tid('hydoria-config'), JSON.stringify(gw.config({ name: 'Test Hydoria' })));
   await wallet.click(tid('hydoria-save'));
   await wallet.waitForSelector(tid('hydoria-amount'), {timeout: 5000});
@@ -192,8 +193,7 @@ test('H4 配置失败重试后恢复草稿，显示四个资金域余额并添�
   await tab('hassets');
   await wallet.waitForSelector(tid('hydoria-balances'), { timeout: 15_000 });
   assert.match(await wallet.textContent(tid('hydoria-bal-native')), /^100$/);
-  assert.match(await wallet.textContent(tid('hydoria-bal-spot')), /^0$/);
-  assert.match(await wallet.textContent(tid('hydoria-bal-evm')), /^0$/);
+  assert.equal(await wallet.locator('[data-domain]').count(), 1, '余额为 0 的资金域不显示');
   assert.match((await wallet.textContent(tid('hydoria-address'))).toLowerCase(), new RegExp(a0.slice(2)));
   assert.match(await wallet.textContent(tid('hydoria-mode')), /无需注册/);
   await wallet.click(tid('hydoria-receive'));

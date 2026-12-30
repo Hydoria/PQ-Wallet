@@ -350,7 +350,6 @@ const GENERAL: Record<string, string> = {
   '划转': 'Move',
   'Hydoria Native 和 EVM 共用此地址，请确认收款网络和资金域。': 'Hydoria Native and EVM share this address. Check the network and destination domain before sending.',
   '读取失败': 'Failed to load',
-  'Native 与 EVM 共用这个收款地址。Spot 和 Perp 可划回 Native。': 'Native and EVM share this receive address. You can move Spot and Perp funds back to Native.',
   '转给别人（Native 账本）': 'Send to someone (Native ledger)',
   '在自己的资金域之间移动': 'Move between my own domains',
   '0x…（20 字节地址）': '0x… (20-byte address)',
