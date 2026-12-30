@@ -2,7 +2,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { gatewayAccess } from '@/lib/gateway-access';
 import { call } from '@/lib/client';
-import { DOMAIN_SHORT, HYDO_DECIMALS, isCoreReturn, sumDomains, type HydoriaDomain, type HydoriaNetwork } from '@/lib/hydoria';
+import { DOMAIN_SHORT, HYDO_DECIMALS, isCoreReturn, isFundsOp, sumDomains, type HydoriaDomain, type HydoriaNetwork } from '@/lib/hydoria';
 import { NATIVE_REJECT_TEXT } from '@/lib/hydoria-text';
 import type { Execution, HydoriaAction } from '@/lib/types';
 import { decodeSignedEip1559 } from '@/lib/signed-evm';
@@ -135,8 +135,8 @@ function AssetRow({ asset, onRemove }: { asset: AssetBalances; onRemove?: () => 
   );
 }
 
-export function HydoriaAssets({ address, account, net, onNav }: { address: string; account: number; net?: HydoriaNetwork; onNav: (t: string, preset?: Partial<SendPreset>) => void }) {
-  const ov = useAsync<Overview | undefined>(() => net ? call('hydoriaOverview', { accountIndex: account, networkId: net.id }) : Promise.resolve(undefined), [account, net?.id]);
+export function HydoriaAssets({ address, account, sub, net, onNav }: { address: string; account: number; sub?: number; net?: HydoriaNetwork; onNav: (t: string, preset?: Partial<SendPreset>) => void }) {
+  const ov = useAsync<Overview | undefined>(() => net ? call('hydoriaOverview', { accountIndex: account, sub, networkId: net.id }) : Promise.resolve(undefined), [account, sub, net?.id]);
   useLive(ov.reload, 15000);
   // 读取失败后不沿用旧数据
   const info = ov.error ? undefined : ov.data;
@@ -172,7 +172,7 @@ export function HydoriaAssets({ address, account, net, onNav }: { address: strin
       <div className="section-title">
         <h3>{tr('资产')}</h3>
         <span className="spacer" />
-        {net?.evmNetworkId && <button className="ghost small" onClick={() => setAdding(true)} data-testid="hydoria-add-token"><Icon name="plus" size={15} />{tr('添加代币')}</button>}
+        {net?.evmNetworkId && sub === undefined && <button className="ghost small" onClick={() => setAdding(true)} data-testid="hydoria-add-token"><Icon name="plus" size={15} />{tr('添加代币')}</button>}
       </div>
       {starting ? <SkeletonRows n={1} /> : (
         <div className="list" data-testid="hydoria-balances">
@@ -185,6 +185,19 @@ export function HydoriaAssets({ address, account, net, onNav }: { address: strin
       )}
       {adding && net?.evmNetworkId && <AddToken networkId={net.evmNetworkId} onClose={() => setAdding(false)} onAdded={() => { setAdding(false); ov.reload(); }} />}
     </>
+  );
+}
+
+export interface HydoriaSub { index: number; name: string; address: string }
+
+/** 主账户与子账户切换。没有子账户时不显示。 */
+export function HydoriaAccountPicker({ subs, value, onPick }: { subs: HydoriaSub[]; value?: number; onPick: (sub?: number) => void }) {
+  if (!subs.length) return null;
+  return (
+    <div className="chips" role="group" aria-label={tr('操作账户')} data-testid="hydoria-picker" style={{ marginBottom: 14 }}>
+      <button style={{ padding: '4px 12px' }} className={`chip ${value === undefined ? 'on' : ''}`} aria-pressed={value === undefined} data-sub="main" onClick={() => onPick()}>{tr('主账户')}</button>
+      {subs.map((s) => <button key={s.index} style={{ padding: '4px 12px' }} className={`chip ${value === s.index ? 'on' : ''}`} aria-pressed={value === s.index} data-sub={s.index} title={s.address} onClick={() => onPick(s.index)}>{s.name || tr('子账户 {index}', { index: s.index })}</button>)}
+    </div>
   );
 }
 
@@ -212,8 +225,8 @@ function radioKeys(e: KeyboardEvent<HTMLElement>) {
   next?.click();
 }
 
-export function HydoriaSend({ account, address, net, preset, onDraft, onNav }: {
-  account: number; address: string; net?: HydoriaNetwork; preset?: Partial<HydoriaDraft>;
+export function HydoriaSend({ account, sub, address, net, preset, onDraft, onNav }: {
+  account: number; sub?: number; address: string; net?: HydoriaNetwork; preset?: Partial<HydoriaDraft>;
   onDraft: (draft: HydoriaDraft | undefined) => void;
   onNav: (t: string) => void;
 }) {
@@ -229,7 +242,7 @@ export function HydoriaSend({ account, address, net, preset, onDraft, onNav }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>();
   const [sent, setSent] = useState(false);
-  const ov = useAsync<Overview | undefined>(() => net ? call('hydoriaOverview', { accountIndex: account, networkId: net.id }) : Promise.resolve(undefined), [account, net?.id]);
+  const ov = useAsync<Overview | undefined>(() => net ? call('hydoriaOverview', { accountIndex: account, sub, networkId: net.id }) : Promise.resolve(undefined), [account, sub, net?.id]);
   useLive(ov.reload, 15000);
   // 读取失败后不沿用旧数据
   const info = ov.error ? undefined : ov.data;
@@ -273,7 +286,7 @@ export function HydoriaSend({ account, address, net, preset, onDraft, onNav }: {
       // 手续费在确认窗口核对；余额没读到时交给确认窗口判断
       if (source === 'evm' && balance != null && parseUnits(amount, decimals) > BigInt(balance)) throw new Error('INSUFFICIENT_BALANCE');
       if (evmTransfer) await call('proposeTransfer', { accountIndex: account, to: to.trim(), amount: amount.trim(), token: token?.address, networkId: net.evmNetworkId, hydoriaId: net.id });
-      else await call('hydoriaPropose', { accountIndex: account, networkId: net.id, op, fromDomain: source, domain: !transfer && source === 'native' ? domain : undefined, to: transfer ? to.trim() : undefined, amount: amount.trim() });
+      else await call('hydoriaPropose', { accountIndex: account, networkId: net.id, sub, op, fromDomain: source, domain: !transfer && source === 'native' ? domain : undefined, to: transfer ? to.trim() : undefined, amount: amount.trim() });
       setSent(true);
     } catch (e) {
       setErr(e);
@@ -299,7 +312,7 @@ export function HydoriaSend({ account, address, net, preset, onDraft, onNav }: {
               {info?.tokens.map((t) => <option key={t.address} value={t.address}>{t.symbol} · {short(t.address)}</option>)}
               {tokenGone && <option value={tokenAddr}>{short(tokenAddr)}</option>}
             </select>
-            {!tokenAddr && net?.evmNetworkId && (
+            {!tokenAddr && net?.evmNetworkId && sub === undefined && (
               <>
                 <label id={id + 'src'}>{tr('转出位置')}</label>
                 <div className="pick" role="radiogroup" aria-labelledby={id + 'src'} onKeyDown={radioKeys}>
@@ -318,14 +331,14 @@ export function HydoriaSend({ account, address, net, preset, onDraft, onNav }: {
               <label htmlFor={id + 'from'}>{tr('从')}</label>
               <select id={id + 'from'} data-testid="hydoria-from" value={from} disabled={busy} onChange={(e) => pickSource(e.target.value as HydoriaDomain)}>
                 {(['native', 'spot', 'perp'] as const).map((d) => <option value={d} key={d}>{DOMAIN_SHORT[d]}</option>)}
-                {(!net || net.evmNetworkId || from === 'evm') && <option value="evm" disabled={missingRpc}>EVM</option>}
+                {sub === undefined && (!net || net.evmNetworkId || from === 'evm') && <option value="evm" disabled={missingRpc}>EVM</option>}
               </select>
             </div>
             <Icon name="chevronRight" size={18} />
             <div>
               <label htmlFor={id + 'domain'}>{tr('到')}</label>
               <select id={id + 'domain'} data-testid="hydoria-domain" value={from === 'native' ? domain : 'native'} disabled={busy || from !== 'native'} onChange={(e) => { setDomain(e.target.value as SendPreset['domain']); edited(); }}>
-                {(from === 'native' ? ['spot', 'perp', 'evm'] as const : ['native'] as const).map((d) => <option value={d} key={d}>{DOMAIN_SHORT[d]}</option>)}
+                {(from === 'native' ? (sub === undefined ? ['spot', 'perp', 'evm'] as const : ['spot', 'perp'] as const) : ['native'] as const).map((d) => <option value={d} key={d}>{DOMAIN_SHORT[d]}</option>)}
               </select>
             </div>
           </div>
@@ -356,7 +369,7 @@ function ActionRow({ a, place }: { a: HydoriaAction; place?: string }) {
   const op = a.operation;
   const target = op?.kind === 'ledger-transfer' ? op.recipient : op?.kind === 'domain-move' && op.to === 'evm' ? op.destination : undefined;
   const outgoing = !!target && target.toLowerCase() !== a.account.toLowerCase();
-  const title = !op ? a.summary
+  const title = !op || !isFundsOp(op) ? a.summary
     : outgoing ? tr('发送') + tr(' 至 {0}', { 0: short(target) })
     : `${tr('划转')} ${op.kind === 'return' ? DOMAIN_SHORT[op.from] : 'Native'} → ${op.kind === 'ledger-transfer' ? 'Native' : DOMAIN_SHORT[op.to]}`;
   const detail = a.state === 'executed' && a.rejected
@@ -366,13 +379,13 @@ function ActionRow({ a, place }: { a: HydoriaAction; place?: string }) {
   return (
     <>
       <button className="list-row" data-testid="hydoria-row" data-state={a.state} aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className={`ic-circle ${bad ? 'bad' : done ? 'ok' : 'accent'}`}><Icon name={bad ? 'x' : outgoing ? 'send' : 'swap'} size={17} /></span>
+        <span className={`ic-circle ${bad ? 'bad' : done ? 'ok' : 'accent'}`}><Icon name={bad ? 'x' : op && !isFundsOp(op) ? 'user' : outgoing ? 'send' : 'swap'} size={17} /></span>
         <div className="meta">
           <div className="title">{title}</div>
           <div className="sub">{fmtTime(a.createdAt)}{outgoing ? ' · Native' : ''}{place ? ` · ${place}` : ''}{a.error ? ` · ${a.error}` : ''}</div>
         </div>
         <div className="end">
-          {op && <div className="title mono">{outgoing ? '-' : ''}{fmt(op.amount)} HYDO</div>}
+          {op && isFundsOp(op) && <div className="title mono">{outgoing ? '-' : ''}{fmt(op.amount)} HYDO</div>}
           <span className={`status ${bad ? 'bad' : done ? 'ok' : 'pending'}`}>{label}</span>
         </div>
         <span className="chev"><Icon name={open ? 'chevronDown' : 'chevronRight'} size={16} /></span>

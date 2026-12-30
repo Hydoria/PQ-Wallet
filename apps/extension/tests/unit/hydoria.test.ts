@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatBalance } from '../../lib/units';
 import { isCoreReturn, CORE_TRANSFER, coreTransferData, prepareReturn, decodeIntent, parseHydoriaNetwork, sumDomains } from '../../lib/hydoria';
-import { prepareNativeLedgerRequestV3, nextNativeNonceV1 } from '../../vendor/hydoria-sdk/index.js';
+import { agentPossessionV1, nextNativeNonceV1, prepareNativeAccountControlV1, prepareNativeLedgerRequestV3, secp256k1SignerV1, subAccountAddressV1 } from '../../vendor/hydoria-sdk/index.js';
 
 const pins = { chainDomain: '11'.repeat(32), protocolDomain: '22'.repeat(32), nativeAsset: '33'.repeat(32) };
 const domain = { evmChainId: 68796901n, chainDomain: pins.chainDomain };
@@ -83,4 +83,43 @@ it.each(['spot', 'perp'] as const)('核对 %s 回转的完整意图，拒绝错�
   expect(() => decodeIntent(canonicalIntent, { ...move, amount: '1' })).toThrow();
   expect(() => decodeIntent(canonicalIntent, { ...move, asset: pins.protocolDomain })).toThrow();
   expect(() => decodeIntent(canonicalIntent, { ...move, from: from === 'spot' ? 'perp' : 'spot' })).toThrow();
+});
+
+describe('账户管理意图', () => {
+  const header = { domain, account: A, nonce: 1n };
+  const agent = secp256k1SignerV1(new Uint8Array(32).fill(7));
+  const sub = subAccountAddressV1(A, 3);
+  const approve = async (account: string) => {
+    const approval = { slot: 2, name: '做市', key: agent.key, expiresMs: 1_900_000_000_000n };
+    return { kind: 'approve_agent' as const, approval, possession: await agentPossessionV1(agent, pins.chainDomain, account, approval) };
+  };
+  it('解码开立子账户、授权和撤销代理', async () => {
+    const op = (c: Parameters<typeof prepareNativeAccountControlV1>[1]) => decodeIntent(prepareNativeAccountControlV1(header, c).canonicalIntent).op;
+    expect(op({ kind: 'set_sub_account', index: 3, name: '策略一' })).toEqual({ kind: 'set-sub-account', index: 3, name: '策略一' });
+    expect(op(await approve(A))).toEqual({ kind: 'approve-agent', slot: 2, name: '做市', agent: agent.address, expiresMs: '1900000000000' });
+    expect(op({ kind: 'revoke_agent', slot: 2 })).toEqual({ kind: 'revoke-agent', slot: 2 });
+    expect(op({ kind: 'revoke_all_agents' })).toEqual({ kind: 'revoke-all-agents' });
+  });
+  it('名称里夹带字节、非零填充时拒绝', () => {
+    const hex = prepareNativeAccountControlV1(header, { kind: 'set_sub_account', index: 3, name: 'ab' }).canonicalIntent;
+    const at = hex.indexOf('53554231036162') + 14;
+    expect(at).toBeGreaterThan(14);
+    expect(() => decodeIntent(hex.slice(0, at + 4) + '63' + hex.slice(at + 6))).toThrow('HYDORIA_UNSUPPORTED_INTENT');
+  });
+  it('子账户请求由主账户签名，并识别出序号；与签名者无关的账户拒绝', async () => {
+    const link = { master: A, index: 3 };
+    const agentIntent = prepareNativeAccountControlV1({ ...header, account: sub, subAccount: link }, await approve(sub));
+    expect(decodeIntent(agentIntent.canonicalIntent)).toMatchObject({ account: sub, signer: A, sub: link, op: { kind: 'approve-agent' } });
+    const pay = prepareNativeLedgerRequestV3({ ...base, account: sub, subAccount: link, nativeAsset: pins.nativeAsset, control: { kind: 'ledger_transfer', assetId: pins.nativeAsset, recipient: B, amount: 5n } });
+    expect(decodeIntent(pay.canonicalIntent)).toMatchObject({ account: sub, signer: A, sub: link });
+    const other = prepareNativeLedgerRequestV3({ ...base, account: sub, signer: undefined, subAccount: link, nativeAsset: pins.nativeAsset, control: { kind: 'ledger_transfer', assetId: pins.nativeAsset, recipient: B, amount: 5n } }).canonicalIntent.replaceAll(A.slice(2), B.slice(2));
+    expect(() => decodeIntent(other)).toThrow('HYDORIA_UNSUPPORTED_INTENT');
+  });
+  it('子账户从 Spot、Perp 划回时逐字节核对', () => {
+    for (const from of ['spot', 'perp'] as const) {
+      const move = { from, asset: pins.nativeAsset, amount: '9', evmChainId: 68796901 };
+      const p = prepareReturn(move, domain, sub, 5n, { master: A, index: 3 });
+      expect(decodeIntent(p.canonicalIntent, move)).toMatchObject({ account: sub, signer: A, sub: { index: 3 } });
+    }
+  });
 });

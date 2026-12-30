@@ -414,6 +414,148 @@ test('H10 DApp：hydoria_signNativeIntent 解码显示后签名，已签帧通�
   assert.equal((await blind).code, 4001);
 });
 
+const sub0 = sdk.subAccountAddressV1(a0, 0);
+const picker = (sub) => `${tid('hydoria-picker')} [data-sub="${sub}"]`;
+
+test('A1 开立子账户、改名、转入 HYDO，再由主账户签名从子账户转出', async () => {
+  await pickNetwork(wallet, 'hyd:hydoria:' + gw.pins.evmChainId);
+  await tab('haccounts');
+  await wallet.click(tid('sub-new'));
+  await wallet.fill(tid('sub-name'), '超过三十二个字节的名称一定不能提交');
+  assert.ok(await wallet.isDisabled(tid('sub-submit')));
+  await wallet.fill(tid('sub-name'), 'First');
+  let page = await nextConfirm(ctx, () => wallet.click(tid('sub-submit')), wallet);
+  assert.match(await page.textContent(tid('hydoria-manage')), /First.*子账户 0/);
+  await approveWithPassword(page);
+  await waitFor(() => gw.state.subs.get(a0)?.get(0) === 'First');
+  await wallet.bringToFront();
+  await wallet.waitForSelector('[data-sub-row="0"]');
+
+  await wallet.click(tid('sub-rename'));
+  await wallet.fill(tid('sub-name'), 'Alpha');
+  page = await nextConfirm(ctx, () => wallet.click(tid('sub-submit')), wallet);
+  await approveWithPassword(page);
+  await waitFor(() => gw.state.subs.get(a0).get(0) === 'Alpha');
+  assert.equal(gw.state.subs.get(a0).size, 1);
+
+  await wallet.bringToFront();
+  await wallet.click(tid('sub-fund'));
+  assert.equal(await wallet.inputValue(tid('hydoria-to')), sub0);
+  await wallet.fill(tid('hydoria-amount'), '3');
+  page = await nextConfirm(ctx, () => wallet.click(tid('hydoria-submit')), wallet);
+  await approveWithPassword(page, { tail: sub0.slice(-4) });
+  await waitFor(() => gw.balance('native', sub0) === 3n * E18);
+
+  await tab('haccounts');
+  await wallet.click(tid('sub-switch'));
+  await wallet.waitForSelector(tid('hydoria-balances'));
+  await waitFor(async () => (await wallet.textContent(tid('hydoria-total'))) === '3 HYDO');
+  await tab('hreceive');
+  assert.equal((await wallet.textContent(tid('receive-address'))).toLowerCase(), sub0);
+  assert.equal(await wallet.getByText('不要从其他链向子账户地址转账', { exact: false }).count(), 1);
+  await tab('hsend');
+  await wallet.click(tid('hydoria-op-move'));
+  assert.equal(await wallet.locator(`${tid('hydoria-from')} option[value="evm"]`).count(), 0);
+  await wallet.fill(tid('hydoria-amount'), '1');
+  page = await nextConfirm(ctx, () => wallet.click(tid('hydoria-submit')), wallet);
+  assert.match(await page.textContent(tid('hydoria-sub')), /子账户 0/);
+  await approveWithPassword(page);
+  await waitFor(() => gw.balance('spot', sub0) === E18);
+  await wallet.bringToFront();
+  await wallet.click(tid('hydoria-op-move'));
+  await wallet.selectOption(tid('hydoria-from'), 'spot');
+  await wallet.fill(tid('hydoria-amount'), '0.5');
+  await approveWithPassword(await nextConfirm(ctx, () => wallet.click(tid('hydoria-submit')), wallet));
+  await waitFor(() => gw.balance('spot', sub0) === E18 / 2n);
+  await wallet.bringToFront();
+  await wallet.click(tid('hydoria-op-transfer'));
+  await wallet.fill(tid('hydoria-to'), ACC0);
+  await wallet.fill(tid('hydoria-amount'), '1');
+  const before = gw.balance('native', a0);
+  await approveWithPassword(await nextConfirm(ctx, () => wallet.click(tid('hydoria-submit')), wallet));
+  await waitFor(() => gw.balance('native', a0) === before + E18);
+  const last = gw.state.submissions.at(-1).inspected;
+  assert.equal(last.account, sub0);
+  assert.equal(last.signer, a0);
+  await tab('hhistory');
+  await waitFor(async () => (await wallet.locator(tid('hydoria-row')).count()) === 3);
+});
+
+test('A2 给子账户新建代理：私钥只在页面显示，链上授权地址一致；单个与全部撤销', async () => {
+  await tab('haccounts');
+  const seen = [];
+  const create = async (name) => {
+    await wallet.click(tid('agent-new'));
+    await wallet.fill(tid('agent-name'), name);
+    await wallet.click(tid('agent-generate'));
+    const secret = await wallet.textContent(tid('agent-secret'));
+    seen.push(secret);
+    assert.ok(await wallet.isDisabled(tid('agent-submit')));
+    await wallet.check(tid('agent-saved'));
+    const page = await nextConfirm(ctx, () => wallet.click(tid('agent-submit')), wallet);
+    const key = sdk.secp256k1SignerV1(Buffer.from(secret.slice(2), 'hex'));
+    assert.ok((await page.textContent(tid('hydoria-manage'))).toLowerCase().includes(key.address));
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/confirm.png`, fullPage: true });
+    assert.ok(!(await page.content()).includes(secret.slice(2)));
+    const count = gw.state.agents.get(sub0)?.size ?? 0;
+    await approveWithPassword(page);
+    await waitFor(() => (gw.state.agents.get(sub0)?.size ?? 0) === count + 1);
+    assert.equal([...gw.state.agents.get(sub0).values()].at(-1).key, key.key.key);
+    await wallet.bringToFront();
+    await wallet.waitForSelector(`[data-agent="${count}"][data-state="live"]`);
+  };
+  await create('做市');
+  await create('套利');
+  if (process.env.SHOTS) await wallet.screenshot({ path: `${process.env.SHOTS}/accounts.png`, fullPage: true });
+  assert.equal(gw.state.agents.get(a0), undefined);
+  let page = await nextConfirm(ctx, () => wallet.click(`[data-agent="0"] ${tid('agent-revoke')}`), wallet);
+  await approveWithPassword(page);
+  await wallet.bringToFront();
+  await wallet.waitForSelector('[data-agent="0"][data-state="revoked"]');
+  // 撤销的槽位未满 3 天，新代理用下一个槽位
+  await create('备用');
+  page = await nextConfirm(ctx, () => wallet.click(tid('agent-revoke-all')), wallet);
+  await approveWithPassword(page);
+  await wallet.bringToFront();
+  await waitFor(async () => (await wallet.locator('[data-agent][data-state="revoked"]').count()) === 3);
+  // 私钥没有落进扩展存储
+  const stored = await wallet.evaluate(async () => {
+    const out = [JSON.stringify({ ...localStorage })];
+    for (const { name } of await indexedDB.databases()) {
+      const db = await new Promise((r, j) => { const q = indexedDB.open(name); q.onsuccess = () => r(q.result); q.onerror = j; });
+      for (const s of db.objectStoreNames) out.push(await new Promise((r) => { const q = db.transaction(s).objectStore(s).getAll(); q.onsuccess = () => r(JSON.stringify(q.result)); }));
+      db.close();
+    }
+    return out.join('');
+  });
+  for (const s of seen) assert.ok(!stored.includes(s.slice(2)));
+});
+
+test('A3 切换账户与弹窗：弹窗没有账户管理，后台拒绝弹窗和网站的管理请求', async () => {
+  await wallet.click(picker('main'));
+  await tab('hreceive');
+  assert.equal((await wallet.textContent(tid('receive-address'))).toLowerCase(), a0);
+  const popup = await ctx.newPage();
+  await popup.setViewportSize({ width: 380, height: 600 });
+  await popup.goto(ext('popup.html'));
+  await popup.click(tid('tab-hassets'));
+  await popup.waitForSelector(picker(0));
+  assert.equal(await popup.locator(tid('tab-haccounts')).count(), 0);
+  if (process.env.SHOTS) await popup.screenshot({ path: `${process.env.SHOTS}/popup.png` });
+  const r = await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'hydoriaManage', accountIndex: 0, op: { kind: 'revoke-all-agents' } }));
+  assert.ok(r.error, JSON.stringify(r));
+  await popup.close();
+  const dapp = await ctx.newPage();
+  await dapp.goto(gw.url + '/dapp.html');
+  const intent = sdk.prepareNativeAccountControlV1({ domain: { evmChainId: BigInt(gw.pins.evmChainId), chainDomain: gw.pins.chainDomain }, account: a0, nonce: BigInt(Date.now()) }, { kind: 'set_sub_account', index: 1, name: 'x' });
+  const count = gw.state.submissions.length;
+  const msg = await dapp.evaluate((hex) => window.ethereum.request({ method: 'hydoria_sendNativeIntent', params: [hex] }).then(() => 'ok', (e) => e.message), intent.canonicalIntent);
+  assert.match(msg, /not supported by the wallet/);
+  assert.equal(gw.state.submissions.length, count);
+  await dapp.close();
+  await pickNetwork(wallet, 'hyd:hydoria:' + gw.pins.evmChainId);
+});
+
 test('H11 冻结、多签、子账户及损坏的账户状态不得使用单钥发送', async () => {
   await pickNetwork(wallet, 'hyd:hydoria:' + gw.pins.evmChainId);
   try {

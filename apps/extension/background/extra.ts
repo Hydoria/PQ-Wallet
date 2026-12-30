@@ -42,9 +42,17 @@ export async function routeExtra(type: string, msg: any, caller: Caller): Promis
     case 'hydoriaProbe':
       return hydoria.probeGateway(msg.gateway);
     case 'hydoriaOverview':
-      return hydoria.overview(Number(msg.accountIndex) || 0, msg.networkId);
+      return hydoria.overview(Number(msg.accountIndex) || 0, msg.networkId, msg.sub);
+    case 'hydoriaSubs':
+      return hydoria.subAccounts(Number(msg.accountIndex) || 0, msg.networkId);
+    case 'hydoriaAgents':
+      return hydoria.agents(Number(msg.accountIndex) || 0, msg.networkId, msg.sub);
+    case 'hydoriaManage': {
+      const { planId } = await hydoria.proposeManage({ accountIndex: Number(msg.accountIndex) || 0, networkId: msg.networkId, sub: msg.sub, op: msg.op ?? {} });
+      return { planId };
+    }
     case 'hydoriaPropose': {
-      const { planId } = await hydoria.proposeHydoria({ accountIndex: Number(msg.accountIndex) || 0, op: msg.op, fromDomain: msg.fromDomain, networkId: msg.networkId, to: msg.to, domain: msg.domain, amount: msg.amount, note: msg.note, source: { kind: 'wallet-ui', origin: 'extension' } });
+      const { planId } = await hydoria.proposeHydoria({ accountIndex: Number(msg.accountIndex) || 0, sub: msg.sub, op: msg.op, fromDomain: msg.fromDomain, networkId: msg.networkId, to: msg.to, domain: msg.domain, amount: msg.amount, note: msg.note, source: { kind: 'wallet-ui', origin: 'extension' } });
       return { planId };
     }
     case 'hydoriaHistory':

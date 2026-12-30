@@ -24,7 +24,7 @@ import { assessPersonal, assessTx, assessTypedData, confirmMode, maxLevel, type 
 import { sanitizeText } from '@/lib/text-safety';
 import type { Account, Execution, HydoriaPlan, Network, Plan, Recipient, RiskFinding, RiskLevel, SafeOwnerPlan, Token, Vault } from '@/lib/types';
 import { formatUnits } from '@/lib/units';
-import { isCoreReturn, DOMAIN_LABEL, HYDO_DECIMALS, decodeIntent, type DecodedIntent, type HydoriaNetwork } from '@/lib/hydoria';
+import { isCoreReturn, DOMAIN_LABEL, HYDO_DECIMALS, decodeIntent, isFundsOp, opAmount, type DecodedIntent, type HydoriaNetwork } from '@/lib/hydoria';
 import { nativeIntentTypedDataV2 } from '@/vendor/hydoria-sdk/index.js';
 import { Address, describeError } from '@/ui/components';
 import { assertWithDigest } from '@/ui/webauthn';
@@ -270,7 +270,7 @@ async function buildHydoriaView(plan: HydoriaPlan, accounts: Account[], ctx: Add
     findings.push({ code: 'UNDECODABLE', level: 'blocked', message: tr('钱包不认识这种 Hydoria 操作，不能签名') });
   }
   if (decoded && net) {
-    if (!own || decoded.account !== own.address.toLowerCase() || decoded.signer !== decoded.account || own.address.toLowerCase() !== plan.from.toLowerCase())
+    if (!own || decoded.signer !== own.address.toLowerCase() || own.address.toLowerCase() !== plan.from.toLowerCase())
       findings.push({ code: 'ACCOUNT_MISMATCH', level: 'blocked', message: tr('签名账户与钱包记录不一致') });
     if (decoded.op.kind !== 'return' && (!decoded.gas || !plan.hydoria.gasPrice))
       findings.push({ code: 'HYDORIA_GAS_POLICY', level: 'blocked', message: tr('Native Gas 策略不可用、已变化或超出钱包上限，请刷新后重试') });
@@ -303,7 +303,7 @@ async function buildHydoriaView(plan: HydoriaPlan, accounts: Account[], ctx: Add
       v.recipientAddr = dest;
     }
   }
-  if (decoded && plan.hydoria.balanceBefore !== undefined && BigInt(plan.hydoria.balanceBefore) < BigInt(decoded.op.amount))
+  if (decoded && plan.hydoria.balanceBefore !== undefined && BigInt(plan.hydoria.balanceBefore) < opAmount(decoded.op))
     findings.push({ code: 'HYDORIA_INSUFFICIENT', level: 'elevated', message: tr('来源资金域余额不足') });
   if (net?.kind === 'mainnet') findings.push({ code: 'HYDORIA_MAINNET', level: 'elevated', message: tr('这是 Hydoria 主网，资产有真实价值，提交后不可撤销') });
   if (Math.floor(Date.now() / 1000) >= plan.expiresAt) findings.push({ code: 'PLAN_EXPIRED', level: 'blocked', message: tr('签名计划已过期') });
@@ -314,15 +314,45 @@ async function buildHydoriaView(plan: HydoriaPlan, accounts: Account[], ctx: Add
 function HydoriaDetails({ v }: { v: View }) {
   if (v.plan.kind !== 'hydoria-native' || !v.hydoria?.decoded) return null;
   const d = v.hydoria.decoded;
-  const amt = `${formatUnits(BigInt(d.op.amount), HYDO_DECIMALS)} HYDO`;
+  const op = d.op;
+  const amt = `${formatUnits(opAmount(op), HYDO_DECIMALS)} HYDO`;
   const p = v.plan;
   const maxGas = d.gas ? d.gas.maximumUnits * BigInt(p.hydoria.gasPrice ?? '0') : 0n;
   return (
     <>
       <dt>{tr('操作')}</dt>
       <dd data-testid="action">
-        {d.op.kind === 'ledger-transfer' ? <>{tr('Native 账本转账')}{' '}<b className="mono" data-testid="amount">{amt}</b></> : <>{tr('把')}{' '}<b className="mono" data-testid="amount">{amt}</b>{' '}{d.op.kind === 'return' ? DOMAIN_LABEL[d.op.from] + ' →' : tr('从 Native 移到')}{' '}<b>{DOMAIN_LABEL[d.op.to]}</b></>}
+        {!isFundsOp(op) ? <b>{op.kind === 'set-sub-account' ? tr('开立子账户或修改名称') : op.kind === 'approve-agent' ? tr('授权代理') : op.kind === 'revoke-agent' ? tr('撤销一个代理') : tr('撤销全部代理')}</b>
+          : op.kind === 'ledger-transfer' ? <>{tr('Native 账本转账')}{' '}<b className="mono" data-testid="amount">{amt}</b></> : <>{tr('把')}{' '}<b className="mono" data-testid="amount">{amt}</b>{' '}{op.kind === 'return' ? DOMAIN_LABEL[op.from] + ' →' : tr('从 Native 移到')}{' '}<b>{DOMAIN_LABEL[op.to]}</b></>}
       </dd>
+      {d.sub && (
+        <>
+          <dt>{tr('操作账户')}</dt>
+          <dd data-testid="hydoria-sub"><b>{tr('子账户 {index}', { index: d.sub.index })}</b><br /><Address value={d.account} /></dd>
+        </>
+      )}
+      {op.kind === 'set-sub-account' && (
+        <>
+          <dt>{tr('子账户')}</dt>
+          <dd data-testid="hydoria-manage"><b>{sanitizeText(op.name, 32)}</b> · {tr('子账户 {index}', { index: op.index })}</dd>
+        </>
+      )}
+      {op.kind === 'approve-agent' && (
+        <>
+          <dt>{tr('代理')}</dt>
+          <dd data-testid="hydoria-manage"><b>{sanitizeText(op.name, 32)}</b> · {tr('槽位 {slot}', { slot: op.slot })}<br /><Address value={op.agent} /></dd>
+          <dt>{tr('代理有效期至')}</dt>
+          <dd>{new Date(Number(op.expiresMs)).toLocaleString(locale())}</dd>
+          <dt>{tr('代理权限')}</dt>
+          <dd className="small">{tr('能在 Spot 交易，也能在本账户的资金域之间移动部分资产；不能对外转账。用于 Perp 前要另设权限范围。')}</dd>
+        </>
+      )}
+      {op.kind === 'revoke-agent' && (
+        <>
+          <dt>{tr('代理')}</dt>
+          <dd data-testid="hydoria-manage">{tr('槽位 {slot}', { slot: op.slot })}</dd>
+        </>
+      )}
       {d.op.kind === 'ledger-transfer' && (
         <>
           <dt>{tr('收款人')}</dt>
@@ -344,15 +374,15 @@ function HydoriaDetails({ v }: { v: View }) {
       {p.hydoria.balanceBefore !== undefined && (
         <>
           <dt>{d.op.kind === 'return' ? DOMAIN_LABEL[d.op.from] : tr('Native 余额')}</dt>
-          <dd className="small mono">{formatUnits(BigInt(p.hydoria.balanceBefore), HYDO_DECIMALS)} → {BigInt(p.hydoria.balanceBefore) >= BigInt(d.op.amount) + maxGas ? `${formatUnits(BigInt(p.hydoria.balanceBefore) - BigInt(d.op.amount) - maxGas, HYDO_DECIMALS)} HYDO` : <span className="err">{tr('余额不足')}</span>}</dd>
+          <dd className="small mono">{formatUnits(BigInt(p.hydoria.balanceBefore), HYDO_DECIMALS)} → {BigInt(p.hydoria.balanceBefore) >= opAmount(op) + maxGas ? `${formatUnits(BigInt(p.hydoria.balanceBefore) - opAmount(op) - maxGas, HYDO_DECIMALS)} HYDO` : <span className="err">{tr('余额不足')}</span>}</dd>
         </>
       )}
       <dt>{tr('手续费')}</dt>
       <dd className="small">{d.gas ? tr('最高手续费') + ' · ' + formatUnits(maxGas, 18) + ' HYDO (' + d.gas.maximumUnits.toString() + ' gas)' : '0 HYDO'}</dd>
       <dt>{tr('最高支出')}</dt>
-      <dd className="mono" data-testid="hydoria-total-debit">{formatUnits(BigInt(d.op.amount) + maxGas, HYDO_DECIMALS)} HYDO</dd>
+      <dd className="mono" data-testid="hydoria-total-debit">{formatUnits(opAmount(op) + maxGas, HYDO_DECIMALS)} HYDO</dd>
       <dt>{tr('签名方式')}</dt>
-      <dd className="small">{tr('EIP-712 Hydoria Action（账户 = 签名者，序号 {nonce}，账本版本 {1}）', { nonce: d.nonce, 1: d.expectedRevision ?? '—' })}</dd>
+      <dd className="small">{d.sub ? tr('EIP-712 Hydoria Action（主账户签名，序号 {nonce}，账本版本 {1}）', { nonce: d.nonce, 1: d.expectedRevision ?? '—' }) : tr('EIP-712 Hydoria Action（账户 = 签名者，序号 {nonce}，账本版本 {1}）', { nonce: d.nonce, 1: d.expectedRevision ?? '—' })}</dd>
       <dt>{tr('请求 ID')}</dt>
       <dd className="mono small" data-testid="hydoria-request">{d.requestId}</dd>
       <dt>{tr('提交方式')}</dt>
@@ -855,7 +885,7 @@ function PlanConfirm({ planId, unavailable, onClosed, submitting }: {
         ) : (
           <dd>{v.network?.name ?? tr('未知')} <span className="muted small">{tr('（链 ID {0}）', { 0: v.tx?.chainId ?? v.plan.chainId })}</span>{v.network?.testnet && <span className="badge test">{tr('测试网')}</span>}</dd>
         )}
-        {v.plan.kind !== 'safe-owner' && <dt>{tr('发送账户')}</dt>}
+        {v.plan.kind !== 'safe-owner' && <dt>{v.plan.kind === 'hydoria-native' && v.hydoria?.decoded?.sub ? tr('签名账户') : tr('发送账户')}</dt>}
         {v.plan.kind !== 'safe-owner' && <dd>{v.plan.kind === 'btc-tx' ? tr('账户 {0}（比特币）', { 0: v.plan.accountIndex + 1 }) : <Address value={v.plan.from} />}</dd>}
         {v.plan.kind === 'evm-tx' ? <TxDetails v={v} /> : v.plan.kind === 'btc-tx' ? <BtcDetails v={v} /> : v.plan.kind === 'safe-owner' ? <SafeDetails v={v} /> : v.plan.kind === 'hydoria-native' ? <HydoriaDetails v={v} /> : <MessageDetails v={v} />}
         <dt>{tr('有效期至')}</dt>

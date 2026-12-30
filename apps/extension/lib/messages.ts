@@ -51,16 +51,17 @@ export const ALLOWED: Record<CallerKind, ReadonlySet<string>> = {
     'safeList', 'safeStatus', 'safeReviewReceipt', 'safeResumeBroadcast', 'reviewConflict', 'safeServiceSync', 'safeMemberExport', 'safeParseMember', 'safeRecoveryMember', 'safeLocalTestMember', 'safePrepare', 'safeDeploy', 'safePropose', 'safeSign',
     'safeExport', 'safeImport', 'safeExecute', 'safeManage', 'safeForget', 'safeReject', 'safeExportVault', 'safeBackupDone',
     'hydoriaNetworks', 'hydoriaAddNetwork', 'hydoriaRemoveNetwork', 'hydoriaSelect', 'hydoriaProbe', 'hydoriaOverview', 'hydoriaPropose', 'hydoriaHistory',
+    'hydoriaSubs', 'hydoriaAgents', 'hydoriaManage',
   ]),
   // 弹窗：日常操作（解锁、切换、查看、发起转账）。批准仍只在确认窗口。
   // 不给：创建导入、助记词、备份导入导出、清除数据、改密码、改设置、加网络、账户增改、收款人增删、网站连接、
-  //      PSBT 导入导出与广播、保险箱的创建、签名、付款、执行、成员变更和备份、Hydoria 网络增删、抗量子凭证、AI 配置、安全日志、
+  //      PSBT 导入导出与广播、保险箱的创建、签名、付款、执行、成员变更和备份、Hydoria 网络增删与账户管理、抗量子凭证、AI 配置、安全日志、
   //      删除对话、保存或管理 AI 功能页面。
   popup: new Set([
     'state', 'unlock', 'lock', 'setUiContext',
     'balances', 'maxTransfer', 'proposeTransfer', 'history', 'recipients', 'addToken', 'removeToken', 'setNetwork',
     'btcConfig', 'setBtcConfig', 'btcOverview', 'btcReceive', 'btcFees', 'proposeBtc',
-    'hydoriaNetworks', 'hydoriaSelect', 'hydoriaOverview', 'hydoriaPropose', 'hydoriaHistory',
+    'hydoriaNetworks', 'hydoriaSelect', 'hydoriaOverview', 'hydoriaPropose', 'hydoriaHistory', 'hydoriaSubs',
     'safeList', 'safeStatus',
     // 底栏 AI 页签：对话页的日常部分（发消息、对联网和查看全部钱包点允许或拒绝、看转账结果）。
     // 不给：删除和清空对话、保存与管理功能页面（授予页面权限只在完整对话页做）。

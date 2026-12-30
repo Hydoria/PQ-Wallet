@@ -20,9 +20,31 @@ export type NativeProofV1 = Readonly<{ kind: 'key'; proof: KeyProofV1 } | { kind
 export const NATIVE_GAS_POLICY_KEY_V1: Uint8Array;
 export function decodeNativeGasPolicyV1(value: Uint8Array): { revision: bigint; effectiveHeight: bigint; pricePerUnit: bigint };
 type GasBudget = { policyRevision: bigint; maximumUnits: bigint };
+export type SubAccountLinkV1 = Readonly<{ master: Address; index: number }>;
+export function subAccountAddressV1(master: Address, index: number): Address;
+
+export type SchemeKeyV1 = Readonly<{ scheme: 'secp256k1' | 'ed25519' | 'mldsa65' | 'fndsa512'; key: string }>;
+export type KeySignerV1 = Readonly<{ key: SchemeKeyV1; address: Address; signMessage(digest: Uint8Array): Uint8Array | Promise<Uint8Array> }>;
+export function secp256k1SignerV1(secretKey: Uint8Array): KeySignerV1;
+export function schemeKeyAddressV1(key: SchemeKeyV1): Address;
+export type NativeAgentApprovalV1 = Readonly<{ slot: number; name: string; key: SchemeKeyV1; expiresMs: bigint }>;
+export function agentPossessionV1(signer: KeySignerV1, chainDomain: string, account: Address, approval: NativeAgentApprovalV1): Promise<string>;
+export function encodeApproveAgentV1(approval: NativeAgentApprovalV1, possession: string): Uint8Array;
+export function encodeSetSubAccountV1(index: number, name: string): Uint8Array;
+export type NativeAccountControlV1 =
+  | Readonly<{ kind: 'approve_agent'; approval: NativeAgentApprovalV1; possession: string }>
+  | Readonly<{ kind: 'revoke_agent'; slot: number }>
+  | Readonly<{ kind: 'revoke_all_agents' }>
+  | Readonly<{ kind: 'set_sub_account'; index: number; name: string }>;
+export function prepareNativeAccountControlV1(
+  header: { domain: SigningDomainV1; account: Address; subAccount?: SubAccountLinkV1; nonce: bigint; preconditions?: { gas: GasBudget } },
+  control: NativeAccountControlV1,
+): PreparedNativeIntentV2;
+
 export type NativeLedgerRequestV3 = Readonly<{
   domain: SigningDomainV1;
   account: Address;
+  subAccount?: SubAccountLinkV1;
   signer?: Address;
   nonce: bigint;
   preconditions?: { gas: GasBudget };
@@ -71,6 +93,19 @@ export function nativeLedgerRevisionKeyV1(account: Address, domain?: 'native' | 
 export function decodeNativeLedgerRevisionV1(bytes: Uint8Array): bigint;
 export function nativeAccountModeKeyV1(account: Address): Uint8Array;
 export function decodeNativeAccountModeV1(value: Uint8Array | null): { frozen: boolean; multisig: boolean; master: string | null };
+export function nativeAccountViewKeyV1(account: Address): Uint8Array;
+export function decodeNativeAccountViewV1(value: Uint8Array): Readonly<{
+  frozen: boolean; agents: number; multisigRevision: bigint;
+  multisig: Readonly<{ threshold: number; members: readonly Address[] }> | null;
+  sub: Readonly<{ master: Address; index: number; name: string }> | null;
+  subAccounts: readonly number[];
+}>;
+export function nativeAgentSlotKeyV1(account: Address, slot: number): Uint8Array;
+type NativeAgentV1 = Readonly<{ name: string; key: SchemeKeyV1; approvedMs: bigint; expiresMs: bigint; revokedMs: bigint }>;
+export function decodeNativeAgentSlotV1(value: Uint8Array): Readonly<{ account: Address; slot: number; frozen: boolean; agents: number; agent: NativeAgentV1 | null }>;
+export function nativeAgentLiveV1(agent: NativeAgentV1, timeMs: bigint): boolean;
+export const NATIVE_INTENT_RULES_KEY_V2: Uint8Array;
+export function decodeNativeIntentRulesV2(value: Uint8Array): Readonly<{ maximumAgents: number }>;
 export function nativeSignerNoncesKeyV1(signer: Address): Uint8Array;
 export function decodeNativeSignerNoncesV1(bytes: Uint8Array): readonly bigint[];
 
@@ -100,7 +135,7 @@ type OwnerFrame = PreparedNativeIntentV2 & { laneHeader: string };
 export const PROTOCOL_ADDRESSES: { readonly hydoCoreTransfer: string };
 export function isProtocolAddress(address: string): boolean;
 export const PERP_POLICY_AGENT: number;
-export function prepareSpotOwnerFrameV1(input: { domain: SigningDomainV1; account: Address; nonce: bigint; ops: [{kind: 'transfer'} & ReturnTransfer] }): OwnerFrame;
-export function preparePerpLanePolicyV2(input: { domain: SigningDomainV1; action: ReturnTransfer & { account: Address; nonce: bigint; agent: number } }): OwnerFrame;
+export function prepareSpotOwnerFrameV1(input: { domain: SigningDomainV1; account: Address; subAccount?: SubAccountLinkV1; nonce: bigint; ops: [{kind: 'transfer'} & ReturnTransfer] }): OwnerFrame;
+export function preparePerpLanePolicyV2(input: { domain: SigningDomainV1; subAccount?: SubAccountLinkV1; action: ReturnTransfer & { account: Address; nonce: bigint; agent: number } }): OwnerFrame;
 export function assembleSpotOwnerFrameV1(input: OwnerFrame, proof: NativeProofV1): { canonicalTransaction: string; requestId: string };
 export function assemblePerpLanePolicyV2(input: OwnerFrame, proof: NativeProofV1): { canonicalTransaction: string; requestId: string };
