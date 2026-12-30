@@ -127,14 +127,14 @@ function AddToken({ onClose, onAdded }: { onClose: () => void; onAdded: () => vo
 export function Receive({ account, state, hydoriaName }: { account: Account; state: WalletState; hydoriaName?: string }) {
   const net = state.networks.find((n) => n.id === state.settings.networkId);
   return (
-    <div className="card receive">
+    <div className={hydoriaName ? "card receive hyd-receive" : "card receive"}>
       {hydoriaName && <h3 style={{ textAlign: 'center' }}>{tr('收款')} · HYDO</h3>}
       <div className="row" style={{ justifyContent: 'center', gap: 10 }}>
         <Avatar seed={account.address} size={28} />
         <strong>{account.label}</strong>
         <span className="badge test">{hydoriaName ?? net?.name}</span>
       </div>
-      <div style={{ textAlign: 'center', margin: '18px 0' }}><QrCode text={account.address} size={208} /></div>
+      <div className="receive-qr"><QrCode text={account.address} size={208} /></div>
       <div className="addr-box" data-testid="receive-address"><Address value={account.address} /></div>
       <div className="row" style={{ justifyContent: 'center', marginTop: 14 }}>
         <CopyButton text={account.address} label={tr('复制地址')} className="primary" testid="receive-copy" />
@@ -295,9 +295,9 @@ function Report({ e, explorer }: { e: Execution; explorer?: string }) {
           {r.balanceChanges.map((c) => (
             <tr key={c.asset}>
               <td>{c.symbol}</td>
-              <td className="mono">{formatUnits(BigInt(c.before), c.decimals, 8)}</td>
-              <td className="mono">{formatUnits(BigInt(c.after), c.decimals, 8)}</td>
-              <td className="mono" data-testid="report-delta">{formatUnits(BigInt(c.delta), c.decimals, 8)}</td>
+              <td data-label={tr('交易前')} className="mono">{formatUnits(BigInt(c.before), c.decimals, 8)}</td>
+              <td data-label={tr('交易后')} className="mono">{formatUnits(BigInt(c.after), c.decimals, 8)}</td>
+              <td data-label={tr('变化')} className="mono" data-testid="report-delta">{formatUnits(BigInt(c.delta), c.decimals, 8)}</td>
             </tr>
           ))}
         </tbody>

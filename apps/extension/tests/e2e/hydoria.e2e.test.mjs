@@ -89,6 +89,9 @@ test('H1 网络搜索过滤、离线草稿交接、切链清空及配置页往�
     await page.waitForSelector(tid('hydoria-balances'), {timeout: 5000});
     assert.equal(await page.locator(tid('hydoria-config')).count(), 0);
     assert.equal(await page.textContent(tid('hydoria-total-HYDO')), '—');
+    assert.equal(await page.getByText('未连接网络', {exact: true}).count(), 1);
+    assert.ok(await page.locator('.hero').getByTestId('hydoria-configure').isVisible());
+    assert.equal(await page.locator('.hero .icon-btn').count(), 0);
     assert.equal(await page.locator('[data-domain]').count(), 0);
     assert.equal((await networkOptions(page))[0][0], 'hyd:offline');
     await page.click(tid('network'));
@@ -194,6 +197,8 @@ test('H4 配置失败重试后恢复草稿，显示有余额的资金域并添�
   await wallet.waitForSelector(tid('hydoria-balances'), { timeout: 15_000 });
   assert.match(await wallet.textContent(tid('hydoria-bal-native')), /^100$/);
   assert.equal(await wallet.locator('.hero-body .label').innerText(), '总余额');
+  assert.equal(await wallet.locator(tid('hydoria-configure')).count(), 0);
+  assert.ok(await wallet.locator('.hero .icon-btn').isVisible());
   assert.equal(await wallet.locator('[data-domain]').count(), 1, '余额为 0 的资金域不显示');
   assert.match((await wallet.textContent(tid('hydoria-address'))).toLowerCase(), new RegExp(a0.slice(2)));
   assert.equal(await wallet.locator(tid('hydoria-mode')).count(), 0, '普通账户不显示状态说明');

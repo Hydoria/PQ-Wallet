@@ -128,7 +128,7 @@ function AssetRow({ asset }: { asset: AssetBalances }) {
   );
 }
 
-export function HydoriaAssets({ address, account, net, onNav }: { address: string; account: number; net?: HydoriaNetwork; onNav: (t: string, preset?: Partial<SendPreset>) => void }) {
+export function HydoriaAssets({ address, account, net, onNav, onConfigure }: { onConfigure: () => void; address: string; account: number; net?: HydoriaNetwork; onNav: (t: string, preset?: Partial<SendPreset>) => void }) {
   const ov = useAsync<Overview | undefined>(() => net ? call('hydoriaOverview', { accountIndex: account, networkId: net.id }) : Promise.resolve(undefined), [account, net?.id]);
   useLive(ov.reload, 15000);
   // 网关目前只能按资产 ID 查余额，网络配置里只有 HYDO 的 ID；有了其他资产的 ID 后在这里加行即可。
@@ -146,8 +146,9 @@ export function HydoriaAssets({ address, account, net, onNav }: { address: strin
       <section className="hero hyd">
         <div className="hero-top">
           <span className="token-ic" style={{ width: 30, height: 30, background: 'rgba(255,255,255,.18)', fontSize: 11 }}>H</span>
-          <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 620 }}>{net ? 'Hydoria · ' + net.name : 'Hydoria'}</div><div className="label">{!net ? tr('未连接网络') : net.kind === 'mainnet' ? tr('主网') : net.kind === 'local' ? tr('本地链') : tr('测试网，无真实价值')}{overview ? tr(' · 区块 {height}', { height: overview.height }) : ''}</div></div>
-          <button className="icon-btn on-dark" hidden={!net} onClick={ov.reload} title={tr('刷新')}><Icon name="refresh" size={17} className={ov.loading ? 'spin' : ''} /></button>
+          <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 620 }}>{net ? (/^Hydoria\b/i.test(net.name) ? net.name : 'Hydoria · ' + net.name) : 'Hydoria'}</div><div className="label">{!net ? tr('未连接网络') : net.kind === 'mainnet' ? tr('主网') : net.kind === 'local' ? tr('本地链') : tr('测试网，无真实价值')}{overview ? tr(' · 区块 {height}', { height: overview.height }) : ''}</div></div>
+          {net ? <button className="icon-btn on-dark" onClick={ov.reload} title={tr('刷新')}><Icon name="refresh" size={17} className={ov.loading ? 'spin' : ''} /></button>
+            : <button className="small hyd-add" data-testid="hydoria-configure" onClick={onConfigure}>{tr('添加 Hydoria 网络')}</button>}
         </div>
         <div className="hero-body">
           <div className="label">{partial || (overview && !net?.evmRpc) ? tr('已查询余额') : tr('总余额')}</div>
