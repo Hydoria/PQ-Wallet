@@ -114,7 +114,7 @@ export default defineBackground(() => {
       case 'balances':
         return assets.balances(Number(msg.accountIndex ?? 0));
       case 'addToken':
-        return assets.addToken(msg.address);
+        return assets.addToken(msg.address, msg.networkId === undefined ? undefined : String(msg.networkId));
       case 'removeToken':
         await assets.removeToken(msg.networkId, msg.address);
         return { ok: true };

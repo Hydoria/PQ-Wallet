@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ACC0, ACC1, MNEMONIC, PASSWORD, launch, networkOptions, nextConfirm, pickAccount, pickNetwork } from './harness.mjs';
+import { ACC0, ACC1, MNEMONIC, PASSWORD, launch, loadCore, networkOptions, nextConfirm, pickAccount, pickNetwork } from './harness.mjs';
 import { hydoriaPins, startHydoriaMock } from './hydoria-mock.mjs';
 import * as sdk from '../../vendor/hydoria-sdk/index.js';
 
@@ -88,7 +88,8 @@ test('H1 网络搜索过滤、离线草稿交接、切链清空及配置页往�
     await page.click(tid('tab-hassets'));
     await page.waitForSelector(tid('hydoria-balances'), {timeout: 5000});
     assert.equal(await page.locator(tid('hydoria-config')).count(), 0);
-    assert.equal(await page.textContent(tid('hydoria-total-HYDO')), '—');
+    assert.equal(await page.textContent(tid('hydoria-total-HYDO')), '0');
+    assert.equal(await page.textContent(tid('hydoria-total')), '0 HYDO');
     assert.equal(await page.locator('[data-domain]').count(), 0);
     assert.equal((await networkOptions(page))[0][0], 'hyd:offline');
     await page.click(tid('network'));
@@ -116,7 +117,7 @@ test('H1 网络搜索过滤、离线草稿交接、切链清空及配置页往�
     await page.selectOption(tid('hydoria-from'), 'perp');
     assert.ok(await page.isDisabled(tid('hydoria-submit')));
     await page.click(tid('tab-hhistory'));
-    await page.getByText('还没有记录。', {exact: true}).waitFor({timeout: 5000});
+    await page.getByText('还没有交易', {exact: true}).waitFor({timeout: 5000});
   }
   await popup.click(tid('tab-hsend'));
   await popup.click(tid('hydoria-op-move'));
@@ -235,8 +236,10 @@ test('H5 Native 转账：确认窗口独立解码并显示金额、收款人、�
   assert.equal(s.inspected.requestId, reqId);
   assert.equal(s.inspected.signer, a0);
   await tab('hhistory');
-  await wallet.waitForSelector(`${tid('hydoria-history')} tr[data-state="executed"]`, { timeout: 15_000 });
-  assert.match(await wallet.textContent(tid('hydoria-history')), /转账 1\.5 HYDO/);
+  await wallet.waitForSelector(`${tid('hydoria-history')} [data-state="executed"]`, { timeout: 15_000 });
+  assert.match(await wallet.textContent(tid('hydoria-history')), /发送 至 0x7099…79c8.*Native-1\.5 HYDO已执行/i);
+  await wallet.click(tid('hydoria-row'));
+  assert.match((await wallet.textContent(tid('hydoria-detail'))).toLowerCase(), new RegExp(a1));
 });
 
 test('H6 移到 Spot、移到自己的 EVM 地址（账本版本递增，nonce 不重复）', async () => {
@@ -290,8 +293,8 @@ test('H7 网关拒绝时记录显示中文原因，资产不变', async () => {
   });
   await approveWithPassword(page);
   await tab('hhistory');
-  await wallet.waitForSelector(`${tid('hydoria-history')} tr[data-state="refused"]`, { timeout: 15_000 });
-  assert.match(await wallet.textContent(`${tid('hydoria-history')} tr[data-state="refused"]`), /账户正在处理上一笔请求/);
+  await wallet.waitForSelector(`${tid('hydoria-history')} [data-state="refused"]`, { timeout: 15_000 });
+  assert.match(await wallet.textContent(`${tid('hydoria-history')} [data-state="refused"]`), /账户正在处理上一笔请求/);
   assert.equal(gw.balance('perp', a0), 0n);
 });
 
@@ -427,7 +430,7 @@ test('H12 Spot、Perp 各划回 0.5 HYDO，确认来源、验签并核对两端�
     await waitFor(() => gw.balance(lane, a0) === before - E18 / 2n);
     assert.equal(gw.balance('native', a0), native + E18 / 2n);
     await tab('hhistory');
-    await wallet.waitForSelector(tid('hydoria-history') + ' tr:first-child[data-state="executed"]', {timeout: 5000});
+    await wallet.waitForSelector(tid('hydoria-history') + ' > :first-child[data-state="executed"]', {timeout: 5000});
   }
 });
 
@@ -468,6 +471,54 @@ test('H14 Native 全额发送预留 Gas，策略缺失时不能创建计划', as
   } finally { gw.state.noGas = false; }
 });
 
+test('H14b EVM 域：添加代币、HYDO 与代币转给别人，记录与 Native 合并', async () => {
+  const core = await loadCore();
+  gw.state.decodeSigned = (raw) => JSON.parse(core.evm_decode_signed(raw));
+  const token = '0x1c7d4b196cb0c7b01d743fbc6116a902379c7238';
+  gw.state.token = { address: token, symbol: 'USDC', decimals: 6, balances: { [a0]: 120_500_000n } };
+  await tab('hassets');
+  await wallet.click(tid('hydoria-add-token'));
+  await wallet.fill(tid('token-address'), token);
+  await wallet.click(tid('add-token'));
+  const row = wallet.locator('[data-asset^="0x"]');
+  await row.waitFor({ timeout: 5000 });
+  assert.match(await row.textContent(), /USDC120\.5EVM 120\.5/);
+
+  let page = await propose(async () => {
+    await wallet.click(tid('hydoria-op-transfer'));
+    await wallet.click(tid('hydoria-src-evm'));
+    assert.match(await wallet.textContent(tid('hydoria-available')), /^1 HYDO$/);
+    await wallet.fill(tid('hydoria-to'), ACC1);
+    await wallet.fill(tid('hydoria-amount'), '0.25');
+  });
+  await approveWithPassword(page, { tail: ACC1.slice(-4) });
+  await waitFor(() => gw.state.evmSent.length === 1);
+  // 已签交易的 RLP：收款人与金额
+  assert.ok(gw.state.evmSent[0].includes('94' + a1.slice(2) + '88' + (E18 / 4n).toString(16).padStart(16, '0')));
+
+  page = await propose(async () => {
+    await wallet.selectOption(tid('hydoria-asset'), { index: 1 });
+    assert.equal(await wallet.locator(tid('hydoria-src-evm')).count(), 0, '代币只在 EVM 上');
+    await wallet.fill(tid('hydoria-to'), ACC1);
+    await wallet.click(tid('hydoria-max'));
+    assert.equal(await wallet.inputValue(tid('hydoria-amount')), '120.5');
+    await wallet.fill(tid('hydoria-amount'), '50');
+  });
+  assert.equal(await page.textContent(tid('action')), '代币转账');
+  assert.match(await page.textContent(tid('amount')), /^50 USDC/);
+  await approveWithPassword(page, { tail: ACC1.slice(-4) });
+  await waitFor(() => gw.state.evmSent.length === 2);
+  assert.ok(gw.state.evmSent[1].includes('94' + token.slice(2) + '80b844a9059cbb' + a1.slice(2).padStart(64, '0') + 50_000_000n.toString(16).padStart(64, '0')));
+
+  await tab('hhistory');
+  const list = wallet.locator(tid('hydoria-history'));
+  await list.waitFor();
+  assert.equal(await list.locator(tid('history-row')).count(), 2);
+  assert.ok(await list.locator(tid('hydoria-row')).count() >= 3);
+  // 新的在前：两笔 EVM 转账排在之前的 Native 记录前面
+  assert.deepEqual(await list.locator('.list-row').evaluateAll((els) => els.slice(0, 3).map((e) => e.dataset.testid)), ['history-row', 'history-row', 'hydoria-row']);
+});
+
 test('H15 切换账户后收款地址与本地记录隔离，冻结账户不能绕过页面发起请求', async () => {
   const added = await wallet.evaluate(() => chrome.runtime.sendMessage({ type: 'addAccount' }));
   assert.equal(added.error, undefined);
@@ -476,7 +527,7 @@ test('H15 切换账户后收款地址与本地记录隔离，冻结账户不能�
   await wallet.waitForSelector(tid('hydoria-history'));
   await pickAccount(wallet, 'a:1');
   await tab('hhistory');
-  await wallet.getByText('还没有记录。', { exact: true }).waitFor({timeout: 5000});
+  await wallet.getByText('还没有交易', { exact: true }).waitFor({timeout: 5000});
   assert.equal(await wallet.locator(tid('hydoria-history')).count(), 0);
   await tab('hassets');
   await wallet.click(tid('hydoria-receive'));
@@ -508,7 +559,7 @@ test('H16 English compact wallet translates existing activity, clears recipients
       await pop.fill(tid('hydoria-amount'), '2');
       await pop.click(tid('hydoria-op-move'));
       await pop.selectOption(tid('hydoria-domain'), 'evm');
-      assert.equal(await pop.inputValue(tid('hydoria-to')), '');
+      assert.equal(await pop.locator(tid('hydoria-to')).count(), 0);
       assert.equal(await pop.inputValue(tid('hydoria-amount')), '');
     }
     const text = await pop.innerText('body');
