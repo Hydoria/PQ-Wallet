@@ -38,6 +38,19 @@ export interface HydoriaNetwork {
 
 export type HydoriaDomain = 'native' | 'spot' | 'perp' | 'evm';
 export const DOMAIN_LABEL: Record<HydoriaDomain, string> = lazyTr({ native: trKey('Native（链上账本）'), spot: trKey('Spot（现货）'), perp: trKey('Perp（合约）'), evm: trKey('EVM') });
+/** 资产行备注里用的短名 */
+export const DOMAIN_SHORT: Record<HydoriaDomain, string> = { native: 'Native', spot: 'Spot', perp: 'Perp', evm: 'EVM' };
+
+/** 合计各资金域余额。没读到的域（null）不计入，列在 missing；一个都没读到时 total 为 null，不冒充 0。 */
+export function sumDomains(balances: Partial<Record<HydoriaDomain, string | null>>): { total: bigint | null; missing: HydoriaDomain[] } {
+  let total: bigint | null = null;
+  const missing: HydoriaDomain[] = [];
+  for (const [d, v] of Object.entries(balances) as [HydoriaDomain, string | null][]) {
+    if (v === null) missing.push(d);
+    else total = (total ?? 0n) + BigInt(v);
+  }
+  return { total, missing };
+}
 
 const HEX32 = /^[0-9a-f]{64}$/;
 

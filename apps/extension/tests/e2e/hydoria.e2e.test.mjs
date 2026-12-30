@@ -191,9 +191,9 @@ test('H4 配置失败重试后恢复草稿，显示四个资金域余额并添�
   assert.equal(await wallet.inputValue(tid('hydoria-amount')), '');
   await tab('hassets');
   await wallet.waitForSelector(tid('hydoria-balances'), { timeout: 15_000 });
-  assert.match(await wallet.textContent(tid('hydoria-bal-native')), /^100 HYDO/);
-  assert.match(await wallet.textContent(tid('hydoria-bal-spot')), /^0 HYDO/);
-  assert.match(await wallet.textContent(tid('hydoria-bal-evm')), /^0 HYDO/);
+  assert.match(await wallet.textContent(tid('hydoria-bal-native')), /^100$/);
+  assert.match(await wallet.textContent(tid('hydoria-bal-spot')), /^0$/);
+  assert.match(await wallet.textContent(tid('hydoria-bal-evm')), /^0$/);
   assert.match((await wallet.textContent(tid('hydoria-address'))).toLowerCase(), new RegExp(a0.slice(2)));
   assert.match(await wallet.textContent(tid('hydoria-mode')), /无需注册/);
   await wallet.click(tid('hydoria-receive'));
@@ -263,10 +263,12 @@ test('H6 移到 Spot、移到自己的 EVM 地址（账本版本递增，nonce �
   assert.deepEqual(subs.map((x) => x.inspected.body.expectedRevision), [0n, 1n, 2n]);
   assert.equal(new Set(subs.map((x) => x.inspected.nonce)).size, 3);
   await tab('hassets');
-  await waitFor(async () => /^1 HYDO/.test(await wallet.textContent(tid('hydoria-bal-evm'))));
-  assert.match(await wallet.textContent(tid('hydoria-bal-spot')), /^2 HYDO/);
+  await waitFor(async () => /^1$/.test(await wallet.textContent(tid('hydoria-bal-evm'))));
+  assert.match(await wallet.textContent(tid('hydoria-bal-spot')), /^2$/);
   assert.equal(gw.balance('native', a0), 955n * E18 / 10n - 3000n);
-  assert.match(await wallet.textContent(tid('hydoria-bal-native')), /^95\.499999 HYDO/);
+  assert.match(await wallet.textContent(tid('hydoria-bal-native')), /^95\.499999$/);
+  assert.match(await wallet.textContent(tid('hydoria-total-HYDO')), /^98\.499999$/);
+  assert.match(await wallet.textContent(tid('hydoria-total')), /^98\.499999 HYDO/);
 });
 
 test('H7 网关拒绝时记录显示中文原因，资产不变', async () => {

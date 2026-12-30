@@ -2,13 +2,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { gatewayAccess } from '@/lib/gateway-access';
 import { call } from '@/lib/client';
-import { DOMAIN_LABEL, HYDO_DECIMALS, type HydoriaNetwork } from '@/lib/hydoria';
+import { DOMAIN_LABEL, DOMAIN_SHORT, HYDO_DECIMALS, sumDomains, type HydoriaDomain, type HydoriaNetwork } from '@/lib/hydoria';
 import { NATIVE_REJECT_TEXT } from '@/lib/hydoria-text';
 import type { HydoriaAction } from '@/lib/types';
 import { formatUnits } from '@/lib/units';
 import { Address, ErrorText, describeError, useAsync, useLive } from '@/ui/components';
 import { Icon } from '@/ui/icons';
-import { CopyButton, Callout, Skeleton, short, toast } from '@/ui/kit';
+import { CopyButton, Callout, Skeleton, TokenIcon, short, toast } from '@/ui/kit';
 import { locale, tr, lazyTr, trKey } from '@/lib/i18n';
 
 export interface HydoriaNetworksData {
@@ -32,13 +32,6 @@ interface Overview {
   errors: Record<string, string>;
 }
 
-const DOMAIN_NOTE: Record<string, string> = lazyTr({
-  native: trKey('链上账本。转账和划出需预留 Native Gas。'),
-  spot: trKey('现货交易所里的可用余额。'),
-  perp: trKey('合约交易所里的保证金余额。'),
-  evm: trKey('同一地址在 Hydoria EVM 上的余额，可用于合约和 DApp，转账需要 gas。'),
-});
-
 const STATE_TEXT: Record<HydoriaAction['state'], string> = lazyTr({
   pending: trKey('已提交，等待网关接收'),
   accepted: trKey('网关已接收'),
@@ -49,7 +42,7 @@ const STATE_TEXT: Record<HydoriaAction['state'], string> = lazyTr({
   refused: trKey('被网关拒绝'),
 });
 
-const fmt = (v: string | null | undefined) => (v === null || v === undefined ? '—' : trim(formatUnits(BigInt(v), HYDO_DECIMALS)));
+const fmt = (v: string | bigint | null | undefined, decimals = HYDO_DECIMALS) => (v === null || v === undefined ? '—' : trim(formatUnits(BigInt(v), decimals)));
 function trim(s: string) {
   const [i, f] = s.split('.');
   if (i === '0' && f && /^0{6}/.test(f) && /[1-9]/.test(f)) return '<0.000001';
@@ -106,9 +99,47 @@ function GatewayAccess({ url, retry }: { url: string; retry: () => void }) {
   );
 }
 
+interface AssetBalances {
+  symbol: string;
+  decimals: number;
+  /** 只列这种资产支持的资金域；null 表示没有读到 */
+  balances: Partial<Record<HydoriaDomain, string | null>>;
+}
+
+const excludes = (missing: HydoriaDomain[]) => tr('不含 {domains}', { domains: missing.map((d) => DOMAIN_SHORT[d]).join(' / ') });
+
+/** 一种资产一行：右侧是各资金域合计，下方备注每个域的余额。未连接网络时（ready=false）全部显示“—”。 */
+function AssetRow({ asset, ready, errors, noEvmRpc }: { asset: AssetBalances; ready: boolean; errors: Record<string, string>; noEvmRpc: boolean }) {
+  const { total, missing } = sumDomains(asset.balances);
+  const domains = Object.entries(asset.balances) as [HydoriaDomain, string | null][];
+  return (
+    <div className="list-row" data-asset={asset.symbol}>
+      <TokenIcon symbol={asset.symbol} />
+      <div className="meta">
+        <div className="asset-line">
+          <div className="title">{asset.symbol}</div>
+          <div className="title" data-testid={`hydoria-total-${asset.symbol}`}>{fmt(total, asset.decimals)}{total !== null && missing.length > 0 && <span className="warnc partial">{excludes(missing)}</span>}</div>
+        </div>
+        <div className="sub domain-note">
+          {domains.map(([d, v]) => (
+            <span key={d} data-domain={d}>{DOMAIN_SHORT[d]}{' '}
+              <b className={errors[d] ? 'err' : v && v !== '0' ? 'has' : ''} data-testid={`hydoria-bal-${d}`}>{!ready || v !== null ? fmt(v, asset.decimals) : errors[d] ? tr('读取失败') : d === 'evm' && noEvmRpc ? tr('未配置') : '—'}</b>
+            </span>
+          ))}
+        </div>
+        {domains.map(([d]) => errors[d] && <div className="err small" key={d}>{DOMAIN_SHORT[d]} · {errors[d]}</div>)}
+      </div>
+    </div>
+  );
+}
+
 export function HydoriaAssets({ address, account, net, onNav }: { address: string; account: number; net?: HydoriaNetwork; onNav: (t: string, preset?: Partial<SendPreset>) => void }) {
   const ov = useAsync<Overview | undefined>(() => net ? call('hydoriaOverview', { accountIndex: account, networkId: net.id }) : Promise.resolve(undefined), [account, net?.id]);
   useLive(ov.reload, 15000);
+  // 网关目前只能按资产 ID 查余额，网络配置里只有 HYDO 的 ID；有了其他资产的 ID 后在这里加行即可。
+  const hydo: AssetBalances = { symbol: 'HYDO', decimals: HYDO_DECIMALS, balances: ov.data?.balances ?? { native: null, spot: null, perp: null, evm: null } };
+  const assets = [hydo];
+  const sum = sumDomains(hydo.balances);
   const unreachable = String((ov.error as Error)?.message ?? '').startsWith('HYDORIA_UNREACHABLE');
   return (
     <>
@@ -119,8 +150,8 @@ export function HydoriaAssets({ address, account, net, onNav }: { address: strin
           <button className="icon-btn on-dark" hidden={!net} onClick={ov.reload} title={tr('刷新')}><Icon name="refresh" size={17} className={ov.loading ? 'spin' : ''} /></button>
         </div>
         <div className="hero-body">
-          <div className="label">{tr('Native 余额')}</div>
-          <div className="amount">{ov.data ? <>{fmt(ov.data.balances.native)}{' '}<span className="sym">HYDO</span></> : ov.loading ? <Skeleton w={160} h={34} style={{ opacity: .35 }} /> : '—'}</div>
+          <div className="label">{tr('总余额')}{sum.total !== null && sum.missing.length > 0 ? ' · ' + excludes(sum.missing) : ''}</div>
+          <div className="amount" data-testid="hydoria-total">{ov.data ? <>{fmt(sum.total)}{' '}<span className="sym">HYDO</span></> : ov.loading ? <Skeleton w={160} h={34} style={{ opacity: .35 }} /> : '—'}</div>
           <button className="addr-chip" data-testid="hydoria-address" title={address} onClick={async () => { try { await navigator.clipboard.writeText(address); toast(tr('地址已复制')); } catch { toast(tr('复制失败，请手动复制')); } }}><span style={{ display: 'none' }}>{address}</span>{short(address, 6)} <Icon name="copy" size={13} /></button>
         </div>
         {ov.data && <div data-testid="hydoria-mode">{modes[ov.data.mode]}</div>}
@@ -134,18 +165,9 @@ export function HydoriaAssets({ address, account, net, onNav }: { address: strin
       {net && unreachable && <GatewayAccess key={net.gateway} url={net.gateway} retry={ov.reload} />}
       {(!net || ov.data) && (
         <>
-          <div className="section-title"><h3>{tr('资金域')}</h3><span className="muted small">{tr('同一地址，四个余额')}</span></div>
+          <div className="section-title"><h3>{tr('资产')}</h3></div>
           <div className="list" data-testid="hydoria-balances">
-            {(['native', 'spot', 'perp', 'evm'] as const).map((d) => { const data = ov.data; return (
-              <div className="list-row" key={d} data-domain={d}>
-                <span className={`ic-circle ${d === 'native' ? 'accent' : ''}`}><Icon name={d === 'evm' ? 'layers' : d === 'native' ? 'wallet' : 'activity'} size={17} /></span>
-                <div className="meta"><div className="title">{DOMAIN_LABEL[d]}</div><div className="sub">{DOMAIN_NOTE[d]}</div></div>
-                <div className="end">
-                  <div className="title mono" data-testid={`hydoria-bal-${d}`}>{d === 'evm' && net && !net.evmRpc ? <span className="muted small">{tr('未配置 EVM RPC')}</span> : <>{fmt(data?.balances[d])} HYDO</>}</div>
-                  {data?.errors[d] && <div className="err small">{data.errors[d]}</div>}
-                </div>
-              </div>
-            ); })}
+            {assets.map((a) => <AssetRow key={a.symbol} asset={a} ready={!!ov.data} errors={ov.data?.errors ?? {}} noEvmRpc={!!net && !net.evmRpc} />)}
           </div>
           <p className="muted small" style={{ margin: '12px 4px' }}>{tr('Native 与 EVM 共用这个收款地址。Spot 和 Perp 可划回 Native。')}</p>
         </>
