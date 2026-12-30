@@ -194,10 +194,10 @@ impl EncryptedVault {
         );
         let mut payload = Value::Map(secret);
         let plaintext = Zeroizing::new(encode(&payload));
-        if let Value::Map(fields) = &mut payload {
-            if let Some(Value::Bytes(bytes)) = fields.get_mut("mnemonicEntropy") {
-                bytes.zeroize();
-            }
+        if let Value::Map(fields) = &mut payload
+            && let Some(Value::Bytes(bytes)) = fields.get_mut("mnemonicEntropy")
+        {
+            bytes.zeroize();
         }
         let cipher = Aes256Gcm::new_from_slice(kek.as_ref()).map_err(|_| VaultError::Internal)?;
         let ct = cipher
