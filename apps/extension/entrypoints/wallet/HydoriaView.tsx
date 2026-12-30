@@ -1,5 +1,6 @@
 // Hydoria 公链：资产（四个资金域）、转账与跨域移动、记录、开发者（网络配置、链身份、接入说明）。
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { gatewayAccess } from '@/lib/gateway-access';
 import { call } from '@/lib/client';
 import { DOMAIN_LABEL, HYDO_DECIMALS, type HydoriaNetwork } from '@/lib/hydoria';
 import { NATIVE_REJECT_TEXT } from '@/lib/hydoria-text';
@@ -55,7 +56,7 @@ function trim(s: string) {
   return f ? `${i}.${f.slice(0, 6).replace(/0+$/, '') || '0'}` : s;
 }
 
-/** 钱包访问网关需要用户授权对应的网站权限（网关不发 CORS 头）。必须在点击事件里同步调用。 */
+/** 保留比特币索引服务原有的主机权限格式。 */
 export function originsOf(...urls: (string | undefined)[]): string[] {
   const out = new Set<string>();
   for (const u of urls) {
@@ -70,20 +71,37 @@ export function originsOf(...urls: (string | undefined)[]): string[] {
   return [...out];
 }
 
-function GrantAccess({ urls, onGranted }: { urls: (string | undefined)[]; onGranted: () => void }) {
-  const origins = originsOf(...urls);
-  const [err, setErr] = useState<string>();
-  if (!origins.length) return null;
+function GatewayAccess({ url, retry }: { url: string; retry: () => void }) {
+  const { data, error } = useAsync(() => gatewayAccess(url), [url]);
+  const [err, setErr] = useState<unknown>();
+  const [pending, setPending] = useState(false);
+  const grantButton = useRef<HTMLButtonElement>(null);
+  if (!data) return <ErrorText error={error} />;
+  const { origin, address, origins, needsGrant } = data;
+  async function grant() {
+    setPending(true);
+    try {
+      // Keep request in the original click handler, before the first await.
+      const granted = await chrome.permissions.request({ origins });
+      if (!grantButton.current) return; // 地址已编辑或已离开页面
+      if (granted) retry();
+      else setErr(new Error(tr('未授权，钱包无法连接网关')));
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setPending(false);
+    }
+  }
   return (
-    <div className="card hint-card" data-testid="hydoria-grant">
-      <div>
-        <strong>{tr('授权钱包访问网关')}</strong>
-        <div className="muted small">{tr('需要授权访问')}{' '}{origins.map((o) => o.replace('/*', '')).join(tr('、'))}{tr('。')}</div>
+    <div className="card hint-card" data-testid={needsGrant ? 'hydoria-grant' : 'hydoria-down'}>
+      <div style={{ overflowWrap: 'anywhere' }}>
+        <strong>{needsGrant ? tr('授权钱包访问网关') : tr('服务未响应')}</strong>
+        <div className="muted small">{needsGrant ? tr('需要授权访问') + ' ' + origin : address}</div>
+        {err ? <p className="err small">{describeError(err)}</p> : null}
       </div>
-      <button className="primary" data-testid="hydoria-grant-btn" onClick={() => {
-        chrome.permissions.request({ origins }).then((ok) => (ok ? onGranted() : setErr(tr('未授权，钱包无法连接网关'))), (e) => setErr(describeError(e)));
-      }}>{tr('授权访问')}</button>
-      {err && <p className="err small">{err}</p>}
+      {needsGrant
+        ? <button ref={grantButton} className="primary" disabled={pending} data-testid="hydoria-grant-btn" onClick={grant}>{tr('授权访问')}</button>
+        : <button className="small" data-testid="hydoria-retry" onClick={retry}>{tr('重试')}</button>}
     </div>
   );
 }
@@ -112,8 +130,8 @@ export function HydoriaAssets({ address, account, net, onNav }: { address: strin
           <button className="qa" disabled={!!net && ov.data?.mode !== 'single'} onClick={() => onNav('hsend', { op: 'move' })} data-testid="hydoria-move"><Icon name="swap" />{tr('划转')}</button>
         </div>
       </section>
-      {ov.error ? <Callout kind="bad" title={tr('读取失败')} action={<button className="small" onClick={ov.reload}>{tr('重试')}</button>}><span role="alert">{describeError(ov.error)}</span></Callout> : null}
-      {net && unreachable && <GrantAccess urls={[net.gateway, net.evmRpc]} onGranted={ov.reload} />}
+      {ov.error && !unreachable ? <Callout kind="bad" title={tr('读取失败')} action={<button className="small" onClick={ov.reload}>{tr('重试')}</button>}><span role="alert">{describeError(ov.error)}</span></Callout> : null}
+      {net && unreachable && <GatewayAccess key={net.gateway} url={net.gateway} retry={ov.reload} />}
       {(!net || ov.data) && (
         <>
           <div className="section-title"><h3>{tr('资金域')}</h3><span className="muted small">{tr('同一地址，四个余额')}</span></div>
@@ -290,7 +308,13 @@ export function HydoriaAddNetwork({ onAdded }: { onAdded: (n: HydoriaNetwork) =>
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>();
   const [probe, setProbe] = useState<string>();
-  const [needGrant, setNeedGrant] = useState<(string | undefined)[] | null>(null);
+  const [failure, setFailure] = useState<{ url: string; retry: () => void }>();
+  function edit(value: string) {
+    setText(value);
+    setFailure(undefined);
+    setErr(undefined);
+    setProbe(undefined);
+  }
   const parsed = (() => {
     try {
       return JSON.parse(text) as Record<string, any>;
@@ -300,16 +324,18 @@ export function HydoriaAddNetwork({ onAdded }: { onAdded: (n: HydoriaNetwork) =>
   })();
   const gatewayOf = (o: Record<string, any> | null) => o?.gateway ?? (Array.isArray(o?.chain?.gateways) ? o!.chain.gateways.find((g: string) => /^https?:/.test(g)) : undefined);
   const rpcOf = (o: Record<string, any> | null) => o?.evmRpc ?? o?.chain?.evm?.rpc;
-  async function run<T>(fn: () => Promise<T>): Promise<T | undefined> {
+  async function run(fn: () => Promise<void>) {
     setBusy(true);
     setErr(undefined);
-    setNeedGrant(null);
+    setFailure(undefined);
     try {
-      return await fn();
+      await fn();
     } catch (e) {
-      setErr(e);
-      if (String((e as Error)?.message).startsWith('HYDORIA_UNREACHABLE') || String((e as Error)?.message).startsWith('RPC_NETWORK')) setNeedGrant([gatewayOf(parsed), rpcOf(parsed)]);
-      return undefined;
+      const code = String((e as Error)?.message).split(':')[0];
+      const url = code === 'HYDORIA_UNREACHABLE' ? gatewayOf(parsed)
+        : code === 'RPC_NETWORK' || code === 'RPC_TIMEOUT' ? rpcOf(parsed) : undefined;
+      if (url) setFailure({ url, retry: () => run(fn) });
+      else setErr(e);
     } finally {
       setBusy(false);
     }
@@ -318,9 +344,9 @@ export function HydoriaAddNetwork({ onAdded }: { onAdded: (n: HydoriaNetwork) =>
     <div className="card" data-testid="hydoria-add">
       <h3>{tr('添加 Hydoria 网络')}</h3>
       <p className="small muted">{tr('粘贴官方网络配置 JSON。只用官方渠道的值。')}</p>
-      <textarea rows={10} className="mono small" value={text} onChange={(e) => setText(e.target.value)} placeholder={JSON.stringify(LOCAL_TEMPLATE, null, 2)} data-testid="hydoria-config" />
+      <textarea rows={10} className="mono small" disabled={busy} value={text} onChange={(e) => edit(e.target.value)} placeholder={JSON.stringify(LOCAL_TEMPLATE, null, 2)} data-testid="hydoria-config" />
       <div className="row wrap">
-        <button className="small" onClick={() => setText(JSON.stringify(LOCAL_TEMPLATE, null, 2))}>{tr('填入本地链模板')}</button>
+        <button className="small" disabled={busy} onClick={() => edit(JSON.stringify(LOCAL_TEMPLATE, null, 2))}>{tr('填入本地链模板')}</button>
         <button className="small" disabled={busy || !gatewayOf(parsed)} data-testid="hydoria-probe" onClick={() => run(async () => {
           const r = await call<{ chainDomain: string; protocolDomain: string; evmChainId: number; height: number }>('hydoriaProbe', { gateway: gatewayOf(parsed) });
           setProbe(tr('网关当前报告：chainDomain {chainDomain}，protocolDomain {protocolDomain}，EVM 链 ID {evmChainId}，高度 {height}。', { chainDomain: r.chainDomain, protocolDomain: r.protocolDomain, evmChainId: r.evmChainId, height: r.height }));
@@ -334,7 +360,7 @@ export function HydoriaAddNetwork({ onAdded }: { onAdded: (n: HydoriaNetwork) =>
         })}>{tr('从网关读取链身份')}</button>
       </div>
       {probe && <p className="warnc small" data-testid="hydoria-probe-result">{tr('{probe} 仅供核对；nativeAsset 须从官方配置填写。', { probe })}</p>}
-      {needGrant && <GrantAccess urls={needGrant} onGranted={() => setNeedGrant(null)} />}
+      {failure && <GatewayAccess key={failure.url} url={failure.url} retry={failure.retry} />}
       <div className="row">
         <button className="primary" disabled={busy || !parsed} data-testid="hydoria-save" onClick={() => run(async () => {
           const n = await call<HydoriaNetwork>('hydoriaAddNetwork', { config: parsed });

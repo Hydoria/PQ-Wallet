@@ -344,6 +344,7 @@ const GENERAL: Record<string, string> = {
   '已过期（未执行，资产未变化）': 'Expired (not executed, assets unchanged)',
   '被网关拒绝': 'Rejected by the gateway',
   '授权钱包访问网关': 'Allow the wallet to reach the gateway',
+  '服务未响应': 'Service not responding',
   '需要授权访问': 'Access permission needed',
   '未授权，钱包无法连接网关': 'Not granted; the wallet cannot connect to the gateway',
   '授权访问': 'Grant access',

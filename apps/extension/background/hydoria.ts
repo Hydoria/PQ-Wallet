@@ -79,7 +79,7 @@ async function verifiedDomain(n: HydoriaNetwork, signal?: AbortSignal): Promise<
 function gatewayError(e: unknown): Error {
   if (e instanceof LaneGatewayErrorV3) return new Error(`HYDORIA_GATEWAY:${e.code}`);
   const m = (e as Error)?.message ?? String(e);
-  if (/Failed to fetch|NetworkError|fetch failed/i.test(m)) return new Error('HYDORIA_UNREACHABLE');
+  if ((e as Error)?.name === 'TimeoutError' || /Failed to fetch|NetworkError|fetch failed/i.test(m)) return new Error('HYDORIA_UNREACHABLE');
   return e instanceof Error ? e : new Error(m);
 }
 
@@ -90,13 +90,19 @@ function gatewayError(e: unknown): Error {
 export async function addHydoriaNetwork(input: unknown, override?: { gateway?: string }): Promise<HydoriaNetwork> {
   const born = walletEpoch();
   const n = parseHydoriaNetwork(input, override ?? {});
-  await verifiedDomain(n);
+  await verifiedDomain(n, AbortSignal.timeout(15000));
   if (n.evmRpc) {
-    const id = Number(BigInt(await rpcCall<string>(n.evmRpc, 'eth_chainId')));
-    if (id !== n.evmChainId) throw new Error('HYDORIA_CHAIN_ID_MISMATCH');
-    checkWallet(born);
-    const evm = await addNetwork({ name: `${n.name} EVM`, rpcUrl: n.evmRpc, chainId: n.evmChainId, nativeSymbol: 'HYDO', testnet: n.kind !== 'mainnet' });
-    n.evmNetworkId = evm.id;
+    try {
+      const id = Number(BigInt(await rpcCall<string>(n.evmRpc, 'eth_chainId')));
+      if (id !== n.evmChainId) throw new Error('HYDORIA_CHAIN_ID_MISMATCH');
+      checkWallet(born);
+      const evm = await addNetwork({ name: `${n.name} EVM`, rpcUrl: n.evmRpc, chainId: n.evmChainId, nativeSymbol: 'HYDO', testnet: n.kind !== 'mainnet' });
+      n.evmNetworkId = evm.id;
+    } catch (e) {
+      // Extension messages carry the error message, not RpcError.code.
+      if (e instanceof RpcError && (e.code === 'RPC_NETWORK' || e.code === 'RPC_TIMEOUT')) throw new Error(e.code);
+      throw e;
+    }
   }
   const rest = (await networks()).filter((x) => x.id !== n.id);
   await kvSet(KV.hydoriaNetworks, [...rest, n], born);
@@ -115,7 +121,8 @@ export async function probeGateway(gateway: unknown): Promise<{ chainDomain: str
   const g = parseHydoriaNetwork({ gateway, evmChainId: 1, chainDomain: '11'.repeat(32), protocolDomain: '11'.repeat(32), nativeAsset: '11'.repeat(32) }).gateway;
   const c = new LaneGatewayClientV3({ baseUrl: g });
   try {
-    const [d, sd, h] = await Promise.all([c.domains(), c.signingDomain(), c.head()]);
+    const signal = AbortSignal.timeout(15000);
+    const [d, sd, h] = await Promise.all([c.domains(signal), c.signingDomain(signal), c.head(signal)]);
     return { chainDomain: d.chainDomain, protocolDomain: d.protocolDomain, evmChainId: Number(sd.evmChainId), height: h.height };
   } catch (e) {
     throw gatewayError(e);

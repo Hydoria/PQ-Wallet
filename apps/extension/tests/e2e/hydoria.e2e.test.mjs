@@ -156,6 +156,19 @@ test('H2 链身份与网关不一致时拒绝添加', async () => {
   assert.match(await wallet.textContent('[data-testid="hydoria-add"] [role="alert"]'), /链身份/);
 });
 
+test('首次连接服务未启动时不提示授权，修改配置后清除重试入口', async () => {
+  const offline = await startHydoriaMock();
+  offline.stop();
+  await wallet.fill(tid('hydoria-config'), JSON.stringify(offline.config()));
+  await wallet.click(tid('hydoria-save'));
+  const message = await wallet.innerText(tid('hydoria-down'), { timeout: 6000 });
+  assert.match(message, /服务未响应/);
+  assert.ok(message.includes(offline.url));
+  assert.equal(await wallet.locator(tid('hydoria-grant-btn')).count(), 0);
+  await wallet.fill(tid('hydoria-config'), JSON.stringify(gw.config()));
+  assert.equal(await wallet.locator(tid('hydoria-retry')).count(), 0);
+});
+
 test('H3 “从网关读取”只填写网关报告的值，nativeAsset 仍需官方配置', async () => {
   await wallet.fill(tid('hydoria-config'), JSON.stringify({ name: '探测', gateway: gw.url }));
   await wallet.click(tid('hydoria-probe'));
@@ -491,4 +504,70 @@ test('H16 English compact wallet translates existing activity, clears recipients
     assert.ok(await pop.evaluate(() => document.documentElement.scrollWidth <= 380), tab);
   }
   await pop.close();
+});
+
+test('H17 已授权但网关停机时显示完整地址，服务启动后 Retry 完成添加', async () => {
+  const page = await ctx.newPage();
+  const mock = await startHydoriaMock();
+  const config = mock.config({ name: 'Gateway retry' });
+  mock.stop();
+  let live;
+  try {
+    await page.goto(ext('wallet.html'));
+    await pickNetwork(page, 'hyd:add');
+    await page.fill(tid('hydoria-config'), JSON.stringify(config));
+    await page.evaluate(() => {
+      chrome.permissions.contains = async ({ origins }) => {
+        window.checkedOrigins = origins;
+        return true;
+      };
+    });
+    await page.click(tid('hydoria-save'));
+    const down = await page.innerText(tid('hydoria-down'), { timeout: 6000 });
+    assert.match(down, /Service not responding/);
+    assert.ok(down.includes(mock.url));
+    assert.equal(await page.locator(tid('hydoria-grant-btn')).count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.checkedOrigins), [mock.url + '/*']);
+    live = await startHydoriaMock({ port: Number(new URL(mock.url).port) });
+    await page.click(tid('hydoria-retry'));
+    await page.waitForSelector(tid('hydoria-mode'), { timeout: 8000 });
+    assert.match(await page.innerText(tid('network')), /Gateway retry/);
+  } finally {
+    await page.close();
+    live?.stop();
+  }
+});
+
+test('H18 缺权限时显示端口，点击同步申请，授权后自动重新核对并添加', async () => {
+  const page = await ctx.newPage();
+  const mock = await startHydoriaMock({ cors: false });
+  // Chrome for Testing can read loopback responses without CORS. Simulate blocked
+  // reads until consent, leaving the opaque reachability probe on the real server.
+  const pattern = mock.url + '/**';
+  const block = route => route.request().method() === 'HEAD' ? route.continue() : route.abort('failed');
+  await ctx.route(pattern, block);
+  try {
+    await page.goto(ext('wallet.html'));
+    await pickNetwork(page, 'hyd:add');
+    await page.fill(tid('hydoria-config'), JSON.stringify(mock.config({ name: 'Gateway granted' })));
+    await page.click(tid('hydoria-save'));
+    const hint = await page.innerText(tid('hydoria-grant'), { timeout: 6000 });
+    assert.ok(hint.includes('Access permission needed ' + mock.url), hint);
+    // Simulate accepting the native prompt. Chrome still performs real cross-origin requests.
+    await page.evaluate(() => {
+      chrome.permissions.request = async ({ origins }) => {
+        window.requested = { origins, clicking: window.event?.type === 'click' };
+        return true;
+      };
+    });
+    await ctx.unroute(pattern, block);
+    await page.click(tid('hydoria-grant-btn'));
+    assert.deepEqual(await page.evaluate(() => window.requested), { origins: [mock.url + '/*'], clicking: true });
+    await page.waitForSelector(tid('hydoria-mode'), { timeout: 8000 });
+    assert.match(await page.innerText(tid('network')), /Gateway granted/);
+  } finally {
+    await ctx.unroute(pattern, block);
+    await page.close();
+    mock.stop();
+  }
 });
