@@ -308,6 +308,19 @@ button.list-row:hover:not(:disabled) { background: var(--surface-2); }
 .domain-note { display: flex; flex-wrap: wrap; column-gap: 10px; }
 .list-row .domain-note > span { white-space: normal; overflow-wrap: anywhere; }
 .domain-note b { font-weight: 550; color: var(--text-2); }
+/* 两个选项平分整行：发送 / 划转 */
+.segmented.full { display: flex; margin-bottom: 12px; }
+.segmented.full button { flex: 1; }
+.pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pick button { flex-direction: column; align-items: flex-start; gap: 0; padding: 7px 12px; font-size: 13px; font-weight: 600; }
+.pick button span { font-size: 12px; font-weight: 450; color: var(--muted); }
+.pick button.on { border-color: var(--accent); background: var(--accent-soft); }
+.from-to { display: grid; grid-template-columns: 1fr 18px 1fr; gap: 8px; align-items: end; }
+.from-to > svg { margin-bottom: 12px; color: var(--muted); }
+.from-to label { margin-top: 0; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 5px 16px; margin: 0; font-size: 12.5px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
 .token-ic { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 750; color: #fff; flex-shrink: 0; font-size: 13px; }
 .ic-circle { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: var(--surface-3); color: var(--text-2); }
 .ic-circle.ok { background: var(--ok-soft); color: var(--ok); }
@@ -646,43 +659,15 @@ ol.id-chain .id-arrow { margin: 6px 0 4px; }
 .pref-toggles .pref-err { font-size: 12px; color: var(--danger, #dc2626); margin-right: 6px; }
 .pref-toggles.corner { position: fixed; top: 14px; right: 16px; z-index: 30; }
 
-.app.compact [data-testid="hydoria-history"] > tbody > tr { display: grid; gap: 4px; padding: 10px 0; }
-.app.compact [data-testid="hydoria-history"] > tbody > tr > td { padding: 0; border: 0; overflow-wrap: anywhere; min-width: 0; }
-.app.compact [data-testid="hydoria-history"] { table-layout: fixed; width: 100%; }
-
-/* Hydoria uses the wallet's existing form controls and color tokens. */
-.hyd-form .hyd-tabs { display: flex; background: var(--surface-3); padding: 3px; border-radius: 12px; gap: 3px; }
-.hyd-form .hyd-tabs label { position: relative; margin: 0; flex: 1; text-align: center; padding: 9px; border-radius: 9px; cursor: pointer; }
-.hyd-tabs input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
-.hyd-tabs label:has(:checked) { background: var(--accent); color: white; }
-.hyd-tabs label:focus-within { outline: 2px solid var(--accent); }
-.hyd-form .form-card { padding: 0; border: 0; box-shadow: none; margin: 14px 0 0; }
-.hyd-form .input-wrap:has(button) .addon { right: 76px; }
-.hyd-form .input-wrap button { position: absolute; right: 6px; }
-.hyd-form .input-wrap:has(button) input { padding-right: 135px; }
-.hyd-form .muted, [data-testid="hydoria-history"] td { overflow-wrap: anywhere; }
-.hyd-history-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.hyd-history-head h3 { margin: 0; }
-.hyd-history-head select { width: auto; max-width: 65%; }
-
-.hyd-offline { justify-content: space-between; gap: 8px; margin-bottom: 12px; }
-.hero.hyd .hyd-add { background: #fff; color: #3730a3; border: 0; border-radius: 10px; }
-.hero.hyd .hyd-add:hover { background: #eef2ff; color: #312e81; }
+.app.compact .list-detail { padding: 12px 14px; }
 @media (min-width: 381px) {
   body.popup-body { margin: max(0px, (100vh - 600px) / 2) auto; overflow: auto; }
 }
-
-.hyd-offline:has(+ .hyd-form) { max-width: 560px; }
 .receive-qr { text-align: center; margin: 18px 0; }
 .app.compact .hyd-receive .receive-qr { margin: 10px 0; }
 .app.compact .hyd-receive .qr svg { width: 148px; height: 148px; }
 .app.compact .hyd-receive .addr-box { padding: 8px; }
 .app.compact .hyd-receive p:last-child { margin-bottom: 0; }
-.app.compact .hyd-form > label { margin-top: 8px; }
-.app.compact .hyd-form > p { margin: 6px 0; }
-.app.compact .hyd-form .form-card { padding: 0; margin-bottom: 0; }
-.app.compact [data-testid="hydoria-history"] > tbody > tr + tr { border-top: 1px solid var(--line); }
-.app.compact [data-testid="hydoria-history"] > tbody > tr[data-state] { padding-inline: 12px; }
 .app.compact [data-testid="hydoria-history"] .list-detail { padding: 10px; }
 .app.compact [data-testid="hydoria-history"] .list-detail .row { flex-wrap: wrap; }
 .app.compact [data-testid="hydoria-history"] .list-detail table { display: block; }

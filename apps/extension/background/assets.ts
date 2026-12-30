@@ -18,31 +18,34 @@ export async function balances(accountIndex: number, networkId?: string) {
   const acc = (await accounts()).find((a) => a.index === accountIndex);
   if (!acc) throw new Error('UNKNOWN_ACCOUNT');
   const native = await rpc.getBalance(net, acc.address);
-  const toks = await tokens(net.id);
-  const tokenBalances = await Promise.all(
-    toks.map(async (t) => {
+  return {
+    network: net,
+    address: acc.address,
+    native: { symbol: net.nativeSymbol, decimals: 18, balance: native.value.toString(), crossCheck: native.crossCheck },
+    tokens: await tokenBalances(net, acc.address),
+  };
+}
+
+/** 用户添加过的代币及余额；单个代币读取失败不影响其他代币。 */
+export async function tokenBalances(net: Network, owner: string) {
+  return Promise.all(
+    (await tokens(net.id)).map(async (t) => {
       try {
-        const r = await rpc.ethCall(net, { to: t.address, data: encodeBalanceOf(acc.address) });
+        const r = await rpc.ethCall(net, { to: t.address, data: encodeBalanceOf(owner) });
         return { ...t, balance: BigInt(r.slice(0, 66)).toString(), error: undefined as string | undefined };
       } catch (e) {
         return { ...t, balance: null, error: String((e as Error).message).slice(0, 100) };
       }
     }),
   );
-  return {
-    network: net,
-    address: acc.address,
-    native: { symbol: net.nativeSymbol, decimals: 18, balance: native.value.toString(), crossCheck: native.crossCheck },
-    tokens: tokenBalances,
-  };
 }
 
-export async function addToken(address: unknown): Promise<Token> {
+export async function addToken(address: unknown, networkId?: string): Promise<Token> {
   const born = walletEpoch();
   if (!isEvmAddress(address)) throw new Error('BAD_ADDRESS');
   const core = await loadCore();
   const addr = core.evm_checksum_address(address);
-  const net = await currentNetwork();
+  const net = networkId ? await networkById(networkId) : await currentNetwork();
   const code = await rpc.getCode(net, addr);
   if (code === '0x') throw new Error('NOT_A_CONTRACT');
   const dec = await rpc.ethCall(net, { to: addr, data: SEL.decimals as Hex });

@@ -9,7 +9,7 @@ import { Avatar, Callout, CopyButton, Empty, Modal, QrCode, Skeleton, SkeletonRo
 import type { WalletState } from './App';
 import { locale, tr } from '@/lib/i18n';
 
-const fmtTime = (t: number) => {
+export const fmtTime = (t: number) => {
   const d = new Date(t);
   const today = new Date();
   return d.toDateString() === today.toDateString() ? d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString(locale(), { month: 'numeric', day: 'numeric' }) + ' ' + d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
@@ -94,7 +94,7 @@ export function Assets({ account, state, hasVault, onVault, onNav, onChat }: { a
   );
 }
 
-function AddToken({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
+export function AddToken({ networkId, onClose, onAdded }: { networkId?: string; onClose: () => void; onAdded: () => void }) {
   const [addr, setAddr] = useState('');
   const [err, setErr] = useState<unknown>();
   const [busy, setBusy] = useState(false);
@@ -110,7 +110,7 @@ function AddToken({ onClose, onAdded }: { onClose: () => void; onAdded: () => vo
           setErr(undefined);
           setBusy(true);
           try {
-            const t = await call<{ symbol: string }>('addToken', { address: addr.trim() });
+            const t = await call<{ symbol: string }>('addToken', { address: addr.trim(), networkId });
             toast(tr('已添加 {symbol}', { symbol: t.symbol }));
             onAdded();
           } catch (e) {
@@ -144,13 +144,35 @@ export function Receive({ account, state, hydoriaName }: { account: Account; sta
   );
 }
 
-export function Send({ account, state, onNav, hydoria, blocked, onBusy }: { onBusy?: (busy: boolean) => void; hydoria?: { id: string; evmNetworkId?: string }; blocked?: boolean; account: number; state: WalletState; onNav: (t: string) => void }) {
-  const networkId = hydoria ? hydoria.evmNetworkId : state.settings.networkId;
-  const target = { accountIndex: account, networkId, hydoriaId: hydoria?.id };
-  const balances = useAsync(() => call('balances', target), [account, networkId, hydoria?.id]);
-  const data = balances.error ? undefined : balances.data;
-  useLive(balances.reload, hydoria ? 15000 : undefined);
+export const isAddr = (s: string) => /^0x[0-9a-fA-F]{40}$/.test(s.trim());
+
+/** 收款地址输入：格式检查、已保存收款人提示与快捷选择（EVM 与 Hydoria 共用）。 */
+export function RecipientInput({ value, onChange, disabled, testid }: { value: string; onChange: (v: string) => void; disabled?: boolean; testid: string }) {
   const { data: recipients } = useAsync<Recipient[]>(() => call('recipients').catch(() => []), []);
+  const known = recipients?.find((r) => r.address.toLowerCase() === value.trim().toLowerCase());
+  return (
+    <>
+      <input value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} placeholder="0x…" data-testid={testid} autoComplete="off" spellCheck={false} className="mono-input" />
+      {value && (isAddr(value) ? (
+        known ? <div className="field-note ok"><Icon name="check" size={14} />{tr('已保存的收款人：{label}', { label: known.label })}</div>
+          : <div className="field-note warn"><Icon name="alert" size={14} />{tr('新地址：确认窗口会要求核对尾号')}</div>
+      ) : <div className="field-note bad"><Icon name="x" size={14} />{tr('地址应为 0x 开头的 40 位十六进制')}</div>)}
+      {recipients && recipients.length > 0 && (
+        <div className="chips">
+          {recipients.map((r) => (
+            <button key={r.address} className={`chip ${known?.address === r.address ? 'on' : ''}`} disabled={disabled} onClick={() => onChange(r.address)}>
+              <Avatar seed={r.address} size={18} />{r.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function Send({ account, state, onNav }: { account: number; state: WalletState; onNav: (t: string) => void }) {
+  const balances = useAsync(() => call('balances', { accountIndex: account }), [account, state.settings.networkId]);
+  const data = balances.error ? undefined : balances.data;
   const [to, setTo] = useState('');
   const [amount, setAmount] = useState('');
   const [token, setToken] = useState('');
@@ -159,8 +181,7 @@ export function Send({ account, state, onNav, hydoria, blocked, onBusy }: { onBu
   const [busy, setBusy] = useState(false);
   const asset = token ? data?.tokens.find((t: any) => t.address === token) : data?.native;
   const bal = asset && asset.balance !== null ? formatBalance(asset.balance, asset.decimals ?? 18) : undefined;
-  const known = recipients?.find((r) => r.address.toLowerCase() === to.trim().toLowerCase());
-  const looksAddr = /^0x[0-9a-fA-F]{40}$/.test(to.trim());
+  const looksAddr = isAddr(to);
   return (
     <div className="card form-card">
       <ErrorText error={balances.error} />
@@ -171,20 +192,7 @@ export function Send({ account, state, onNav, hydoria, blocked, onBusy }: { onBu
       </select>
 
       <label>{tr('收款地址')}</label>
-      <input value={to} disabled={busy} onChange={(e) => { setTo(e.target.value); setErr(undefined); setSent(false); }} placeholder="0x…" data-testid="send-to" autoComplete="off" spellCheck={false} className="mono-input" />
-      {to && (looksAddr ? (
-        known ? <div className="field-note ok"><Icon name="check" size={14} />{tr('已保存的收款人：{label}', { label: known.label })}</div>
-          : <div className="field-note warn"><Icon name="alert" size={14} />{tr('新地址：确认窗口会要求核对尾号')}</div>
-      ) : <div className="field-note bad"><Icon name="x" size={14} />{tr('地址应为 0x 开头的 40 位十六进制')}</div>)}
-      {recipients && recipients.length > 0 && (
-        <div className="chips">
-          {recipients.map((r) => (
-            <button key={r.address} className={`chip ${known?.address === r.address ? 'on' : ''}`} disabled={busy} onClick={() => { setTo(r.address); setErr(undefined); setSent(false); }}>
-              <Avatar seed={r.address} size={18} />{r.label}
-            </button>
-          ))}
-        </div>
-      )}
+      <RecipientInput value={to} disabled={busy} testid="send-to" onChange={(v) => { setTo(v); setErr(undefined); setSent(false); }} />
 
       <label>{tr('金额')}</label>
       <div className="input-wrap">
@@ -194,29 +202,27 @@ export function Send({ account, state, onNav, hydoria, blocked, onBusy }: { onBu
       {bal !== undefined && <div className="hint">{tr('可用：')}<span>{bal} {asset?.symbol}</span> <button className="link-btn" data-testid="send-max" disabled={busy || !asset || (!token && !looksAddr)} onClick={async () => {
         setBusy(true); setErr(undefined); setSent(false);
         try {
-          const value = token ? formatUnits(BigInt(asset.balance), asset.decimals) : (await call<{ amount: string }>('maxTransfer', { ...target, to: to.trim() })).amount;
+          const value = token ? formatUnits(BigInt(asset.balance), asset.decimals) : (await call<{ amount: string }>('maxTransfer', { accountIndex: account, to: to.trim(), networkId: state.settings.networkId })).amount;
           setAmount(value);
         } catch (e) { setErr(e); } finally { setBusy(false); }
       }}>{tr('全部')}</button>{tr('（原生币需留出手续费）')}</div>}
 
-      <button className="primary large block" style={{ marginTop: 20 }} disabled={busy || blocked || !looksAddr || !amount.trim() || (!!hydoria && bal === undefined)} data-testid="send-submit" onClick={async () => {
+      <button className="primary large block" style={{ marginTop: 20 }} disabled={busy || !looksAddr || !amount.trim()} data-testid="send-submit" onClick={async () => {
         setBusy(true);
         setErr(undefined);
         setSent(false);
         try {
-          onBusy?.(true);
-          await call('proposeTransfer', { ...target, to: to.trim(), amount: amount.trim(), token: token || undefined });
+          await call('proposeTransfer', { accountIndex: account, to: to.trim(), amount: amount.trim(), token: token || undefined, networkId: state.settings.networkId });
           setSent(true);
         } catch (e) {
           setErr(e);
         } finally {
           setBusy(false);
-          onBusy?.(false);
         }
-      }}>{busy ? tr('正在准备…') : hydoria ? tr('核对转账') : tr('继续：在确认窗口核对')}</button>
+      }}>{busy ? tr('正在准备…') : tr('继续：在确认窗口核对')}</button>
       <ErrorText error={err} />
       {sent && (
-        <Callout kind="ok" title={tr('确认窗口已打开')} action={<button className="small" onClick={() => onNav(hydoria ? 'hhistory' : 'history')}>{tr('查看记录')}</button>}>
+        <Callout kind="ok" title={tr('确认窗口已打开')} action={<button className="small" onClick={() => onNav('history')}>{tr('查看记录')}</button>}>
         </Callout>
       )}
       <p className="hint" style={{ marginTop: 14 }}><Icon name="shield" size={13} />{' '}{tr('不从交易历史自动补全地址，避免地址投毒。')}</p>
@@ -228,54 +234,52 @@ const STATUS: Record<string, [string, string]> = {
   signed: [tr('已签名'), 'pending'], submitted: [tr('已提交'), 'pending'], unknown: [tr('核对中'), 'pending warn'], included: [tr('已上链'), 'ok'], finalized: [tr('已确认'), 'ok'], failed: [tr('失败'), 'bad'], dropped: [tr('已作废'), 'bad'],
 };
 
-export function History({ state, chain, networkId, address, emptyTitle = tr('还没有交易') }: { emptyTitle?: string | null; state: WalletState; chain: 'evm' | 'btc'; networkId?: string; address: string }) {
-  const all = useAsync<Execution[]>(() => call('history'), []);
-  const reload = all.reload;
-  const data = all.data?.filter(e => (e.chain ?? 'evm') === chain &&
-    e.networkId === (networkId ?? state.settings.networkId) && e.from.toLowerCase() === address.toLowerCase());
-  useLive(reload);
-  const [open, setOpen] = useState<string>();
-  if (!data) return <SkeletonRows n={4} />;
-  if (data.length === 0) return emptyTitle && <div className="card"><Empty icon="activity" title={emptyTitle} /></div>;
-  return (
-    <div className="list">
-      {data.map(e => <ExecutionRow key={e.planId} e={e} state={state} reload={reload} open={open} setOpen={setOpen} />)}
-    </div>
-  );
-}
-
-export function ExecutionRow({ e, state, reload, open, setOpen, title }: {
-  e: Execution; state: WalletState; reload: () => void; open?: string;
-  setOpen: (id?: string) => void; title?: string;
-}) {
+/** 一笔 EVM 或比特币交易。place 替换网络名；move 给出时表示自己资金域之间的划转。 */
+export function ExecutionRow({ e, state, reload, place, move }: { e: Execution; state: WalletState; reload: () => void; place?: string; move?: string }) {
+  const [open, setOpen] = useState(false);
   const net = state.networks.find((n) => n.id === e.networkId);
   const [label, cls] = STATUS[e.status] ?? [e.status, ''];
   // ERC-20 报告中的原生币变化包含手续费，不能作为代币转出金额。
   const changes = e.report?.balanceChanges;
   const token = changes?.find(c => c.asset !== 'native');
   const amount = token ? (token.delta.startsWith('-') ? token : undefined) : changes?.[0];
-  const ic: IconName = e.status === 'failed' || e.status === 'dropped' ? 'x' : 'send';
+  const ic: IconName = e.status === 'failed' || e.status === 'dropped' ? 'x' : move ? 'swap' : 'send';
   return (
-    <Fragment key={e.planId}>
-      <button className="list-row" data-testid="history-row" data-status={e.status} onClick={() => e.report && setOpen(open === e.planId ? undefined : e.planId)}>
+    <Fragment>
+      <button className="list-row" data-testid="history-row" data-status={e.status} onClick={() => e.report && setOpen(!open)}>
         <span className={`ic-circle ${cls.includes('bad') ? 'bad' : cls.includes('ok') ? 'ok' : 'accent'}`}><Icon name={ic} size={17} /></span>
         <div className="meta">
-          <div className="title">{title ?? tr('发送')}{(e.paymentRecipient || e.counterparty) ? tr(' 至 {0}', { 0: short(e.paymentRecipient || e.counterparty!) }) : ''}</div>
-          <div className="sub">{fmtTime(e.createdAt)} · {e.chain === 'btc' ? tr('比特币 {0}', { 0: e.networkId.slice(4) }) : net?.name}{e.lastError ? ` · ${e.lastError}` : ''}</div>
+          <div className="title">{move ?? <>{tr('发送')}{(e.paymentRecipient || e.counterparty) ? tr(' 至 {0}', { 0: short(e.paymentRecipient || e.counterparty!) }) : ''}</>}</div>
+          <div className="sub">{fmtTime(e.createdAt)} · {e.chain === 'btc' ? tr('比特币 {0}', { 0: e.networkId.slice(4) }) : place ?? net?.name}{e.lastError ? ` · ${e.lastError}` : ''}</div>
         </div>
         <div className="end">
           {amount && <div className="title mono">{formatUnits(BigInt(amount.delta), amount.decimals, 6)} {amount.symbol}</div>}
           {e.chain === 'btc' && e.btcAmount && !amount && <div className="title mono">-{formatUnits(BigInt(e.btcAmount), 8, 8)} BTC</div>}
           <span className={`status ${cls}`}>{businessLabel(e.business) ?? broadcastLabel(e.status, e.broadcast?.phase) ?? label}</span>
         </div>
-        {e.report && <span className="chev" data-testid="show-report"><Icon name={open === e.planId ? 'chevronDown' : 'chevronRight'} size={16} /></span>}
+        {e.report && <span className="chev" data-testid="show-report"><Icon name={open ? 'chevronDown' : 'chevronRight'} size={16} /></span>}
       </button>
       {e.receiptConflict && <div className="small">
         {tr('回执冲突，请核对交易哈希并配置独立节点。')} <span className="mono">{e.txHash}</span>
         <button className="small" onClick={() => call('reviewConflict', { planId: e.planId }).then(reload, reload)}>{tr('重新核对回执')}</button>
       </div>}
-      {open === e.planId && e.report && <div className="list-detail"><Report e={e} explorer={net?.explorerUrl} /></div>}
+      {open && e.report && <div className="list-detail"><Report e={e} explorer={net?.explorerUrl} /></div>}
     </Fragment>
+  );
+}
+
+export function History({ state, chain, networkId, address }: { state: WalletState; chain: 'evm' | 'btc'; networkId?: string; address: string }) {
+  const all = useAsync<Execution[]>(() => call('history'), []);
+  const reload = all.reload;
+  const data = all.data?.filter(e => (e.chain ?? 'evm') === chain &&
+    e.networkId === (networkId ?? state.settings.networkId) && e.from.toLowerCase() === address.toLowerCase());
+  useLive(reload);
+  if (!data) return <SkeletonRows n={4} />;
+  if (data.length === 0) return <div className="card"><Empty icon="activity" title={tr('还没有交易')} /></div>;
+  return (
+    <div className="list">
+      {data.map((e) => <ExecutionRow key={e.planId} e={e} state={state} reload={reload} />)}
+    </div>
   );
 }
 

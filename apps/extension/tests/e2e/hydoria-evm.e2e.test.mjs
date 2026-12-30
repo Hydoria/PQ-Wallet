@@ -50,31 +50,30 @@ test('Hydoria EVM sends HYDO and ERC-20 on the linked chain without switching th
     assert.equal(await ui('hydoria-domain').inputValue(), 'native');
     assert.ok(await ui('hydoria-domain').isDisabled());
     await ui('hydoria-op-transfer').click();
-    assert.equal(await ui('hydoria-from').inputValue(), 'native');
+    assert.equal(await ui('hydoria-src-native').getAttribute('aria-checked'), 'true');
     await ui('hydoria-to').fill(ACC1);
     await ui('hydoria-amount').fill('2');
-    await ui('hydoria-from').selectOption('evm');
-    assert.equal(await ui('send-to').inputValue(), '');
-    await ui('send-to').fill(ACC1);
-    await ui('send-max').click();
-    await page.waitForFunction(() => Number(document.querySelector('[data-testid="send-amount"]').value) > 0);
-    const max = Number(await ui('send-amount').inputValue());
+    await ui('hydoria-src-evm').click();
+    assert.equal(await ui('hydoria-amount').inputValue(), '');
+    await ui('hydoria-max').click();
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid="hydoria-amount"]').value) > 0);
+    const max = Number(await ui('hydoria-amount').inputValue());
     assert.ok(max > 9999 && max < 10000);
     async function send(amount) {
-      await ui('send-amount').fill(amount);
+      await ui('hydoria-amount').fill(amount);
       let resume;
       gw.state.pause = new Promise(resolve => { resume = resolve; });
       const c = await nextConfirm(ctx, async () => {
         try {
-          await ui('send-submit').click();
-          assert.ok(await ui('hydoria-from').isDisabled());
+          await ui('hydoria-submit').click();
+          assert.ok(await ui('hydoria-asset').isDisabled());
           assert.ok(await ui('hydoria-op-move').isDisabled());
         } finally {
           resume();
           delete gw.state.pause;
         }
       });
-      assert.ok(await ui('hydoria-from').isEnabled());
+      assert.ok(await ui('hydoria-asset').isEnabled());
       await c.getByTestId('risk-level').waitFor();
       assert.match(await c.getByTestId('action').innerText(), /EVM → EVM/);
       assert.match(await c.getByTestId('max-fee').innerText(), /HYDO/);
@@ -101,12 +100,12 @@ test('Hydoria EVM sends HYDO and ERC-20 on the linked chain without switching th
     await native.getByTestId('action').waitFor();
     await approve(native, ACC0);
     await ui('hydoria-op-transfer').click();
-    await ui('hydoria-from').selectOption('evm');
-    await ui('send-to').fill(ACC1);
-    await ui('send-asset').selectOption(added.result.address);
-    assert.equal(await ui('send-amount').inputValue(), '');
-    await ui('send-max').click();
-    assert.equal(await ui('send-amount').inputValue(), '123.456789');
+    await ui('hydoria-to').fill(ACC1);
+    await ui('hydoria-amount').fill('9');
+    await ui('hydoria-asset').selectOption(added.result.address);
+    assert.equal(await ui('hydoria-amount').inputValue(), '');
+    await ui('hydoria-max').click();
+    assert.equal(await ui('hydoria-amount').inputValue(), '123.456789');
     await send('1.234567');
     const received = await rpc(anvil.url, 'eth_call', [{to:token, data:'0x70a08231'+ACC1.slice(2).padStart(64,'0')}, 'latest']);
     assert.equal(BigInt(received), 1234567n);
@@ -121,36 +120,27 @@ test('Hydoria EVM sends HYDO and ERC-20 on the linked chain without switching th
     await back.getByTestId('risk-level').waitFor();
     await approve(back, facility);
     await ui('tab-hhistory').click();
-    const rows = ui('hydoria-history').locator('tr');
+    const rows = ui('hydoria-history').locator(':scope > .list-row');
     await rows.nth(3).waitFor();
     assert.match(await rows.first().innerText(), /EVM → Native/);
-    assert.equal(await rows.nth(2).locator('[data-testid="hydoria-state"]').count(), 1);
-    await ui('hydoria-filter').selectOption('move');
-    assert.equal(await rows.count(), 2);
-    assert.match(await rows.first().innerText(), /EVM → Native/);
-    await ui('hydoria-filter').selectOption('evm');
-    await ui('history-row').nth(1).waitFor();
+    assert.equal(await rows.nth(2).getAttribute('data-testid'), 'hydoria-row');
+    assert.equal(await rows.count(), 4);
     const sent = (await bg('history')).result;
     assert.equal(sent.length, 3);
-    assert.equal(await rows.count(), 2);
-    const tokenRow = ui('history-row').first();
+    const tokenRow = ui('history-row').nth(1); // 第一行是划回 Native
     await tokenRow.getByTestId('show-report').waitFor({timeout: 45000});
     assert.equal(await tokenRow.locator('.end .title').innerText(), '-1.234567 tUSD');
-    assert.match(await ui('history-row').nth(1).locator('.end .title').innerText(), / HYDO$/);
+    assert.match(await ui('history-row').nth(2).locator('.end .title').innerText(), / HYDO$/);
     await tokenRow.click();
     assert.match(await ui('report-fee').innerText(), / HYDO$/);
     assert.ok(parseFloat(await ui('report-fee').innerText()) > 0);
     await tokenRow.click();
-    assert.doesNotMatch(await ui('hydoria-history').innerText(), /EVM → Native/);
     assert.ok(sent.every(e => e.chainId === chain && e.networkId === networkId));
-    await ui('hydoria-filter').selectOption('transfer');
-    assert.equal(await ui('history-row').count(), 0);
     await rpc(anvil.url, 'anvil_setBalance', [ACC0, '0x1']);
     await ui('tab-hsend').click();
     await ui('hydoria-op-transfer').click();
-    await ui('hydoria-from').selectOption('evm');
-    await ui('send-max').waitFor();
-    assert.match(await ui('send-max').locator('..').innerText(), /<0\.000001 HYDO/);
+    await ui('hydoria-src-evm').click();
+    await page.waitForFunction(() => /<0\.000001 HYDO/.test(document.querySelector('[data-testid="hydoria-available"]').textContent));
   } finally {
     await ctx.close();
     gw.stop();

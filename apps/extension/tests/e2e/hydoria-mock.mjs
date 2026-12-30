@@ -25,6 +25,7 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
     height: 100,
     /** `${domain}:${account}` → bigint */
     balances: new Map(),
+    evmSent: [],
     revisions: new Map(),
     nonces: new Map(),
     actions: new Map(),
@@ -121,12 +122,28 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
       const one = (m) => {
         if (m.method === 'eth_call') {
           const tx = m.params[0];
+          const t = state.token;
+          if (t && tx.to?.toLowerCase() === t.address) {
+            const data = tx.data ?? tx.input;
+            const word = (v) => BigInt(v).toString(16).padStart(64, '0');
+            const result = data.startsWith('0x313ce567') ? word(t.decimals)
+              : data.startsWith('0x95d89b41') ? word(32) + word(t.symbol.length) + Buffer.from(t.symbol).toString('hex').padEnd(64, '0')
+              : data.startsWith('0x70a08231') ? word(t.balances['0x' + data.slice(-40).toLowerCase()] ?? 0n) : word(1);
+            return { jsonrpc: '2.0', id: m.id, result: '0x' + result };
+          }
           state.lastCall = tx;
           if (state.facility && tx.value === '0x0') return { jsonrpc: '2.0', id: m.id, error: { code: 3, message: 'execution reverted' } };
           return { jsonrpc: '2.0', id: m.id, result: '0x' };
         }
-        const responses = { eth_getTransactionCount: '0x0', eth_estimateGas: '0x10000', eth_getCode: '0x',
-          eth_getBlockByNumber: { baseFeePerGas: '0x1' }, eth_maxPriorityFeePerGas: '0x1' };
+        if (m.method === 'eth_getCode' && m.params[0].toLowerCase() === state.token?.address) return { jsonrpc: '2.0', id: m.id, result: '0x6000' };
+        if (m.method === 'eth_sendRawTransaction' && state.decodeSigned) {
+          const tx = state.decodeSigned(m.params[0]);
+          state.evmSent.push(m.params[0].toLowerCase());
+          return { jsonrpc: '2.0', id: m.id, result: tx.txHash };
+        }
+        const height = /^0x/.test(m.params?.[0]) ? m.params[0] : '0x' + state.height.toString(16);
+        const responses = { eth_getTransactionCount: '0x' + state.evmSent.length.toString(16), eth_estimateGas: '0x10000', eth_getCode: '0x',
+          eth_getBlockByNumber: { baseFeePerGas: '0x1', number: height, hash: '0x' + height.slice(2).padStart(64, '0') }, eth_maxPriorityFeePerGas: '0x1' };
         if (Object.hasOwn(responses, m.method)) return { jsonrpc: '2.0', id: m.id, result: responses[m.method] };
         if (m.method === 'eth_chainId') return { jsonrpc: '2.0', id: m.id, result: '0x' + pins.evmChainId.toString(16) };
         if (m.method === 'net_version') return { jsonrpc: '2.0', id: m.id, result: String(pins.evmChainId) };

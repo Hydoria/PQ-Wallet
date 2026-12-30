@@ -31,7 +31,7 @@ import { CORE_TRANSFER, coreTransferData, DOMAIN_LABEL, HYDO_DECIMALS, REFUSAL_T
 import { rpcCall, RpcError, ethCall, getChainId } from '../lib/rpc';
 import type { HydoriaAction, HydoriaPlan, RequestSource } from '../lib/types';
 import { formatUnits, parseUnits } from '../lib/units';
-import { addNetwork, networkById } from './assets';
+import { addNetwork, networkById, tokenBalances } from './assets';
 import { proposeTx, PLAN_TTL_SEC, POLICY_VERSION, nowSec, stagePlan, openConfirm, sourceKey, withPendingSlot } from './plans';
 import { accounts } from './settings';
 import { signer } from './signer-host';
@@ -173,6 +173,8 @@ export interface HydoriaOverview {
   timeMs: number;
   balances: Record<'native' | 'spot' | 'perp' | 'evm', string | null>;
   errors: Record<string, string>;
+  /** EVM 域里用户添加过的代币；余额为 null 表示没有读到 */
+  tokens: { address: string; symbol: string; decimals: number; balance: string | null }[];
 }
 
 /** 按 ID 取 Hydoria 网络（AI 对话绑定的网络）；不给 ID 时取当前选中的。 */
@@ -212,8 +214,10 @@ export async function overview(accountIndex: unknown, networkId?: string): Promi
       errors.evm = /node role/i.test(m) ? tr('这个 EVM RPC 是验证者节点，不提供余额查询；请在网络配置里换成 follower 节点的 RPC') : m;
     }
   }
+  const tokens = !n.evmNetworkId ? [] : await networkById(n.evmNetworkId).then((net) => tokenBalances(net, acc.address))
+    .then((list) => list.map(({ address, symbol, decimals, balance }) => ({ address, symbol, decimals, balance }))).catch(() => []);
   const maxGas = await gasPolicy(c).then(p => (p.pricePerUnit * MAX_NATIVE_UNITS).toString()).catch(() => undefined);
-  return { maxGas, mode, network: n, address: acc.address, height: head.height, timeMs: head.timeMs, balances, errors };
+  return { maxGas, mode, network: n, address: acc.address, height: head.height, timeMs: head.timeMs, balances, errors, tokens };
 }
 
 // ---------------------------------------------------------------------------
