@@ -150,7 +150,7 @@ export function HydoriaAssets({ address, account, net, onNav }: { address: strin
           <button className="icon-btn on-dark" hidden={!net} onClick={ov.reload} title={tr('刷新')}><Icon name="refresh" size={17} className={ov.loading ? 'spin' : ''} /></button>
         </div>
         <div className="hero-body">
-          <div className="label">{partial ? tr('已查询余额') : tr('总余额')}</div>
+          <div className="label">{partial || (overview && !net?.evmRpc) ? tr('已查询余额') : tr('总余额')}</div>
           {partial && <div role="status" data-testid="partial-balance">{tr('部分余额暂不可用')}{' '}
             <button className="small" disabled={ov.loading} onClick={ov.reload}>{tr('重试')}</button>
           </div>}

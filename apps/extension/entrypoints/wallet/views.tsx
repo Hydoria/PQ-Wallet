@@ -250,7 +250,10 @@ export function ExecutionRow({ e, state, reload, open, setOpen, title }: {
 }) {
   const net = state.networks.find((n) => n.id === e.networkId);
   const [label, cls] = STATUS[e.status] ?? [e.status, ''];
-  const nat = e.report?.balanceChanges.find((c) => c.delta.startsWith('-')) ?? e.report?.balanceChanges[0];
+  // ERC-20 报告中的原生币变化包含手续费，不能作为代币转出金额。
+  const changes = e.report?.balanceChanges;
+  const token = changes?.find(c => c.asset !== 'native');
+  const amount = token ? (token.delta.startsWith('-') ? token : undefined) : changes?.[0];
   const ic: IconName = e.status === 'failed' || e.status === 'dropped' ? 'x' : 'send';
   return (
     <Fragment key={e.planId}>
@@ -261,8 +264,8 @@ export function ExecutionRow({ e, state, reload, open, setOpen, title }: {
           <div className="sub">{fmtTime(e.createdAt)} · {e.chain === 'btc' ? tr('比特币 {0}', { 0: e.networkId.slice(4) }) : net?.name}{e.lastError ? ` · ${e.lastError}` : ''}</div>
         </div>
         <div className="end">
-          {nat && <div className="title mono">{formatUnits(BigInt(nat.delta), nat.decimals, 6)} {nat.symbol}</div>}
-          {e.chain === 'btc' && e.btcAmount && !nat && <div className="title mono">-{formatUnits(BigInt(e.btcAmount), 8, 8)} BTC</div>}
+          {amount && <div className="title mono">{formatUnits(BigInt(amount.delta), amount.decimals, 6)} {amount.symbol}</div>}
+          {e.chain === 'btc' && e.btcAmount && !amount && <div className="title mono">-{formatUnits(BigInt(e.btcAmount), 8, 8)} BTC</div>}
           <span className={`status ${cls}`}>{businessLabel(e.business) ?? broadcastLabel(e.status, e.broadcast?.phase) ?? label}</span>
         </div>
         {e.report && <span className="chev" data-testid="show-report"><Icon name={open === e.planId ? 'chevronDown' : 'chevronRight'} size={16} /></span>}

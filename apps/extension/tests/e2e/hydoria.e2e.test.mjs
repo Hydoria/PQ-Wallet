@@ -193,6 +193,7 @@ test('H4 配置失败重试后恢复草稿，显示有余额的资金域并添�
   await tab('hassets');
   await wallet.waitForSelector(tid('hydoria-balances'), { timeout: 15_000 });
   assert.match(await wallet.textContent(tid('hydoria-bal-native')), /^100$/);
+  assert.equal(await wallet.locator('.hero-body .label').innerText(), '总余额');
   assert.equal(await wallet.locator('[data-domain]').count(), 1, '余额为 0 的资金域不显示');
   assert.match((await wallet.textContent(tid('hydoria-address'))).toLowerCase(), new RegExp(a0.slice(2)));
   assert.equal(await wallet.locator(tid('hydoria-mode')).count(), 0, '普通账户不显示状态说明');
@@ -628,6 +629,25 @@ test('H18 缺权限时显示端口，点击同步申请，授权后自动重新�
     assert.match(await page.innerText(tid('network')), /Gateway granted/);
   } finally {
     await ctx.unroute(pattern, block);
+    await page.close();
+    mock.stop();
+  }
+});
+
+test('H19 Without EVM RPC show a partial balance without a retry prompt', async () => {
+  const page = await ctx.newPage();
+  const mock = await startHydoriaMock({ funded: { [ACC0]: 3n * E18 } });
+  try {
+    await page.goto(ext('wallet.html'));
+    await pickNetwork(page, 'hyd:add');
+    await page.fill(tid('hydoria-config'), JSON.stringify(mock.config({ evmRpc: undefined })));
+    await page.click(tid('hydoria-save'));
+    await page.waitForSelector(tid('hydoria-balances'), { timeout: 8000 });
+    assert.equal(await page.locator('.hero-body .label').innerText(), 'Partial balance');
+    assert.equal(await page.innerText(tid('hydoria-total-HYDO')), '3');
+    assert.equal(await page.locator(tid('partial-balance')).count(), 0);
+    assert.equal(await page.locator(tid('hydoria-bal-evm')).count(), 0);
+  } finally {
     await page.close();
     mock.stop();
   }

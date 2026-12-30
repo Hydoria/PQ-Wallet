@@ -133,6 +133,14 @@ test('Hydoria EVM sends HYDO and ERC-20 on the linked chain without switching th
     const sent = (await bg('history')).result;
     assert.equal(sent.length, 3);
     assert.equal(await rows.count(), 2);
+    const tokenRow = ui('history-row').first();
+    await tokenRow.getByTestId('show-report').waitFor({timeout: 45000});
+    assert.equal(await tokenRow.locator('.end .title').innerText(), '-1.234567 tUSD');
+    assert.match(await ui('history-row').nth(1).locator('.end .title').innerText(), / HYDO$/);
+    await tokenRow.click();
+    assert.match(await ui('report-fee').innerText(), / HYDO$/);
+    assert.ok(parseFloat(await ui('report-fee').innerText()) > 0);
+    await tokenRow.click();
     assert.doesNotMatch(await ui('hydoria-history').innerText(), /EVM → Native/);
     assert.ok(sent.every(e => e.chainId === chain && e.networkId === networkId));
     await ui('hydoria-filter').selectOption('transfer');
