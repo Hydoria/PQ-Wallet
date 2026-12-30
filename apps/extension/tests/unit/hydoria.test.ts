@@ -27,14 +27,11 @@ describe('parseHydoriaNetwork', () => {
 
 describe('sumDomains', () => {
   it('四个域精确相加', () => {
-    expect(sumDomains({ native: '95499999999999999997', spot: '2000000000000000001', perp: '0', evm: '1' })).toEqual({ total: 97499999999999999999n, missing: [] });
+    expect(sumDomains({ native: '95499999999999999997', spot: '2000000000000000001', perp: '0', evm: '1' })).toBe(97499999999999999999n);
   });
-  it('没读到的域不计入并列出，全部没读到时没有合计', () => {
-    expect(sumDomains({ native: '5', spot: '2', perp: '0', evm: null })).toEqual({ total: 7n, missing: ['evm'] });
-    expect(sumDomains({ native: null, spot: null })).toEqual({ total: null, missing: ['native', 'spot'] });
-  });
-  it('余额确实为 0 时合计为 0；只计资产支持的域', () => {
-    expect(sumDomains({ spot: '0', evm: '0' })).toEqual({ total: 0n, missing: [] });
+  it('没读到的域按 0 计', () => {
+    expect(sumDomains({ native: '5', spot: '2', perp: '0', evm: null })).toBe(7n);
+    expect(sumDomains({ native: null, spot: null })).toBe(0n);
   });
 });
 

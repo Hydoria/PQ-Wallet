@@ -195,7 +195,7 @@ test('H4 配置失败重试后恢复草稿，显示有余额的资金域并添�
   assert.match(await wallet.textContent(tid('hydoria-bal-native')), /^100$/);
   assert.equal(await wallet.locator('[data-domain]').count(), 1, '余额为 0 的资金域不显示');
   assert.match((await wallet.textContent(tid('hydoria-address'))).toLowerCase(), new RegExp(a0.slice(2)));
-  assert.match(await wallet.textContent(tid('hydoria-mode')), /无需注册/);
+  assert.equal(await wallet.locator(tid('hydoria-mode')).count(), 0, '普通账户不显示状态说明');
   await wallet.click(tid('hydoria-receive'));
   assert.equal((await wallet.textContent(tid('receive-address'))).toLowerCase(), a0);
   const opts = await networkOptions(wallet);
@@ -269,6 +269,16 @@ test('H6 移到 Spot、移到自己的 EVM 地址（账本版本递增，nonce �
   assert.match(await wallet.textContent(tid('hydoria-bal-native')), /^95\.499999$/);
   assert.match(await wallet.textContent(tid('hydoria-total-HYDO')), /^98\.499999$/);
   assert.match(await wallet.textContent(tid('hydoria-total')), /^98\.499999 HYDO/);
+  // 读取失败的域按 0 处理，不额外标记
+  gw.state.failBalance = 'spot';
+  try {
+    await tab('hsend');
+    await tab('hassets');
+    await waitFor(async () => /^96\.499999$/.test(await wallet.textContent(tid('hydoria-total-HYDO'))));
+    assert.deepEqual(await wallet.locator('[data-domain]').evaluateAll((els) => els.map((e) => e.dataset.domain)), ['native', 'evm']);
+  } finally {
+    delete gw.state.failBalance;
+  }
 });
 
 test('H7 网关拒绝时记录显示中文原因，资产不变', async () => {
@@ -489,7 +499,7 @@ test('H16 English compact wallet translates existing activity, clears recipients
   if (await pop.getAttribute(tid('network'), 'data-value') !== 'hyd:hydoria:' + gw.pins.evmChainId)
     await pickNetwork(pop, 'hyd:hydoria:' + gw.pins.evmChainId);
   if (await pop.getAttribute(tid('account'), 'data-value') !== 'a:0') await pickAccount(pop, 'a:0');
-  for (const [tab, ready] of [['hassets','hydoria-mode'], ['hreceive','receive-address'], ['hsend','native-gas'], ['hhistory','hydoria-history']]) {
+  for (const [tab, ready] of [['hassets','hydoria-balances'], ['hreceive','receive-address'], ['hsend','native-gas'], ['hhistory','hydoria-history']]) {
     await pop.click(tid('tab-' + tab));
     await pop.waitForSelector(tid(ready), {timeout: 5000});
     if (tab === 'hreceive') assert.equal((await pop.textContent(tid('receive-address'))).toLowerCase(), a0);
@@ -532,7 +542,7 @@ test('H17 已授权但网关停机时显示完整地址，服务启动后 Retry 
     assert.deepEqual(await page.evaluate(() => window.checkedOrigins), [mock.url + '/*']);
     live = await startHydoriaMock({ port: Number(new URL(mock.url).port) });
     await page.click(tid('hydoria-retry'));
-    await page.waitForSelector(tid('hydoria-mode'), { timeout: 8000 });
+    await page.waitForSelector(tid('hydoria-balances'), { timeout: 8000 });
     assert.match(await page.innerText(tid('network')), /Gateway retry/);
   } finally {
     await page.close();
@@ -565,7 +575,7 @@ test('H18 缺权限时显示端口，点击同步申请，授权后自动重新�
     await ctx.unroute(pattern, block);
     await page.click(tid('hydoria-grant-btn'));
     assert.deepEqual(await page.evaluate(() => window.requested), { origins: [mock.url + '/*'], clicking: true });
-    await page.waitForSelector(tid('hydoria-mode'), { timeout: 8000 });
+    await page.waitForSelector(tid('hydoria-balances'), { timeout: 8000 });
     assert.match(await page.innerText(tid('network')), /Gateway granted/);
   } finally {
     await ctx.unroute(pattern, block);

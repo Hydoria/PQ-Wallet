@@ -142,6 +142,7 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
     if (req.method === 'GET' && p === '/v3/domains') return send(200, { chain_domain: state.report.chainDomain, protocol_domain: state.report.protocolDomain });
     if (req.method === 'GET' && p === '/v3/state') return send(200, { height: state.height, time_ms: Date.now() });
     let m = p.match(/^\/v3\/state\/(native|spot|perp)\/balance\/([0-9a-f]{40})\/([0-9a-f]{64})$/);
+    if (req.method === 'GET' && m && m[1] === state.failBalance) return send(500, { error: 'unavailable' });
     if (req.method === 'GET' && m) return send(200, { height: state.height, amount: m[3] === pins.nativeAsset ? bal(m[1], '0x' + m[2]).toString() : '0' });
     m = p.match(/^\/v3\/state\/(native|spot|perp)\/read\/([0-9a-f]+)$/);
     if (req.method === 'GET' && m) return send(200, { height: state.height, value: m[1] === 'native' ? read(m[2]) : null });

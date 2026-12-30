@@ -41,15 +41,9 @@ export const DOMAIN_LABEL: Record<HydoriaDomain, string> = lazyTr({ native: trKe
 /** 资产行备注里用的短名 */
 export const DOMAIN_SHORT: Record<HydoriaDomain, string> = { native: 'Native', spot: 'Spot', perp: 'Perp', evm: 'EVM' };
 
-/** 合计各资金域余额。没读到的域（null）不计入，列在 missing；一个都没读到时 total 为 null，不冒充 0。 */
-export function sumDomains(balances: Partial<Record<HydoriaDomain, string | null>>): { total: bigint | null; missing: HydoriaDomain[] } {
-  let total: bigint | null = null;
-  const missing: HydoriaDomain[] = [];
-  for (const [d, v] of Object.entries(balances) as [HydoriaDomain, string | null][]) {
-    if (v === null) missing.push(d);
-    else total = (total ?? 0n) + BigInt(v);
-  }
-  return { total, missing };
+/** 合计各资金域余额；没读到的域（null）按 0 计。 */
+export function sumDomains(balances: Partial<Record<HydoriaDomain, string | null>>): bigint {
+  return Object.values(balances).reduce((sum, v) => sum + BigInt(v ?? 0), 0n);
 }
 
 const HEX32 = /^[0-9a-f]{64}$/;

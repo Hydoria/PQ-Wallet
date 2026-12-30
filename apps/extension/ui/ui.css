@@ -305,8 +305,7 @@ button.list-row:hover:not(:disabled) { background: var(--surface-2); }
 .asset-line .title:last-child { white-space: nowrap; font-feature-settings: "tnum" 1; }
 .domain-note { display: flex; flex-wrap: wrap; column-gap: 10px; }
 .domain-note > span { white-space: nowrap; }
-.domain-note b { font-weight: 550; }
-.domain-note b:not(.warnc) { color: var(--text-2); }
+.domain-note b { font-weight: 550; color: var(--text-2); }
 .token-ic { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 750; color: #fff; flex-shrink: 0; font-size: 13px; }
 .ic-circle { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: var(--surface-3); color: var(--text-2); }
 .ic-circle.ok { background: var(--ok-soft); color: var(--ok); }
