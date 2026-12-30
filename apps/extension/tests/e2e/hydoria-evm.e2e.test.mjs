@@ -29,8 +29,6 @@ test('Hydoria EVM sends HYDO and ERC-20 on the linked chain without switching th
     assert.notEqual(networkId, before);
     const wrong = await bg('balances', {networkId: before, hydoriaId: network.id});
     assert.match(wrong.error.message, /HYDORIA_BAD_DOMAIN/);
-    // Add an existing test token on the linked EVM network, then leave it.
-    await bg('setNetwork', {networkId});
     const artifact = JSON.parse(readFileSync(new URL('../../../../contracts/out/PqwTestToken.sol/PqwTestToken.json', import.meta.url)));
     const deployHash = await rpc(anvil.url, 'eth_sendTransaction', [{from: ACC0, data: artifact.bytecode.object, gas: '0x4c4b40'}]);
     await rpc(anvil.url, 'evm_mine');
@@ -38,12 +36,23 @@ test('Hydoria EVM sends HYDO and ERC-20 on the linked chain without switching th
     const word = x => BigInt(x).toString(16).padStart(64, '0');
     await rpc(anvil.url, 'eth_sendTransaction', [{from: ACC0, to: token, data: '0x40c10f19'+ACC0.slice(2).padStart(64,'0')+word(123456789), gas:'0x30d40'}]);
     await rpc(anvil.url, 'evm_mine');
-    const added = await bg('addToken', {address: token});
-    assert.equal(added.result.decimals, 6);
-    assert.equal(added.result.networkId, networkId);
-    await bg('setNetwork', {networkId: before});
     await page.reload();
     await pickNetwork(page, 'hyd:' + network.id);
+    // Import from Hydoria while a different global EVM network remains selected.
+    await ui('tab-hassets').click();
+    await ui('hydoria-add-token').click();
+    await ui('token-address').fill(token);
+    await ui('add-token').click();
+    const tokenAsset = page.locator('[data-asset^="0x"]');
+    await tokenAsset.waitFor();
+    const tokenAddress = await tokenAsset.getAttribute('data-asset');
+    assert.equal(tokenAddress.toLowerCase(), token.toLowerCase());
+    assert.match(await tokenAsset.innerText(), /123\.456789/);
+    assert.equal((await bg('state')).result.settings.networkId, before);
+    const linkedTokens = async () => (await bg('balances', {accountIndex: 0, networkId, hydoriaId: network.id})).result.tokens;
+    const [added] = await linkedTokens();
+    assert.equal(added.networkId, networkId);
+    assert.equal(added.decimals, 6);
     await ui('tab-hsend').click();
     await ui('hydoria-op-move').click();
     await ui('hydoria-from').selectOption('spot');
@@ -102,7 +111,7 @@ test('Hydoria EVM sends HYDO and ERC-20 on the linked chain without switching th
     await ui('hydoria-op-transfer').click();
     await ui('hydoria-to').fill(ACC1);
     await ui('hydoria-amount').fill('9');
-    await ui('hydoria-asset').selectOption(added.result.address);
+    await ui('hydoria-asset').selectOption(tokenAddress);
     assert.equal(await ui('hydoria-amount').inputValue(), '');
     await ui('hydoria-max').click();
     assert.equal(await ui('hydoria-amount').inputValue(), '123.456789');
@@ -136,6 +145,11 @@ test('Hydoria EVM sends HYDO and ERC-20 on the linked chain without switching th
     assert.ok(parseFloat(await ui('report-fee').innerText()) > 0);
     await tokenRow.click();
     assert.ok(sent.every(e => e.chainId === chain && e.networkId === networkId));
+    await ui('tab-hassets').click();
+    await tokenAsset.getByRole('button').click();
+    await tokenAsset.waitFor({ state: 'detached' });
+    assert.equal((await linkedTokens()).length, 0);
+    assert.equal((await bg('state')).result.settings.networkId, before);
     await rpc(anvil.url, 'anvil_setBalance', [ACC0, '0x1']);
     await ui('tab-hsend').click();
     await ui('hydoria-op-transfer').click();
