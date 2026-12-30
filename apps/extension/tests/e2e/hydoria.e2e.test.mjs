@@ -222,6 +222,7 @@ test('H5 Native 转账：确认窗口独立解码并显示金额、收款人、�
   await page.waitForSelector(tid('action'));
   assert.match(await page.textContent(tid('action')), /Native 账本转账\s*1\.5 HYDO/);
   assert.match(await page.textContent(tid('network')), /Hydoria · Test Hydoria/);
+  assert.ok(parseFloat(await page.textContent(tid('hydoria-total-debit'))) > 1.5);
   const reqId = (await page.textContent(tid('hydoria-request'))).trim();
   assert.match(reqId, /^[0-9a-f]{64}$/);
   const codes = await page.$$eval('[data-code]', (xs) => xs.map((x) => x.getAttribute('data-code')));
@@ -296,10 +297,16 @@ test('H7 网关拒绝时记录显示中文原因，资产不变', async () => {
 });
 
 test('H8 网关改报另一条链的身份时，钱包拒绝读写', async () => {
-  gw.state.report.chainDomain = hydoriaPins(7).chainDomain;
   await tab('hassets');
+  await wallet.waitForSelector(tid('hydoria-total-HYDO'));
+  gw.state.report.chainDomain = hydoriaPins(7).chainDomain;
+  await wallet.click('.hero.hyd button[title="刷新"]');
   await wallet.waitForSelector('[role="alert"]', { timeout: 15_000 });
   assert.match(await wallet.textContent('[role="alert"]'), /链身份/);
+  assert.equal(await wallet.innerText(tid('hydoria-total')), '—');
+  assert.equal(await wallet.locator(tid('hydoria-total-HYDO')).count(), 0);
+  assert.ok(await wallet.isDisabled(tid('hydoria-go-transfer')));
+  assert.ok(await wallet.isDisabled(tid('hydoria-move')));
   await tab('hsend');
   await wallet.click(tid('hydoria-op-transfer'));
   await wallet.fill(tid('hydoria-to'), ACC1);
@@ -478,6 +485,7 @@ test('H15 切换账户后收款地址与本地记录隔离，冻结账户不能�
   await tab('hhistory');
   await wallet.getByText('还没有记录。', { exact: true }).waitFor({timeout: 5000});
   assert.equal(await wallet.locator(tid('hydoria-history')).count(), 0);
+  assert.equal(await wallet.getByText('还没有交易', {exact: true}).count(), 0);
   await tab('hassets');
   await wallet.click(tid('hydoria-receive'));
   assert.equal((await wallet.textContent(tid('receive-address'))).toLowerCase(), a1);
@@ -516,6 +524,41 @@ test('H16 English compact wallet translates existing activity, clears recipients
     assert.ok(await pop.evaluate(() => document.documentElement.scrollWidth <= 380), tab);
   }
   await pop.close();
+});
+
+test('380px 弹窗：单行资产、四域合计、长金额及全零余额', async () => {
+  const pop = await ctx.newPage();
+  const saved = new Map(gw.state.balances);
+  const domains = ['native', 'spot', 'perp', 'evm'];
+  const fund = values => domains.forEach((d, i) => gw.state.balances.set(d + ':' + a0, values[i]));
+  try {
+    fund([850n, 250n, 100n, 50n].map(v => v * E18));
+    await pop.setViewportSize({ width: 380, height: 600 });
+    await pop.goto(ext('popup.html'));
+    await pop.click(tid('tab-hassets'));
+    const row = pop.locator(tid('hydoria-total-HYDO'));
+    await row.waitFor({ timeout: 5000 });
+    assert.equal(await pop.locator('[data-asset="HYDO"]').count(), 1);
+    assert.equal(await row.innerText(), '1250');
+    assert.equal(await pop.innerText(tid('hydoria-total')), '1250 HYDO');
+    assert.deepEqual(await pop.locator('[data-domain]').evaluateAll(els => els.map(el => el.innerText.trim().replace(/\s+/g, ' '))),
+      ['Native 850', 'Spot 250', 'Perp 100', 'EVM 50']);
+    const refresh = () => pop.click('.hero.hyd button[title="Refresh"]');
+    fund([0n, 0n, 0n, 10n ** 58n]);
+    await refresh();
+    await waitFor(async () => await row.innerText() === '1' + '0'.repeat(40));
+    assert.ok(await pop.evaluate(() => document.documentElement.scrollWidth <= 380 &&
+      [...document.querySelectorAll('.hero.hyd .amount, .asset-line .title, .domain-note, [data-domain]')]
+        .every(el => el.scrollWidth <= el.clientWidth + 1)));
+    fund([0n, 0n, 0n, 0n]);
+    await refresh();
+    await waitFor(async () => await row.innerText() === '0');
+    assert.equal(await pop.innerText(tid('hydoria-total')), '0 HYDO');
+    assert.equal(await pop.locator('[data-domain]').count(), 0);
+  } finally {
+    gw.state.balances = saved;
+    await pop.close();
+  }
 });
 
 test('H17 已授权但网关停机时显示完整地址，服务启动后 Retry 完成添加', async () => {

@@ -303,7 +303,7 @@ export function App({ compact = false, initialDraft }: { compact?: boolean; init
 
   const sendPreset = !hydNet || hydNet.id === resumeId ? ownDraft ?? hydPreset : hydPreset;
   const netOptions: NetOption[] = [
-    ...(hyd.data?.networks ?? []).map((n) => ({ value: `hyd:${n.id}`, name: `Hydoria ${n.name}`, group: tr('Hydoria 公链'), testnet: n.kind !== 'mainnet' })),
+    ...(hyd.data?.networks ?? []).map((n) => ({ value: `hyd:${n.id}`, name: /^Hydoria\b/i.test(n.name) ? n.name : `Hydoria ${n.name}`, group: tr('Hydoria 公链'), testnet: n.kind !== 'mainnet' })),
     ...(!hydNet ? [{ value: 'hyd:offline', name: 'Hydoria', group: tr('Hydoria 公链'), sub: tr('未连接网络') }] : []),
     { value: 'hyd:add', name: tr('添加 Hydoria 网络'), group: tr('Hydoria 公链') },
     ...st.networks.filter((n) => !n.testnet && !n.custom).map((n) => ({ value: n.id, name: n.name, group: tr('EVM 主网') })),
@@ -466,10 +466,9 @@ export function App({ compact = false, initialDraft }: { compact?: boolean; init
             </div>}
           {chain === 'hydoria' && hyd.data && tab === 'hassets' && <HydoriaAssets key={JSON.stringify([account, hydNet?.id])} address={acc.address} account={account} net={hydNet} onNav={(t, p) => { setHydPreset(p); go(t); }} />}
           {chain === 'hydoria' && tab === 'hreceive' && <Receive account={acc} state={st} hydoriaName={hydNet?.name ?? 'Hydoria'} />}
-          {chain === 'hydoria' && hyd.data && tab === 'hsend' && <HydoriaSend key={`${account}/${hydNet?.id}/${JSON.stringify(hydPreset)}`} account={account} address={acc.address} net={hydNet} preset={sendPreset} onDraft={setDraft} />}
+          {chain === 'hydoria' && hyd.data && tab === 'hsend' && <HydoriaSend key={`${account}/${hydNet?.id}/${JSON.stringify(hydPreset)}`} state={st} onNav={go} account={account} address={acc.address} net={hydNet} preset={sendPreset} onDraft={setDraft} />}
           {chain === 'hydoria' && hyd.data && tab === 'hhistory' && <>
-            <HydoriaHistory key={JSON.stringify([account, hydNet?.id])} address={acc.address} net={hydNet} />
-            {hydNet?.evmNetworkId && <><h3>Hydoria EVM</h3><History state={st} chain="evm" networkId={hydNet.evmNetworkId} address={acc.address} /></>}
+            <HydoriaHistory key={JSON.stringify([account, hydNet?.id])} state={st} address={acc.address} net={hydNet} />
           </>}
           {chain === 'hydoria' && tab === 'hdev' && hyd.data && <HydoriaDev data={hyd.data} onChanged={() => { hyd.reload(); reload(); }} onAdded={(n) => {
               if (ownDraft && !hydNet) {

@@ -349,6 +349,8 @@ function HydoriaDetails({ v }: { v: View }) {
       )}
       <dt>{tr('手续费')}</dt>
       <dd className="small">{d.gas ? tr('最高手续费') + ' · ' + formatUnits(maxGas, 18) + ' HYDO (' + d.gas.maximumUnits.toString() + ' gas)' : '0 HYDO'}</dd>
+      <dt>{tr('最高支出')}</dt>
+      <dd className="mono" data-testid="hydoria-total-debit">{formatUnits(BigInt(d.op.amount) + maxGas, HYDO_DECIMALS)} HYDO</dd>
       <dt>{tr('签名方式')}</dt>
       <dd className="small">{tr('EIP-712 Hydoria Action（账户 = 签名者，序号 {nonce}，账本版本 {1}）', { nonce: d.nonce, 1: d.expectedRevision ?? '—' })}</dd>
       <dt>{tr('请求 ID')}</dt>
@@ -509,6 +511,7 @@ function TxDetails({ v }: { v: View }) {
     <>
       <dt>{tr('操作')}</dt>
       <dd data-testid="action">
+        {sym === 'HYDO' && (c.kind === 'none' || c.kind === 'erc20-transfer') && <b>EVM → EVM · </b>}
         {c.kind === 'none' && tr('原生币转账')}
         {c.kind === 'erc20-transfer' && tr('代币转账')}
         {c.kind === 'erc20-transferFrom' && tr('代他人转出代币')}
@@ -601,7 +604,11 @@ function TxDetails({ v }: { v: View }) {
         </>
       )}
       <dt>{tr('最高手续费')}</dt>
-      <dd className="mono" data-testid="max-fee">{formatUnits(BigInt(tx.maxFeeWei), 18, 8)} {sym} <span className="muted small">{tr('（gas 上限 {gasLimit}，最高单价 {1} gwei）', { gasLimit: tx.gasLimit, 1: formatUnits(BigInt(tx.maxFeePerGas), 9, 3) })}</span></dd>
+      <dd className="mono" data-testid="max-fee">{formatUnits(BigInt(tx.maxFeeWei), 18, sym === 'HYDO' ? 18 : 8)} {sym} <span className="muted small">{tr('（gas 上限 {gasLimit}，最高单价 {1} gwei）', { gasLimit: tx.gasLimit, 1: formatUnits(BigInt(tx.maxFeePerGas), 9, 3) })}</span></dd>
+      {sym === 'HYDO' && (c.kind === 'none' || coreReturn) && <>
+        <dt>{tr('最高支出')}</dt>
+        <dd className="mono" data-testid="hydoria-total-debit">{formatUnits(BigInt(tx.value) + BigInt(tx.maxFeeWei), 18)} HYDO</dd>
+      </>}
       <dt>Nonce</dt>
       <dd className="mono">{tx.nonce}</dd>
       <dt>{tr('模拟')}</dt>

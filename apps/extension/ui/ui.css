@@ -302,9 +302,11 @@ button.list-row:hover:not(:disabled) { background: var(--surface-2); }
 .list-row .chev { color: var(--muted); flex-shrink: 0; }
 /* Hydoria 资产行：合计在右上，有余额的资金域作为一行备注，过长时换行 */
 .asset-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.asset-line .title:last-child { white-space: nowrap; font-feature-settings: "tnum" 1; }
+.hero.hyd .amount { overflow-wrap: anywhere; }
+.asset-line .title:first-child { flex-shrink: 0; }
+.app .list-row .asset-line .title:last-child { text-align: right; white-space: normal; overflow-wrap: anywhere; font-feature-settings: "tnum" 1; }
 .domain-note { display: flex; flex-wrap: wrap; column-gap: 10px; }
-.domain-note > span { white-space: nowrap; }
+.list-row .domain-note > span { white-space: normal; overflow-wrap: anywhere; }
 .domain-note b { font-weight: 550; color: var(--text-2); }
 .token-ic { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 750; color: #fff; flex-shrink: 0; font-size: 13px; }
 .ic-circle { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0; background: var(--surface-3); color: var(--text-2); }
@@ -647,3 +649,18 @@ ol.id-chain .id-arrow { margin: 6px 0 4px; }
 .app.compact [data-testid="hydoria-history"] tr { display: grid; gap: 4px; padding: 10px 0; }
 .app.compact [data-testid="hydoria-history"] td { padding: 0; border: 0; overflow-wrap: anywhere; min-width: 0; }
 .app.compact [data-testid="hydoria-history"] { table-layout: fixed; width: 100%; }
+
+/* Hydoria uses the wallet's existing form controls and color tokens. */
+.hyd-form .hyd-tabs { display: flex; background: var(--surface-3); padding: 3px; border-radius: 12px; gap: 3px; }
+.hyd-form .hyd-tabs label { position: relative; margin: 0; flex: 1; text-align: center; padding: 9px; border-radius: 9px; cursor: pointer; }
+.hyd-tabs input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+.hyd-tabs label:has(:checked) { background: var(--accent); color: white; }
+.hyd-tabs label:focus-within { outline: 2px solid var(--accent); }
+.hyd-form .form-card { padding: 0; border: 0; box-shadow: none; margin: 14px 0 0; }
+.hyd-form .input-wrap:has(button) .addon { right: 76px; }
+.hyd-form .input-wrap button { position: absolute; right: 6px; }
+.hyd-form .input-wrap:has(button) input { padding-right: 135px; }
+.hyd-form .muted, [data-testid="hydoria-history"] td { overflow-wrap: anywhere; }
+.hyd-history-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hyd-history-head h3 { margin: 0; }
+.hyd-history-head select { width: auto; max-width: 65%; }

@@ -128,6 +128,7 @@ export function Receive({ account, state, hydoriaName }: { account: Account; sta
   const net = state.networks.find((n) => n.id === state.settings.networkId);
   return (
     <div className="card receive">
+      {hydoriaName && <h3 style={{ textAlign: 'center' }}>{tr('收款')} · HYDO</h3>}
       <div className="row" style={{ justifyContent: 'center', gap: 10 }}>
         <Avatar seed={account.address} size={28} />
         <strong>{account.label}</strong>
@@ -143,8 +144,12 @@ export function Receive({ account, state, hydoriaName }: { account: Account; sta
   );
 }
 
-export function Send({ account, state, onNav }: { account: number; state: WalletState; onNav: (t: string) => void }) {
-  const { data } = useAsync(() => call('balances', { accountIndex: account }), [account, state.settings.networkId]);
+export function Send({ account, state, onNav, hydoria, blocked }: { hydoria?: { id: string; evmNetworkId?: string }; blocked?: boolean; account: number; state: WalletState; onNav: (t: string) => void }) {
+  const networkId = hydoria ? hydoria.evmNetworkId : state.settings.networkId;
+  const target = { accountIndex: account, networkId, hydoriaId: hydoria?.id };
+  const balances = useAsync(() => call('balances', target), [account, networkId, hydoria?.id]);
+  const data = balances.error ? undefined : balances.data;
+  useLive(balances.reload, hydoria ? 15000 : undefined);
   const { data: recipients } = useAsync<Recipient[]>(() => call('recipients').catch(() => []), []);
   const [to, setTo] = useState('');
   const [amount, setAmount] = useState('');
@@ -158,8 +163,9 @@ export function Send({ account, state, onNav }: { account: number; state: Wallet
   const looksAddr = /^0x[0-9a-fA-F]{40}$/.test(to.trim());
   return (
     <div className="card form-card">
+      <ErrorText error={balances.error} />
       <label style={{ marginTop: 0 }}>{tr('资产')}</label>
-      <select value={token} disabled={busy} onChange={(e) => { setToken(e.target.value); setErr(undefined); setSent(false); }} data-testid="send-asset">
+      <select value={token} disabled={busy} onChange={(e) => { setToken(e.target.value); setAmount(''); setErr(undefined); setSent(false); }} data-testid="send-asset">
         <option value="">{data?.native.symbol ?? tr('原生币')}</option>
         {data?.tokens.map((t: any) => <option key={t.address} value={t.address}>{t.symbol} · {short(t.address)}</option>)}
       </select>
@@ -188,27 +194,27 @@ export function Send({ account, state, onNav }: { account: number; state: Wallet
       {bal !== undefined && <div className="hint">{tr('可用：')}<span>{bal} {asset?.symbol}</span> <button className="link-btn" data-testid="send-max" disabled={busy || !asset || (!token && !looksAddr)} onClick={async () => {
         setBusy(true); setErr(undefined); setSent(false);
         try {
-          const value = token ? formatUnits(BigInt(asset.balance), asset.decimals) : (await call<{ amount: string }>('maxTransfer', { accountIndex: account, to: to.trim(), networkId: state.settings.networkId })).amount;
+          const value = token ? formatUnits(BigInt(asset.balance), asset.decimals) : (await call<{ amount: string }>('maxTransfer', { ...target, to: to.trim() })).amount;
           setAmount(value);
         } catch (e) { setErr(e); } finally { setBusy(false); }
       }}>{tr('全部')}</button>{tr('（原生币需留出手续费）')}</div>}
 
-      <button className="primary large block" style={{ marginTop: 20 }} disabled={busy || !looksAddr || !amount.trim()} data-testid="send-submit" onClick={async () => {
+      <button className="primary large block" style={{ marginTop: 20 }} disabled={busy || blocked || !looksAddr || !amount.trim() || (!!hydoria && bal === undefined)} data-testid="send-submit" onClick={async () => {
         setBusy(true);
         setErr(undefined);
         setSent(false);
         try {
-          await call('proposeTransfer', { accountIndex: account, to: to.trim(), amount: amount.trim(), token: token || undefined, networkId: state.settings.networkId });
+          await call('proposeTransfer', { ...target, to: to.trim(), amount: amount.trim(), token: token || undefined });
           setSent(true);
         } catch (e) {
           setErr(e);
         } finally {
           setBusy(false);
         }
-      }}>{busy ? tr('正在准备…') : tr('继续：在确认窗口核对')}</button>
+      }}>{busy ? tr('正在准备…') : hydoria ? tr('核对转账') : tr('继续：在确认窗口核对')}</button>
       <ErrorText error={err} />
       {sent && (
-        <Callout kind="ok" title={tr('确认窗口已打开')} action={<button className="small" onClick={() => onNav('history')}>{tr('查看记录')}</button>}>
+        <Callout kind="ok" title={tr('确认窗口已打开')} action={<button className="small" onClick={() => onNav(hydoria ? 'hhistory' : 'history')}>{tr('查看记录')}</button>}>
         </Callout>
       )}
       <p className="hint" style={{ marginTop: 14 }}><Icon name="shield" size={13} />{' '}{tr('不从交易历史自动补全地址，避免地址投毒。')}</p>
@@ -220,7 +226,7 @@ const STATUS: Record<string, [string, string]> = {
   signed: [tr('已签名'), 'pending'], submitted: [tr('已提交'), 'pending'], unknown: [tr('核对中'), 'pending warn'], included: [tr('已上链'), 'ok'], finalized: [tr('已确认'), 'ok'], failed: [tr('失败'), 'bad'], dropped: [tr('已作废'), 'bad'],
 };
 
-export function History({ state, chain, networkId, address }: { state: WalletState; chain: 'evm' | 'btc'; networkId?: string; address: string }) {
+export function History({ state, chain, networkId, address, emptyTitle = tr('还没有交易') }: { emptyTitle?: string | null; state: WalletState; chain: 'evm' | 'btc'; networkId?: string; address: string }) {
   const all = useAsync<Execution[]>(() => call('history'), []);
   const reload = all.reload;
   const data = all.data?.filter(e => (e.chain ?? 'evm') === chain &&
@@ -228,7 +234,7 @@ export function History({ state, chain, networkId, address }: { state: WalletSta
   useLive(reload);
   const [open, setOpen] = useState<string>();
   if (!data) return <SkeletonRows n={4} />;
-  if (data.length === 0) return <div className="card"><Empty icon="activity" title={tr('还没有交易')} /></div>;
+  if (data.length === 0) return emptyTitle && <div className="card"><Empty icon="activity" title={emptyTitle} /></div>;
   return (
     <div className="list">
       {data.map((e) => {

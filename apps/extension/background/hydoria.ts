@@ -247,16 +247,26 @@ export function proposeHydoria(p: HydoriaProposal): Promise<{ planId: string; do
   return withPendingSlot(p.source, () => buildPlan(p));
 }
 
+/** Check the saved binding and the live chain before using the linked EVM network. */
+export async function checkHydoriaEvm(id: string, networkId: string, sender: number, sending = true) {
+  const n = await networkFor(id);
+  if (!id || !networkId || !n?.evmRpc || n.evmNetworkId !== networkId) throw new Error('HYDORIA_BAD_DOMAIN');
+  const net = await networkById(networkId);
+  if (net.chainId !== n.evmChainId || net.rpcUrls.length !== 1 || net.rpcUrls[0] !== n.evmRpc ||
+      await getChainId(n.evmRpc) !== n.evmChainId) throw new Error('HYDORIA_CHAIN_ID_MISMATCH');
+  const acc = (await accounts()).find(a => a.index === sender);
+  if (!acc) throw new Error('UNKNOWN_ACCOUNT');
+  if (sending) {
+    await verifiedDomain(n, AbortSignal.timeout(15000));
+    await requireOwner(n, acc.address);
+  }
+  return { net, acc };
+}
+
 async function evmReturn(p: HydoriaProposal) {
   const n = await networkFor(p.networkId);
   if (!n?.evmRpc || !n.evmNetworkId || p.op !== 'move' || p.to || p.domain) throw new Error('HYDORIA_BAD_DOMAIN');
-  const acc = (await accounts()).find(a => a.index === p.accountIndex);
-  if (!acc) throw new Error('UNKNOWN_ACCOUNT');
-  const net = await networkById(n.evmNetworkId);
-  if (net.chainId !== n.evmChainId || net.rpcUrls.length !== 1 || net.rpcUrls[0] !== n.evmRpc ||
-      await getChainId(n.evmRpc) !== n.evmChainId) throw new Error('HYDORIA_CHAIN_ID_MISMATCH');
-  await verifiedDomain(n);
-  await requireOwner(n, acc.address);
+  const { net, acc } = await checkHydoriaEvm(n.id, n.evmNetworkId, p.accountIndex);
   const value = parseUnits(p.amount.trim(), HYDO_DECIMALS);
   const data = coreTransferData(acc.address, value);
   const call = { from: acc.address, to: CORE_TRANSFER, data };

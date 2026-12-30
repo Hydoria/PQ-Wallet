@@ -14,7 +14,7 @@ import { getSettings, setSettings, allNetworks } from '@/background/settings';
 import * as wallet from '@/background/wallet';
 import { routeExtra } from '@/background/extra';
 import { resumeSafeExecutions } from '@/background/safe';
-import { resumeHydoria } from '@/background/hydoria';
+import { checkHydoriaEvm, resumeHydoria } from '@/background/hydoria';
 
 export default defineBackground(() => {
   let startup: Promise<void> | undefined;
@@ -50,6 +50,10 @@ export default defineBackground(() => {
     if (['unlock', 'createWallet', 'importWallet', 'importBackup', 'importKeystore',
       'chatSend', 'chatWebDecision', 'chatConsentDecision', 'chatList', 'chatGet', 'approve'].includes(type)) {
       checkTicket(ticket);
+    }
+    if (msg.hydoriaId !== undefined && ['balances', 'maxTransfer', 'proposeTransfer'].includes(type)) {
+      await checkHydoriaEvm(msg.hydoriaId, msg.networkId, Number(msg.accountIndex ?? 0), type === 'proposeTransfer');
+      ctx?.check();
     }
     switch (type) {
       // ---- 钱包状态与生命周期 ----
@@ -112,7 +116,7 @@ export default defineBackground(() => {
       case 'maxTransfer':
         return assets.maxTransfer(Number(msg.accountIndex ?? 0), msg.to, String(msg.networkId));
       case 'balances':
-        return assets.balances(Number(msg.accountIndex ?? 0));
+        return assets.balances(Number(msg.accountIndex ?? 0), msg.hydoriaId ? msg.networkId : undefined);
       case 'addToken':
         return assets.addToken(msg.address);
       case 'removeToken':
