@@ -2,7 +2,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { gatewayAccess } from '@/lib/gateway-access';
 import { call } from '@/lib/client';
-import { DOMAIN_SHORT, HYDO_DECIMALS, isCoreReturn, isFundsOp, sumDomains, type HydoriaDomain, type HydoriaNetwork } from '@/lib/hydoria';
+import { DOMAIN_SHORT, HYDO_DECIMALS, isCoreReturn, isFundsOp, sumDomains, type HydoriaDomain, type HydoriaNetwork, type HydoriaTarget } from '@/lib/hydoria';
 import { NATIVE_REJECT_TEXT } from '@/lib/hydoria-text';
 import type { Execution, HydoriaAction } from '@/lib/types';
 import { decodeSignedEip1559 } from '@/lib/signed-evm';
@@ -135,7 +135,7 @@ function AssetRow({ asset, onRemove }: { asset: AssetBalances; onRemove?: () => 
   );
 }
 
-export function HydoriaAssets({ address, account, sub, net, onNav }: { address: string; account: number; sub?: number; net?: HydoriaNetwork; onNav: (t: string, preset?: Partial<SendPreset>) => void }) {
+export function HydoriaAssets({ address, account, sub, net, onNav }: { address: string; account: number; sub?: HydoriaTarget; net?: HydoriaNetwork; onNav: (t: string, preset?: Partial<SendPreset>) => void }) {
   const ov = useAsync<Overview | undefined>(() => net ? call('hydoriaOverview', { accountIndex: account, sub, networkId: net.id }) : Promise.resolve(undefined), [account, sub, net?.id]);
   useLive(ov.reload, 15000);
   // 读取失败后不沿用旧数据
@@ -190,13 +190,20 @@ export function HydoriaAssets({ address, account, sub, net, onNav }: { address: 
 
 export interface HydoriaSub { index: number; name: string; address: string }
 
-/** 主账户与子账户切换。没有子账户时不显示。 */
-export function HydoriaAccountPicker({ subs, value, onPick }: { subs: HydoriaSub[]; value?: number; onPick: (sub?: number) => void }) {
-  if (!subs.length) return null;
+export interface HydoriaMultisig { address: string; threshold: number; members: string[]; member: boolean }
+
+/** 主账户、子账户与多签账户切换。只有主账户时不显示。 */
+export function HydoriaAccountPicker({ subs, multisigs, value, onPick }: { subs: HydoriaSub[]; multisigs: HydoriaMultisig[]; value?: HydoriaTarget; onPick: (target?: HydoriaTarget) => void }) {
+  const mine = multisigs.filter((m) => m.member);
+  if (!subs.length && !mine.length) return null;
+  const chip = (target: HydoriaTarget | undefined, label: string, title?: string) => (
+    <button key={target ?? 'main'} style={{ padding: '4px 12px' }} className={`chip ${value === target ? 'on' : ''}`} aria-pressed={value === target} data-sub={target ?? 'main'} title={title} onClick={() => onPick(target)}>{label}</button>
+  );
   return (
     <div className="chips" role="group" aria-label={tr('操作账户')} data-testid="hydoria-picker" style={{ marginBottom: 14 }}>
-      <button style={{ padding: '4px 12px' }} className={`chip ${value === undefined ? 'on' : ''}`} aria-pressed={value === undefined} data-sub="main" onClick={() => onPick()}>{tr('主账户')}</button>
-      {subs.map((s) => <button key={s.index} style={{ padding: '4px 12px' }} className={`chip ${value === s.index ? 'on' : ''}`} aria-pressed={value === s.index} data-sub={s.index} title={s.address} onClick={() => onPick(s.index)}>{s.name || tr('子账户 {index}', { index: s.index })}</button>)}
+      {chip(undefined, tr('主账户'))}
+      {subs.map((s) => chip(s.index, s.name || tr('子账户 {index}', { index: s.index }), s.address))}
+      {mine.map((m) => chip(m.address, `${tr('多签')} ${short(m.address)}`, m.address))}
     </div>
   );
 }
@@ -226,7 +233,7 @@ function radioKeys(e: KeyboardEvent<HTMLElement>) {
 }
 
 export function HydoriaSend({ account, sub, address, net, preset, onDraft, onNav }: {
-  account: number; sub?: number; address: string; net?: HydoriaNetwork; preset?: Partial<HydoriaDraft>;
+  account: number; sub?: HydoriaTarget; address: string; net?: HydoriaNetwork; preset?: Partial<HydoriaDraft>;
   onDraft: (draft: HydoriaDraft | undefined) => void;
   onNav: (t: string) => void;
 }) {
@@ -355,7 +362,7 @@ export function HydoriaSend({ account, sub, address, net, preset, onDraft, onNav
         <button className="primary large block" style={{ marginTop: 20 }} disabled={!net || missingRpc || tokenGone || busy || blocked || !amount.trim() || (transfer && !isAddr(to))} data-testid="hydoria-submit" onClick={submit}>{busy ? tr('正在准备…') : tr('在确认窗口核对')}</button>
         {source === 'native' && info && <p className="hint" style={{ textAlign: 'center' }} data-testid="native-gas">{info.maxGas ? tr('最高手续费') + ' ' + formatUnits(BigInt(info.maxGas), 18) + ' HYDO' : tr('Native Gas 策略不可用、已变化或超出钱包上限，请刷新后重试')}</p>}
         <ErrorText error={err} />
-        {sent && <Callout kind="ok" testid="hydoria-msg" title={tr('确认窗口已打开')} action={<button className="small" onClick={() => onNav('hhistory')}>{tr('查看记录')}</button>} />}
+        {sent && <Callout kind="ok" testid="hydoria-msg" title={tr('确认窗口已打开')} action={typeof sub === 'string' ? <button className="small" onClick={() => onNav('haccounts')}>{tr('查看待签请求')}</button> : <button className="small" onClick={() => onNav('hhistory')}>{tr('查看记录')}</button>}>{typeof sub === 'string' && tr('签名后还要把请求发给其他成员，凑够签名才能提交。')}</Callout>}
       </div>
     </div>
   );

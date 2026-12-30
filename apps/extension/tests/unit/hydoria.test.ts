@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatBalance } from '../../lib/units';
 import { isCoreReturn, CORE_TRANSFER, coreTransferData, prepareReturn, decodeIntent, parseHydoriaNetwork, sumDomains } from '../../lib/hydoria';
-import { agentPossessionV1, nextNativeNonceV1, prepareNativeAccountControlV1, prepareNativeLedgerRequestV3, secp256k1SignerV1, subAccountAddressV1 } from '../../vendor/hydoria-sdk/index.js';
+import { agentPossessionV1, nextNativeNonceV1, prepareNativeAccountControlV1, prepareNativeLedgerRequestV3, secp256k1SignerV1, subAccountAddressV1, keyProofV1, prepareAccountMigrationV2, preparePolicyAcceptanceV2 } from '../../vendor/hydoria-sdk/index.js';
 
 const pins = { chainDomain: '11'.repeat(32), protocolDomain: '22'.repeat(32), nativeAsset: '33'.repeat(32) };
 const domain = { evmChainId: 68796901n, chainDomain: pins.chainDomain };
@@ -121,5 +121,18 @@ describe('账户管理意图', () => {
       const p = prepareReturn(move, domain, sub, 5n, { master: A, index: 3 });
       expect(decodeIntent(p.canonicalIntent, move)).toMatchObject({ account: sub, signer: A, sub: { index: 3 } });
     }
+  });
+  it('多签只接受带新成员同意签名的 MSG2，且逐字节规范', async () => {
+    const signers = [8, 9].map((x) => secp256k1SignerV1(new Uint8Array(32).fill(x))).sort((a, b) => (a.address < b.address ? -1 : 1));
+    const multisig = { threshold: 2, members: signers.map((x) => x.address) };
+    const digest = Buffer.from(preparePolicyAcceptanceV2(header, 0n, multisig).signingDigest, 'hex');
+    const proofs = await Promise.all(signers.map((x) => keyProofV1(x, digest)));
+    const v2 = prepareAccountMigrationV2(header, 0n, multisig, proofs, { keys: { account: { allowed: [1] } } }).canonicalIntent;
+    expect(decodeIntent(v2)).toMatchObject({ account: A, signer: A, op: { kind: 'set-multisig', revision: '0', ...multisig } });
+    const at = v2.indexOf(Buffer.from('MSG2').toString('hex'));
+    const put = (byte: number, x: string) => v2.slice(0, at + byte * 2) + x + v2.slice(at + byte * 2 + 2);
+    for (const bad of [put(3, '31'), put(4, '01'), put(13, '03'), put(14, '01'), v2 + '00', v2.slice(0, -2)]) expect(() => decodeIntent(bad)).toThrow();
+    const v1 = prepareNativeAccountControlV1(header, { kind: 'set_multisig', expectedRevision: 0n, multisig } as never).canonicalIntent;
+    expect(() => decodeIntent(v1)).toThrow('HYDORIA_UNSUPPORTED_INTENT');
   });
 });

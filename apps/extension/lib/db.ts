@@ -165,6 +165,8 @@ export const KV = {
   hydoriaNetworks: 'hydoriaNetworks', // HydoriaNetwork[]
   hydoriaSelected: 'hydoriaSelected', // 当前 Hydoria 网络 id
   hydoriaActions: 'hydoriaActions', // HydoriaAction[]（待处理 + 最近 200 条终态）
+  hydoriaMultisigs: 'hydoriaMultisigs', // 用户添加的多签账户 { networkId, address }[]
+  hydoriaCosigns: 'hydoriaCosigns', // CosignRequest[]（48 小时后失效并清除）
 } as const;
 
 export async function kvGet<T>(k: string): Promise<T | undefined> {

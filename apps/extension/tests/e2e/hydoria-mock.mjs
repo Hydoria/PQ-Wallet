@@ -31,6 +31,8 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
     /** 主账户 → Map<序号, 名称>；账户 → Map<槽位, 代理> */
     subs: new Map(),
     agents: new Map(),
+    /** 账户 → { revision, threshold, members } */
+    multisigs: new Map(),
     actions: new Map(),
     submissions: [],
     /** 设为某个拒绝码时，下一次提交被拒绝 */
@@ -62,6 +64,8 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
       Buffer.concat([Buffer.from('NGP1'), u64(4), u64(1), u64(0), u64(1000)]).toString('hex');
     if (tag === 'ACQ1' && key.length === 24) {
       const sub = subOf(addr(key.subarray(4)));
+      const ms = state.multisigs.get(addr(key.subarray(4)));
+      if (ms && state.mode === undefined) return Buffer.concat([Buffer.from('ACQ1'), Buffer.from([0]), u64(ms.revision), Buffer.alloc(21)]).toString('hex');
       if (state.mode !== undefined || !sub) return state.mode ?? null;
       return Buffer.concat([Buffer.from('ACQ1'), Buffer.from([0]), u64(0), Buffer.from([1]), raw(sub.master)]).toString('hex');
     }
@@ -72,7 +76,7 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
       for (const i of state.subs.get(acct)?.keys() ?? []) bits |= 1 << i;
       const w = Buffer.alloc(4);
       w.writeUInt32BE(bits >>> 0);
-      return Buffer.concat([Buffer.from('ACV1'), Buffer.from([0, state.agents.get(acct)?.size ?? 0]), u64(0), Buffer.from([0]),
+      return Buffer.concat([Buffer.from('ACV1'), Buffer.from([0, state.agents.get(acct)?.size ?? 0]), u64(state.multisigs.get(acct)?.revision ?? 0), state.multisigs.has(acct) ? Buffer.concat([Buffer.from([1]), sdk.encodeMultisigV1(state.multisigs.get(acct))]) : Buffer.from([0]),
         sub ? Buffer.concat([Buffer.from([1]), raw(sub.master), Buffer.from([sub.index]), name32(sub.name)]) : bits ? Buffer.concat([Buffer.from([2]), w]) : Buffer.alloc(0)]).toString('hex');
     }
     if (tag === 'SGV1') {
@@ -95,14 +99,22 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
     return null;
   }
 
+  /** 多签账户只认成员签名，单钥账户只认自己的签名（intent_auth.rs verify_signer_v1）。 */
+  function authorized(i) {
+    const ms = state.multisigs.get(i.account);
+    if (!ms) return i.proof.kind === 'key' && (i.signer === i.account || subOf(i.account)?.master === i.signer);
+    if (i.proof.kind !== 'multisig') return false;
+    try { sdk.verifyMultisigProofsV1(ms, sdk.actionDigestV1(domain, { ...i, payload: Buffer.from(i.canonicalIntent, 'hex') }), i.proof.proofs); return true; } catch { return false; }
+  }
+
   function execute(frameHex) {
-    const i = sdk.inspectSignedNativeIntentV2(frameHex, 2048, domain); // 核对链与签名
+    const i = sdk.inspectSignedNativeIntentV2(frameHex, 16384, domain); // 核对链与签名
     if (i.body.kind !== 'kernel-control') return { rejected: 5 };
     if (i.gas?.policyRevision !== 4n || i.gas.maximumUnits < 1n) return { rejected: 5 };
     const acct = i.account;
     const rev = state.revisions.get(acct) ?? 0n;
     if (i.body.expectedRevision !== undefined && i.body.expectedRevision !== rev) return { rejected: 4 };
-    if (i.signer !== acct && subOf(acct)?.master !== i.signer) return { refuse: 'bad_signature' };
+    if (!authorized(i)) return { refuse: 'bad_signature' };
     const used = state.nonces.get(i.signer) ?? []; // 序号窗口按签名者计，主账户与子账户共用
     if (used.includes(i.nonce)) return { refuse: 'nonce_used' };
     const p = Buffer.from(i.body.payload, 'hex');
@@ -114,6 +126,16 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
     if (i.body.controlKind === 14 && tag === 'SUB1' && i.signer === acct) {
       amount = 0n;
       apply = () => state.subs.set(acct, new Map(state.subs.get(acct)).set(p[4], p.subarray(5).toString().replace(/\0+$/, '')));
+    } else if (i.body.controlKind === 4 && i.body.controlVersion === 2 && tag === 'MSG2') {
+      const { multisig, next } = sdk.decodeMultisigV1(p, 13);
+      const revision = p.readBigUInt64BE(5);
+      if (revision !== BigInt(state.multisigs.get(acct)?.revision ?? 0) || subOf(acct)) return { rejected: 4 };
+      const proofs = [];
+      for (let at = next; at < p.length;) { const r = sdk.decodeKeyProofV1(p, at); proofs.push(r.proof); at = r.next; }
+      const { signingDigest } = sdk.preparePolicyAcceptanceV2({ domain, account: acct, nonce: i.nonce }, revision, multisig);
+      try { sdk.verifyMultisigProofsV1(multisig, Buffer.from(signingDigest, 'hex'), proofs); } catch { return { refuse: 'bad_signature' }; }
+      amount = 0n;
+      apply = () => state.multisigs.set(acct, { ...multisig, revision: Number(revision) + 1 });
     } else if (i.body.controlKind === 1 && tag === 'AGA1') {
       const approval = { slot: p[4], name: p.subarray(5, 37).toString().replace(/\0+$/, ''), key: { scheme: 'secp256k1', key: p.subarray(38, 71).toString('hex') }, expiresMs: p.readBigUInt64BE(71) };
       const old = mine.get(p[4]);
@@ -242,7 +264,7 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
           const decoded = lane === 'spot' ? sdk.decodeNativeSpotActionV3(unsigned) : sdk.decodePerpLaneFrameV2(unsigned);
           const op = lane === 'spot' ? decoded.ops[0] : decoded;
           const used = state.nonces.get(i.signer) ?? [];
-          if (body.at(-1) !== 0 || (i.signer !== decoded.account && subOf(decoded.account)?.master !== i.signer) || i.nonce !== decoded.nonce || used.includes(i.nonce)
+          if (body.at(-1) !== 0 || !authorized(i) || i.account !== decoded.account || i.nonce !== decoded.nonce || used.includes(i.nonce)
               || op.to !== 'native' || op.asset !== pins.nativeAsset || op.amount > bal(lane, i.account)) throw Error('invalid return');
           add(lane, i.account, -op.amount);
           add('native', i.account, op.amount);

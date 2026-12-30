@@ -51,7 +51,7 @@ export const ALLOWED: Record<CallerKind, ReadonlySet<string>> = {
     'safeList', 'safeStatus', 'safeReviewReceipt', 'safeResumeBroadcast', 'reviewConflict', 'safeServiceSync', 'safeMemberExport', 'safeParseMember', 'safeRecoveryMember', 'safeLocalTestMember', 'safePrepare', 'safeDeploy', 'safePropose', 'safeSign',
     'safeExport', 'safeImport', 'safeExecute', 'safeManage', 'safeForget', 'safeReject', 'safeExportVault', 'safeBackupDone',
     'hydoriaNetworks', 'hydoriaAddNetwork', 'hydoriaRemoveNetwork', 'hydoriaSelect', 'hydoriaProbe', 'hydoriaOverview', 'hydoriaPropose', 'hydoriaHistory',
-    'hydoriaSubs', 'hydoriaAgents', 'hydoriaManage',
+    'hydoriaSubs', 'hydoriaAgents', 'hydoriaManage', 'hydoriaMultisigs', 'hydoriaCosign',
   ]),
   // 弹窗：日常操作（解锁、切换、查看、发起转账）。批准仍只在确认窗口。
   // 不给：创建导入、助记词、备份导入导出、清除数据、改密码、改设置、加网络、账户增改、收款人增删、网站连接、

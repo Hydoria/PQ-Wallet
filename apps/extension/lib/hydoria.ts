@@ -1,6 +1,6 @@
 // Hydoria 公链接入：网络配置、待签意图的独立解码（后台与确认窗口共用）。
 // 编码、EIP-712 待签数据与 NUP7 组装用内置的 Hydoria SDK（vendor/hydoria-sdk，原样复制，不修改）。
-import { PROTOCOL_ADDRESSES, encodeApproveAgentV1, encodeSetSubAccountV1, isProtocolAddress, schemeKeyAddressV1, subAccountAddressV1, prepareSpotOwnerFrameV1, preparePerpLanePolicyV2, PERP_POLICY_AGENT, type SigningDomainV1, inspectNativeIntentV2, type InspectedNativeIntentV2 } from '../vendor/hydoria-sdk/index.js';
+import { PROTOCOL_ADDRESSES, encodeApproveAgentV1, encodeSetSubAccountV1, isProtocolAddress, schemeKeyAddressV1, subAccountAddressV1, prepareSpotOwnerFrameV1, preparePerpLanePolicyV2, PERP_POLICY_AGENT, type SigningDomainV1, canonicalMultisigV1, decodeKeyProofV1, encodeMultisigV1, inspectNativeIntentV2, type InspectedNativeIntentV2 } from '../vendor/hydoria-sdk/index.js';
 import { lazyTr, trKey } from '@/lib/i18n';
 
 /** HYDO 精度（crates/protocol/hydoria.rs：HYDO_DECIMALS = 18）。 */
@@ -128,7 +128,27 @@ export type HydoriaManageOp =
   | { kind: 'set-sub-account'; index: number; name: string }
   | { kind: 'approve-agent'; slot: number; name: string; agent: string; expiresMs: string }
   | { kind: 'revoke-agent'; slot: number }
-  | { kind: 'revoke-all-agents' };
+  | { kind: 'revoke-all-agents' }
+  | { kind: 'set-multisig'; revision: string; threshold: number; members: string[] };
+
+/** 操作对象：子账户序号，或多签账户地址；不给时是当前账户自己。 */
+export type HydoriaTarget = number | string;
+
+/** 新成员同意加入多签时签的内容（AcceptPolicy）。 */
+export interface MultisigPolicy { account: string; nonce: string; revision: string; threshold: number; members: string[] }
+
+/** 待联合签名的请求。id 是待签摘要；action 签的是原生意图，policy 签的是成员同意。 */
+export interface CosignRequest {
+  id: string;
+  networkId: string;
+  chainDomain: string;
+  account: string;
+  intent?: string;
+  move?: { from: 'spot' | 'perp'; amount: string };
+  policy?: MultisigPolicy;
+  /** 成员签名（SDK 编码的 KeyProof，十六进制），已核对过签名与成员身份 */
+  proofs: string[];
+}
 
 export type HydoriaFundsOp =
   | { kind: 'return'; from: 'spot' | 'perp'; to: 'native'; amount: string; asset: string }
@@ -161,12 +181,25 @@ const be = (b: Uint8Array) => b.reduce((a, x) => (a << 8n) | BigInt(x), 0n);
 const ascii = (b: Uint8Array) => String.fromCharCode(...b);
 
 /** 账户管理控制（SUB1、AGA1、AGR1、全部撤销）。重新编码后必须与原文逐字节一致。 */
-function decodeManage(kind: number, p: Uint8Array, sub: boolean): HydoriaManageOp | undefined {
+function decodeManage(kind: number, version: number, p: Uint8Array, sub: boolean): HydoriaManageOp | undefined {
   const tag = ascii(p.subarray(0, 4));
   const text = (b: Uint8Array) => new TextDecoder('utf-8', { fatal: true }).decode(b.subarray(0, b.indexOf(0) < 0 ? b.length : b.indexOf(0)));
   const same = (b: Uint8Array) => {
     if (hex(b) !== hex(p)) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
   };
+  // 只签带新成员同意签名的 MSG2。MSG1 不证明新成员持有私钥，填错地址会永久锁死账户，钱包不支持。
+  // MSG2 ‖ 签名数 ‖ 修订 u64 ‖ 门限 ‖ 成员数 ‖ 成员 20×n ‖ 同意签名
+  if (kind === 4 && version === 2 && tag === 'MSG2' && !sub && p.length > 15) {
+    const end = 15 + 20 * p[14]!;
+    const members = Array.from({ length: p[14]! }, (_, i) => '0x' + hex(p.subarray(15 + 20 * i, 35 + 20 * i)));
+    const multisig = canonicalMultisigV1({ threshold: p[13]!, members });
+    if (hex(encodeMultisigV1(multisig)) !== hex(p.subarray(13, end)) || p[4]! < multisig.threshold || p[4]! > members.length) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
+    let at = end;
+    for (let i = 0; i < p[4]!; i++) at = decodeKeyProofV1(p, at).next;
+    if (at !== p.length) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
+    return { kind: 'set-multisig', revision: be(p.subarray(5, 13)).toString(), threshold: multisig.threshold, members };
+  }
+  if (version !== 1) return undefined;
   if (kind === 14 && tag === 'SUB1' && p.length === 4 + 1 + 32 && !sub) {
     const op = { kind: 'set-sub-account' as const, index: p[4]!, name: text(p.subarray(5)) };
     same(encodeSetSubAccountV1(op.index, op.name));
@@ -201,7 +234,7 @@ export function decodeIntent(canonicalIntent: string, move?: ReturnMove): Decode
   const p = bytes(b.payload);
   const tag = ascii(p.subarray(0, 4));
   let op: HydoriaOp;
-  const manage = decodeManage(b.controlKind, p, !!link);
+  const manage = decodeManage(b.controlKind, b.controlVersion, p, !!link);
   if (manage) op = manage;
   else if (b.controlKind === 6 && tag === 'GLT4' && p.length === 4 + 32 + 20 + 16 + 1 && p[p.length - 1] === 3) {
     op = { kind: 'ledger-transfer', asset: hex(p.subarray(4, 36)), recipient: '0x' + hex(p.subarray(36, 56)), amount: be(p.subarray(56, 72)).toString() };

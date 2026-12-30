@@ -1,0 +1,282 @@
+// Hydoria 多签端到端：三个独立浏览器配置（三个钱包），成员之间只靠复制文本交换签名；模拟网关按节点规则核对。
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ACC0, ACC1, MNEMONIC, PASSWORD, launch, nextConfirm } from './harness.mjs';
+import { startHydoriaMock } from './hydoria-mock.mjs';
+import * as sdk from '../../vendor/hydoria-sdk/index.js';
+
+const E18 = 10n ** 18n;
+const tid = (id) => `[data-testid="${id}"]`;
+const M = ACC0.toLowerCase(); // 改为多签的账户
+const A = ACC1.toLowerCase();
+const PHRASES = [MNEMONIC, 'legal winner thank year wave sausage worth useful legal winner thank yellow', 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above'];
+const wallets = [];
+let gw;
+
+before(async () => { gw = await startHydoriaMock({ funded: { [M]: 100n * E18 } }); });
+after(async () => {
+  for (const w of wallets) { await w.ctx.close(); rmSync(w.dir, { recursive: true, force: true }); }
+  gw?.stop();
+});
+
+async function waitFor(fn, ms = 20_000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await fn()) return;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error('等待超时');
+}
+
+async function open(phrase) {
+  const dir = mkdtempSync(join(tmpdir(), 'pqw-ms-'));
+  const { ctx, extId } = await launch(dir);
+  const page = await ctx.newPage();
+  const w = { dir, ctx, extId, page };
+  wallets.push(w);
+  await page.goto(`chrome-extension://${extId}/wallet.html`);
+  await page.click(tid('go-import'));
+  await page.fill(tid('phrase'), phrase);
+  await page.fill(tid('pw'), PASSWORD);
+  await page.fill(tid('pw2'), PASSWORD);
+  await page.click(tid('import'));
+  await page.click(tid('skip-auth'));
+  await page.click(tid('start-testnet'));
+  await page.waitForSelector(tid('tab-assets'));
+  const r = await page.evaluate((config) => chrome.runtime.sendMessage({ type: 'hydoriaAddNetwork', config }), gw.config({ evmRpc: undefined }));
+  assert.equal(r.error, undefined);
+  if (phrase === MNEMONIC) await page.evaluate(() => chrome.runtime.sendMessage({ type: 'addAccount' }));
+  await page.reload();
+  await page.click(tid('network'));
+  await page.click(`[data-net="hyd:hydoria:${gw.pins.evmChainId}"]`);
+  await page.click(tid('tab-hreceive'));
+  w.address = (await page.textContent(tid('receive-address'))).toLowerCase();
+  await page.click(tid('tab-haccounts'));
+  await page.waitForSelector(tid('hydoria-multisig'));
+  return w;
+}
+
+async function approve(page, check) {
+  await page.bringToFront();
+  await page.waitForSelector(tid('risk-level'));
+  if (check) await check(page);
+  for (const cb of await page.$$('[data-testid^="ack-"]')) await cb.check();
+  const tail = await page.$(tid('tail-input'));
+  if (tail) await tail.fill(ACC1.slice(-4));
+  await page.waitForSelector(`${tid('approve')}:not([disabled])`, { timeout: 15_000 });
+  await page.click(tid('approve'));
+  const pw = await page.waitForSelector(tid('confirm-password'), { timeout: 4_000 }).catch(() => null);
+  if (pw) {
+    await pw.fill(PASSWORD);
+    await page.click(tid('approve'));
+  }
+  await page.waitForSelector(`${tid('result')}, ${tid('error')}`, { timeout: 30_000 });
+  const err = await page.$(tid('error'));
+  if (err) throw new Error(`确认失败：${await err.textContent()}`);
+}
+
+const send = (w, m) => w.page.evaluate((x) => chrome.runtime.sendMessage({ type: 'hydoriaCosign', ...x }), m);
+async function click(w, sel) { await w.page.bringToFront(); await w.page.click(sel); }
+async function sign(w, check) {
+  await w.page.bringToFront();
+  await w.page.waitForSelector(tid('cs-sign'));
+  await approve(await nextConfirm(w.ctx, () => w.page.click(tid('cs-sign')), w.page), check);
+  await w.page.bringToFront();
+}
+/** from 的最新请求文本 → to 用界面导入 */
+async function pass(from, to) {
+  await from.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await click(from, tid('cs-copy'));
+  const text = await from.page.evaluate(() => navigator.clipboard.readText());
+  await importText(to, text);
+  await to.page.waitForSelector(tid('ms-dialog'), { state: 'detached' });
+  return text;
+}
+async function importText(w, text) {
+  await click(w, tid('cs-import'));
+  await w.page.fill(tid('ms-text'), text);
+  await w.page.click(tid('ms-ok'));
+}
+async function refused(w, text, re) {
+  await importText(w, text);
+  const alert = await w.page.waitForSelector(`${tid('ms-dialog')} [role="alert"]`);
+  assert.match(await alert.textContent(), re);
+  await w.page.keyboard.press('Escape');
+}
+const signedCount = (w, n) => w.page.waitForSelector(`[data-cs][data-signed="${n}"]`, { timeout: 15_000 }).catch(async (e) => { throw new Error(`${e.message}\n${await w.page.innerText(tid('hydoria-multisig'))}\n${JSON.stringify(await send(w, { action: 'list' })).slice(0, 900)}`); });
+
+let O, B, C;
+test('M1 单钥账户改为 2/3 多签：新成员同意后才能提交，高风险须勾选', async () => {
+  [O, B, C] = [await open(PHRASES[0]), await open(PHRASES[1]), await open(PHRASES[2])];
+  assert.equal(O.address, M);
+  await click(O, tid('ms-setup'));
+  await O.page.fill(tid('ms-members'), [A, B.address, C.address].join('\n'));
+  await O.page.fill(tid('ms-threshold'), '2');
+  assert.ok(await O.page.isDisabled(tid('ms-ok')));
+  await O.page.check(tid('ms-ack'));
+  if (process.env.SHOTS) await O.page.screenshot({ path: `${process.env.SHOTS}/ms-setup.png` });
+  await O.page.click(tid('ms-ok'));
+  await sign(O, async (p) => assert.match(await p.textContent(tid('hydoria-manage')), /2\/3/));
+  await signedCount(O, 1);
+  assert.equal(await O.page.locator(tid('cs-submit')).count(), 0);
+  await pass(O, B);
+  await sign(B, async (p) => {
+    assert.match(await p.textContent(tid('action')), /同意成为多签成员/);
+    if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/ms-accept.png` });
+  });
+  await signedCount(B, 2);
+  assert.equal(await B.page.locator(tid('cs-submit')).count(), 0); // B 不控制这个账户，不能代为提交
+  await pass(B, O);
+  await signedCount(O, 2);
+  assert.equal(gw.state.multisigs.size, 0);
+  await approve(await nextConfirm(O.ctx, () => O.page.click(tid('cs-submit')), O.page), async (p) => {
+    assert.ok(await p.locator('[data-testid^="ack-"]').count());
+    if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/ms-convert.png` });
+  });
+  await waitFor(() => gw.state.multisigs.get(M)?.revision === 1);
+  assert.deepEqual(gw.state.multisigs.get(M).members, [A, B.address, C.address].sort());
+  await O.page.bringToFront();
+  await O.page.waitForSelector(`[data-ms="${M}"]`);
+  await waitFor(async () => (await O.page.locator('[data-cs]').count()) === 0); // 序号已用，请求自动清除
+});
+
+let transfer;
+test('M2 2/3 转账：O 发起，C 导入后签名并提交；一个签名不能提交', async () => {
+  await click(O, `[data-ms="${M}"] ${tid('ms-switch')}`);
+  await O.page.click(tid('tab-hsend'));
+  await O.page.fill(tid('hydoria-to'), ACC1);
+  await O.page.fill(tid('hydoria-amount'), '2');
+  await approve(await nextConfirm(O.ctx, () => O.page.click(tid('hydoria-submit')), O.page), async (p) => assert.match(await p.textContent(tid('hydoria-sub')), /多签账户/));
+  await click(O, tid('tab-haccounts'));
+  await signedCount(O, 1);
+  assert.equal(await O.page.locator(tid('cs-submit')).count(), 0);
+  const early = await send(O, { action: 'submit', id: await O.page.getAttribute('[data-cs]', 'data-cs') });
+  assert.match(JSON.stringify(early), /HYDORIA_COSIGN_MORE/);
+  transfer = await pass(O, C);
+  await sign(C);
+  await signedCount(C, 2);
+  if (process.env.SHOTS) {
+    await C.page.setViewportSize({ width: 1280, height: 960 });
+    await C.page.screenshot({ path: `${process.env.SHOTS}/ms-requests.png` });
+  }
+  assert.equal(gw.balance('native', A), 0n);
+  await C.page.click(tid('cs-submit'));
+  await waitFor(() => gw.balance('native', A) === 2n * E18);
+  const { inspected } = gw.state.submissions.at(-1);
+  assert.equal(inspected.signer, M);
+  assert.equal(inspected.proof.proofs.length, 2);
+  await waitFor(async () => (await C.page.locator('[data-cs]').count()) === 0);
+});
+
+test('M3 导入时拒绝重复成员、非成员、改动、错链和过期请求', async () => {
+  await refused(B, transfer, /不能再用/); // 已执行，账本版本已变
+  await refused(B, 'hello', /不是有效/);
+  // 新请求作为改动的底稿
+  await O.page.click(tid('tab-hsend'));
+  await O.page.fill(tid('hydoria-to'), ACC1);
+  await O.page.fill(tid('hydoria-amount'), '1');
+  await approve(await nextConfirm(O.ctx, () => O.page.click(tid('hydoria-submit')), O.page));
+  await click(O, tid('tab-haccounts'));
+  await signedCount(O, 1);
+  await O.page.click(tid('cs-copy'));
+  const good = JSON.parse(await O.page.evaluate(() => navigator.clipboard.readText()));
+  const domain = { evmChainId: BigInt(gw.pins.evmChainId), chainDomain: gw.pins.chainDomain };
+  const i = sdk.inspectNativeIntentV2(good.intent, 4096);
+  const digest = sdk.actionDigestV1(domain, { ...i, payload: Buffer.from(good.intent, 'hex') });
+  const outsider = sdk.secp256k1SignerV1(new Uint8Array(32).fill(9));
+  const proof = Buffer.from(sdk.encodeKeyProofV1(await sdk.keyProofV1(outsider, digest))).toString('hex');
+  await refused(B, JSON.stringify({ ...good, proofs: [proof] }), /不是成员/);
+  await refused(B, JSON.stringify({ ...good, proofs: [good.proofs[0].slice(0, -2) + (good.proofs[0].endsWith('00') ? '01' : '00')] }), /无效签名/);
+  await refused(B, JSON.stringify({ ...good, intent: good.intent.slice(0, -2) + (good.intent.endsWith('00') ? '01' : '00') }), /./);
+  await refused(B, JSON.stringify({ ...good, chainDomain: 'ab'.repeat(32) }), /另一条链/);
+  const policy = { account: M, nonce: String(Date.now() - 3 * 86_400_000), revision: '1', threshold: 1, members: [B.address] };
+  await refused(B, JSON.stringify({ hydoriaCosign: 1, chainDomain: gw.pins.chainDomain, account: M, policy, proofs: [] }), /已过期/);
+  await refused(B, JSON.stringify({ hydoriaCosign: 1, chainDomain: gw.pins.chainDomain, account: M, policy: { ...policy, nonce: String(Date.now()), members: [M] }, proofs: [] }), /不能包含多签账户自己/);
+  assert.equal(await B.page.locator('[data-cs][data-kind="action"]').count(), 0);
+  // 同一签名重复导入只算一个
+  await importText(B, JSON.stringify({ ...good, proofs: [good.proofs[0], good.proofs[0]] }));
+  await signedCount(B, 1);
+  await importText(B, JSON.stringify(good));
+  await B.page.waitForSelector(tid('ms-dialog'), { state: 'detached' });
+  await signedCount(B, 1);
+  for (const w of [O, B]) for (let k = await w.page.locator(tid('cs-remove')).count(); k > 0; k--) { await click(w, tid('cs-remove')); await waitFor(async () => (await w.page.locator(tid('cs-remove')).count()) < k); }
+});
+
+test('M4 多签账户划到 Spot 再划回、撤销代理', async () => {
+  const joint = async (start) => {
+    await start();
+    await click(O, tid('tab-haccounts'));
+    await signedCount(O, 1);
+    await pass(O, B);
+    await sign(B);
+    await signedCount(B, 2);
+    await B.page.click(tid('cs-submit'));
+  };
+  const move = (from, amount) => joint(async () => {
+    await click(O, tid('tab-hsend'));
+    await O.page.click(tid('hydoria-op-move'));
+    assert.equal(await O.page.locator(`${tid('hydoria-from')} option[value="evm"]`).count(), 0);
+    if (from !== 'native') await O.page.selectOption(tid('hydoria-from'), from);
+    await O.page.fill(tid('hydoria-amount'), amount);
+    await approve(await nextConfirm(O.ctx, () => O.page.click(tid('hydoria-submit')), O.page));
+  });
+  const gone = () => Promise.all([O, B].map((w) => waitFor(async () => (await w.page.locator('[data-cs]').count()) === 0)));
+  await move('native', '3');
+  await waitFor(() => gw.balance('spot', M) === 3n * E18);
+  await gone();
+  await move('spot', '1');
+  await waitFor(() => gw.balance('spot', M) === 2n * E18);
+  await gone();
+  gw.state.agents.set(M, new Map([[0, { name: 'bot', key: sdk.secp256k1SignerV1(new Uint8Array(32).fill(5)).key.key, approvedMs: 1n, expiresMs: BigInt(Date.now() + 86_400_000), revokedMs: 0n }]]));
+  await joint(async () => {
+    assert.equal(await O.page.locator(tid('agent-new')).count(), 0);
+    await O.page.reload();
+    await O.page.click(tid('tab-haccounts'));
+    await click(O, `[data-ms="${M}"] ${tid('ms-switch')}`);
+    await O.page.click(tid('tab-haccounts'));
+    await O.page.waitForSelector(tid('agent-revoke'));
+    await approve(await nextConfirm(O.ctx, () => O.page.click(tid('agent-revoke')), O.page));
+  });
+  await waitFor(() => gw.state.agents.get(M).get(0).revokedMs > 0n);
+  await gone();
+});
+
+test('M5 修改成员：新成员同意，再由现任成员联合签名', async () => {
+  await click(O, tid('ms-setup'));
+  await O.page.fill(tid('ms-members'), [A, B.address].join('\n'));
+  await O.page.fill(tid('ms-threshold'), '1');
+  await O.page.click(tid('ms-ok'));
+  await sign(O);
+  // 达到新门限后生成更改请求，并由现任成员先签
+  await O.page.waitForSelector('[data-kind="policy"][data-signed="1"]');
+  await approve(await nextConfirm(O.ctx, () => O.page.click(tid('cs-submit')), O.page), async (p) => assert.match(await p.textContent(tid('hydoria-manage')), /1\/2/));
+  await O.page.bringToFront();
+  await O.page.waitForSelector('[data-kind="action"][data-signed="1"]');
+  assert.equal(await O.page.locator(tid('cs-submit')).count(), 0); // 旧门限 2
+  await pass(O, C);
+  await sign(C, async (p) => assert.ok(await p.locator('[data-testid^="ack-"]').count())); // C 被移出，提示本钱包不再是成员
+  await signedCount(C, 2);
+  await C.page.click(tid('cs-submit'));
+  await waitFor(() => gw.state.multisigs.get(M).revision === 2);
+  assert.equal(gw.state.multisigs.get(M).threshold, 1);
+});
+
+test('M6 弹窗不能发起多签操作，单钥路径不能动用多签账户；英文界面没有遗漏', async () => {
+  const popup = await O.ctx.newPage();
+  await popup.goto(`chrome-extension://${O.extId}/popup.html`);
+  for (const type of ['hydoriaCosign', 'hydoriaMultisigs']) {
+    const r = await popup.evaluate((t) => chrome.runtime.sendMessage({ type: t, action: 'list' }), type);
+    assert.ok(r.error, JSON.stringify(r));
+  }
+  await popup.close();
+  const r = await O.page.evaluate((to) => chrome.runtime.sendMessage({ type: 'hydoriaPropose', accountIndex: 0, op: 'transfer', to, amount: '1' }), ACC1);
+  assert.match(JSON.stringify(r), /HYDORIA_OWNER_REQUIRED/);
+  await O.page.evaluate(() => chrome.runtime.sendMessage({ type: 'setSettings', patch: { language: 'en' } }));
+  await O.page.reload();
+  await O.page.click(tid('tab-haccounts'));
+  await O.page.waitForSelector(`[data-ms="${M}"]`);
+  assert.doesNotMatch(await O.page.innerText(tid('hydoria-accounts')), /[一-鿿]/);
+});

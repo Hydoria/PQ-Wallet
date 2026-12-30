@@ -28,7 +28,7 @@ describe('弹窗权限', () => {
       'btcExportPsbt', 'btcImportPsbt', 'btcBroadcast', 'btcReadSigned',
       'safePrepare', 'safeDeploy', 'safePropose', 'safeSign', 'safeExecute', 'safeManage', 'safeImport', 'safeExport', 'safeForget', 'safeReject',
       'safeExportVault', 'safeBackupDone', 'safeMemberExport', 'safeRecoveryMember',
-      'hydoriaAddNetwork', 'hydoriaRemoveNetwork', 'hydoriaAgents', 'hydoriaManage',
+      'hydoriaAddNetwork', 'hydoriaRemoveNetwork', 'hydoriaAgents', 'hydoriaManage', 'hydoriaMultisigs', 'hydoriaCosign',
       'chatDelete', 'chatClearAll', 'pageSave', 'pageList', 'pageGet', 'pageDelete', 'pageAction', 'pageData',
     ];
     for (const t of never) expect(ALLOWED.popup.has(t), t).toBe(false);

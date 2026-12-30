@@ -25,7 +25,7 @@ import { sanitizeText } from '@/lib/text-safety';
 import type { Account, Execution, HydoriaPlan, Network, Plan, Recipient, RiskFinding, RiskLevel, SafeOwnerPlan, Token, Vault } from '@/lib/types';
 import { formatUnits } from '@/lib/units';
 import { isCoreReturn, DOMAIN_LABEL, HYDO_DECIMALS, decodeIntent, isFundsOp, opAmount, type DecodedIntent, type HydoriaNetwork } from '@/lib/hydoria';
-import { nativeIntentTypedDataV2 } from '@/vendor/hydoria-sdk/index.js';
+import { nativeIntentTypedDataV2, preparePolicyAcceptanceV2 } from '@/vendor/hydoria-sdk/index.js';
 import { Address, describeError } from '@/ui/components';
 import { assertWithDigest } from '@/ui/webauthn';
 import { locale, tr } from '@/lib/i18n';
@@ -262,6 +262,24 @@ async function buildHydoriaView(plan: HydoriaPlan, accounts: Account[], ctx: Add
   if (!net || net.evmChainId !== plan.chainId || net.chainDomain !== plan.hydoria.chainDomain) findings.push({ code: 'UNKNOWN_NETWORK', level: 'blocked', message: tr('Hydoria 网络与本机保存的链身份不一致') });
   const own = accounts.find((a) => a.index === plan.accountIndex);
   const v: View = { plan, digestOk, fingerprint: core.digest_fingerprint(digest), findings, level: 'standard', recipients: ctx.recipientsList, hydoria: { net } };
+  const cosign = plan.hydoria.mode === 'cosign';
+  if (plan.hydoria.policy && net) {
+    // 同意加入多签：用本机保存的链身份重建 AcceptPolicy，必须与待签数据逐字节相同
+    const p = plan.hydoria.policy;
+    let ok = false;
+    try {
+      const x = preparePolicyAcceptanceV2({ domain: { evmChainId: BigInt(net.evmChainId), chainDomain: net.chainDomain }, account: p.account, nonce: BigInt(p.nonce) }, BigInt(p.revision), { threshold: p.threshold, members: p.members });
+      const text = new TextDecoder().decode(hexToBytes(plan.payload));
+      ok = cosign && text === JSON.stringify(x.typedData) && x.signingDigest === plan.hydoria.signingDigest &&
+        String(JSON.parse(core.eip712_info(text)).signingHash).replace(/^0x/, '') === x.signingDigest;
+    } catch { ok = false; }
+    if (!ok) findings.push({ code: 'HYDORIA_BINDING', level: 'blocked', message: tr('待签数据与解码出的操作不一致，内容可能被篡改') });
+    if (!own || own.address.toLowerCase() !== plan.from.toLowerCase() || !p.members.includes(own.address.toLowerCase()))
+      findings.push({ code: 'ACCOUNT_MISMATCH', level: 'blocked', message: tr('签名账户与钱包记录不一致') });
+    if (Math.floor(Date.now() / 1000) >= plan.expiresAt) findings.push({ code: 'PLAN_EXPIRED', level: 'blocked', message: tr('签名计划已过期') });
+    v.level = maxLevel(findings);
+    return v;
+  }
   let decoded: DecodedIntent | undefined;
   try {
     decoded = decodeIntent(plan.hydoria.canonicalIntent, plan.hydoria.returnMove);
@@ -270,7 +288,8 @@ async function buildHydoriaView(plan: HydoriaPlan, accounts: Account[], ctx: Add
     findings.push({ code: 'UNDECODABLE', level: 'blocked', message: tr('钱包不认识这种 Hydoria 操作，不能签名') });
   }
   if (decoded && net) {
-    if (!own || decoded.signer !== own.address.toLowerCase() || own.address.toLowerCase() !== plan.from.toLowerCase())
+    // 联合签名时，请求的签名者是多签账户，本机账户是它的成员
+    if (!own || (cosign ? decoded.signer !== decoded.account || decoded.account === own.address.toLowerCase() : decoded.signer !== own.address.toLowerCase()) || own.address.toLowerCase() !== plan.from.toLowerCase())
       findings.push({ code: 'ACCOUNT_MISMATCH', level: 'blocked', message: tr('签名账户与钱包记录不一致') });
     if (decoded.op.kind !== 'return' && (!decoded.gas || !plan.hydoria.gasPrice))
       findings.push({ code: 'HYDORIA_GAS_POLICY', level: 'blocked', message: tr('Native Gas 策略不可用、已变化或超出钱包上限，请刷新后重试') });
@@ -305,14 +324,41 @@ async function buildHydoriaView(plan: HydoriaPlan, accounts: Account[], ctx: Add
   }
   if (decoded && plan.hydoria.balanceBefore !== undefined && BigInt(plan.hydoria.balanceBefore) < opAmount(decoded.op))
     findings.push({ code: 'HYDORIA_INSUFFICIENT', level: 'elevated', message: tr('来源资金域余额不足') });
+  if (decoded?.op.kind === 'set-multisig') {
+    const { members } = decoded.op;
+    if (!cosign) findings.push({ code: 'HYDORIA_MULTISIG', level: 'high', message: tr('改为多签后不能变回单钥账户，普通 EVM 交易也会停用。已有代理仍然有效。同一地址在其他链上仍由原私钥控制') });
+    if (!accounts.some((a) => members.includes(a.address.toLowerCase()))) findings.push({ code: 'HYDORIA_MULTISIG_OUT', level: 'high', message: tr('新成员里没有本钱包的账户，生效后本钱包不能再为它签名') });
+  }
   if (net?.kind === 'mainnet') findings.push({ code: 'HYDORIA_MAINNET', level: 'elevated', message: tr('这是 Hydoria 主网，资产有真实价值，提交后不可撤销') });
   if (Math.floor(Date.now() / 1000) >= plan.expiresAt) findings.push({ code: 'PLAN_EXPIRED', level: 'blocked', message: tr('签名计划已过期') });
   v.level = maxLevel(findings);
   return v;
 }
 
+const Members = ({ threshold, members }: { threshold: number; members: string[] }) => (
+  <>
+    <dt>{tr('多签规则')}</dt>
+    <dd data-testid="hydoria-manage"><b>{tr('{m}/{n}：{n} 名成员中需 {m} 人签名', { m: threshold, n: members.length })}</b></dd>
+    <dt>{tr('成员##list')}</dt>
+    <dd>{members.map((m) => <div key={m}><Address value={m} /></div>)}</dd>
+  </>
+);
+
 function HydoriaDetails({ v }: { v: View }) {
-  if (v.plan.kind !== 'hydoria-native' || !v.hydoria?.decoded) return null;
+  if (v.plan.kind !== 'hydoria-native') return null;
+  const policy = v.plan.hydoria.policy;
+  if (policy) return (
+    <>
+      <dt>{tr('操作')}</dt>
+      <dd data-testid="action"><b>{tr('同意成为多签成员')}</b></dd>
+      <dt>{tr('多签账户')}</dt>
+      <dd><Address value={policy.account} /></dd>
+      <Members threshold={policy.threshold} members={policy.members} />
+      <dt>{tr('提交方式')}</dt>
+      <dd className="small" data-testid="hydoria-mode">{tr('只签名，不提交。签名存入待签请求')}</dd>
+    </>
+  );
+  if (!v.hydoria?.decoded) return null;
   const d = v.hydoria.decoded;
   const op = d.op;
   const amt = `${formatUnits(opAmount(op), HYDO_DECIMALS)} HYDO`;
@@ -322,9 +368,16 @@ function HydoriaDetails({ v }: { v: View }) {
     <>
       <dt>{tr('操作')}</dt>
       <dd data-testid="action">
-        {!isFundsOp(op) ? <b>{op.kind === 'set-sub-account' ? tr('开立子账户或修改名称') : op.kind === 'approve-agent' ? tr('授权代理') : op.kind === 'revoke-agent' ? tr('撤销一个代理') : tr('撤销全部代理')}</b>
+        {!isFundsOp(op) ? <b>{op.kind === 'set-sub-account' ? tr('开立子账户或修改名称') : op.kind === 'approve-agent' ? tr('授权代理') : op.kind === 'revoke-agent' ? tr('撤销一个代理') : op.kind === 'set-multisig' ? tr('设置多签成员和门限') : tr('撤销全部代理')}</b>
           : op.kind === 'ledger-transfer' ? <>{tr('Native 账本转账')}{' '}<b className="mono" data-testid="amount">{amt}</b></> : <>{tr('把')}{' '}<b className="mono" data-testid="amount">{amt}</b>{' '}{op.kind === 'return' ? DOMAIN_LABEL[op.from] + ' →' : tr('从 Native 移到')}{' '}<b>{DOMAIN_LABEL[op.to]}</b></>}
       </dd>
+      {p.hydoria.mode === 'cosign' && (
+        <>
+          <dt>{tr('操作账户')}</dt>
+          <dd data-testid="hydoria-sub"><b>{tr('多签账户')}</b><br /><Address value={d.account} /></dd>
+        </>
+      )}
+      {op.kind === 'set-multisig' && <Members threshold={op.threshold} members={op.members} />}
       {d.sub && (
         <>
           <dt>{tr('操作账户')}</dt>
@@ -382,11 +435,11 @@ function HydoriaDetails({ v }: { v: View }) {
       <dt>{tr('最高支出')}</dt>
       <dd className="mono" data-testid="hydoria-total-debit">{formatUnits(opAmount(op) + maxGas, HYDO_DECIMALS)} HYDO</dd>
       <dt>{tr('签名方式')}</dt>
-      <dd className="small">{d.sub ? tr('EIP-712 Hydoria Action（主账户签名，序号 {nonce}，账本版本 {1}）', { nonce: d.nonce, 1: d.expectedRevision ?? '—' }) : tr('EIP-712 Hydoria Action（账户 = 签名者，序号 {nonce}，账本版本 {1}）', { nonce: d.nonce, 1: d.expectedRevision ?? '—' })}</dd>
+      <dd className="small">{p.hydoria.mode === 'cosign' ? tr('EIP-712 Hydoria Action（多签成员签名，序号 {nonce}，账本版本 {1}）', { nonce: d.nonce, 1: d.expectedRevision ?? '—' }) : d.sub ? tr('EIP-712 Hydoria Action（主账户签名，序号 {nonce}，账本版本 {1}）', { nonce: d.nonce, 1: d.expectedRevision ?? '—' }) : tr('EIP-712 Hydoria Action（账户 = 签名者，序号 {nonce}，账本版本 {1}）', { nonce: d.nonce, 1: d.expectedRevision ?? '—' })}</dd>
       <dt>{tr('请求 ID')}</dt>
       <dd className="mono small" data-testid="hydoria-request">{d.requestId}</dd>
       <dt>{tr('提交方式')}</dt>
-      <dd className="small" data-testid="hydoria-mode">{p.hydoria.mode === 'sign' ? tr('只签名，已签请求交给网站，由网站提交') : <>{tr('钱包提交到')}{' '}<span className="mono">{sanitizeText(p.hydoria.gateway, 120)}</span></>}</dd>
+      <dd className="small" data-testid="hydoria-mode">{p.hydoria.mode === 'cosign' ? tr('只签名，不提交。签名存入待签请求') : p.hydoria.mode === 'sign' ? tr('只签名，已签请求交给网站，由网站提交') : <>{tr('钱包提交到')}{' '}<span className="mono">{sanitizeText(p.hydoria.gateway, 120)}</span></>}</dd>
     </>
   );
 }
@@ -837,7 +890,7 @@ function PlanConfirm({ planId, unavailable, onClosed, submitting }: {
       const evmStatus = v.plan.kind === 'evm-tx' && r.txHash
         ? broadcastLabel(r.execStatus, r.broadcastPhase) ?? (r.execStatus === 'submitted' ? tr('已广播，等待上链') : undefined)
         : undefined;
-      setResult(evmStatus ? evmStatus + ' · ' + r.txHash : v.plan.kind === 'hydoria-native' ? (v.plan.hydoria.mode === 'sign' ? tr('已签名，已交给网站（由网站提交）') : tr('已签名并提交到 Hydoria 网关，请求 {txHash}', { txHash: r.txHash })) : r.txHash ? tr('已签名，交易哈希 {txHash}，请在记录中核对广播结果', { txHash: r.txHash }) : v.plan.kind === 'safe-owner' ? tr('已签名，签名已在链上验证并加入提案') : tr('已签名'));
+      setResult(evmStatus ? evmStatus + ' · ' + r.txHash : v.plan.kind === 'hydoria-native' ? (v.plan.hydoria.mode === 'cosign' ? tr('已签名，请回到“账户管理”查看待签请求') : v.plan.hydoria.mode === 'sign' ? tr('已签名，已交给网站（由网站提交）') : tr('已签名并提交到 Hydoria 网关，请求 {txHash}', { txHash: r.txHash })) : r.txHash ? tr('已签名，交易哈希 {txHash}，请在记录中核对广播结果', { txHash: r.txHash }) : v.plan.kind === 'safe-owner' ? tr('已签名，签名已在链上验证并加入提案') : tr('已签名'));
       setPassword('');
       setTimeout(() => window.close(), 1500);
     } catch (e) {
@@ -885,7 +938,7 @@ function PlanConfirm({ planId, unavailable, onClosed, submitting }: {
         ) : (
           <dd>{v.network?.name ?? tr('未知')} <span className="muted small">{tr('（链 ID {0}）', { 0: v.tx?.chainId ?? v.plan.chainId })}</span>{v.network?.testnet && <span className="badge test">{tr('测试网')}</span>}</dd>
         )}
-        {v.plan.kind !== 'safe-owner' && <dt>{v.plan.kind === 'hydoria-native' && v.hydoria?.decoded?.sub ? tr('签名账户') : tr('发送账户')}</dt>}
+        {v.plan.kind !== 'safe-owner' && <dt>{v.plan.kind === 'hydoria-native' && (v.hydoria?.decoded?.sub || v.plan.hydoria.mode === 'cosign') ? tr('签名账户') : tr('发送账户')}</dt>}
         {v.plan.kind !== 'safe-owner' && <dd>{v.plan.kind === 'btc-tx' ? tr('账户 {0}（比特币）', { 0: v.plan.accountIndex + 1 }) : <Address value={v.plan.from} />}</dd>}
         {v.plan.kind === 'evm-tx' ? <TxDetails v={v} /> : v.plan.kind === 'btc-tx' ? <BtcDetails v={v} /> : v.plan.kind === 'safe-owner' ? <SafeDetails v={v} /> : v.plan.kind === 'hydoria-native' ? <HydoriaDetails v={v} /> : <MessageDetails v={v} />}
         <dt>{tr('有效期至')}</dt>

@@ -2,22 +2,24 @@
 import { useId, useState } from 'react';
 import { agentPossessionV1, secp256k1SignerV1 } from '@/vendor/hydoria-sdk/index.js';
 import { call } from '@/lib/client';
-import type { HydoriaNetwork } from '@/lib/hydoria';
+import type { HydoriaNetwork, HydoriaTarget } from '@/lib/hydoria';
 import { locale, tr } from '@/lib/i18n';
 import { Address, ErrorText, useAsync, useLive } from '@/ui/components';
 import { Icon } from '@/ui/icons';
 import { Avatar, Callout, CopyButton, Empty, Modal, SkeletonRows, short } from '@/ui/kit';
-import type { HydoriaSub } from './HydoriaView';
+import { HydoriaMultisigs } from './HydoriaMultisig';
+import type { HydoriaMultisig, HydoriaSub } from './HydoriaView';
 
 interface Agent { slot: number; name: string; address: string; approvedMs: number; expiresMs: number; state: 'live' | 'expired' | 'revoked' }
 
 const DAY = 86_400_000;
 const nameOk = (s: string) => !!s.trim() && new TextEncoder().encode(s.trim()).length <= 32;
 
-export function HydoriaAccounts({ account, address, label, sub, net, subs, onPick, onFund }: {
-  account: number; address: string; label: string; sub?: number; net: HydoriaNetwork;
+export function HydoriaAccounts({ account, address, label, sub, net, subs, multisigs, onPick, onFund }: {
+  account: number; address: string; label: string; sub?: HydoriaTarget; net: HydoriaNetwork;
   subs: { data?: HydoriaSub[]; error: unknown; reload: () => void };
-  onPick: (sub?: number) => void;
+  multisigs: { data?: HydoriaMultisig[]; error: unknown; reload: () => void };
+  onPick: (target?: HydoriaTarget) => void;
   onFund: (to: string) => void;
 }) {
   const [naming, setNaming] = useState<HydoriaSub | 'new'>();
@@ -64,7 +66,7 @@ export function HydoriaAccounts({ account, address, label, sub, net, subs, onPic
       <div className="section-title">
         <h3>{tr('{label} 的代理', { label })}</h3><span className="spacer" />
         {live.length > 1 && <button className="ghost small" onClick={() => revoke({ kind: 'revoke-all-agents' })} data-testid="agent-revoke-all">{tr('撤销全部')}</button>}
-        <button className="small" disabled={list.data?.freeSlot == null} onClick={() => setAdding(true)} data-testid="agent-new"><Icon name="plus" size={14} />{tr('新建代理')}</button>
+        {typeof sub !== 'string' && <button className="small" disabled={list.data?.freeSlot == null} onClick={() => setAdding(true)} data-testid="agent-new"><Icon name="plus" size={14} />{tr('新建代理')}</button>}
       </div>
       <p className="hint">{tr('代理是一把给程序用的密钥，能在 Spot 交易，也能在本账户的资金域之间移动部分资产，不能对外转账。用于 Perp 前，要先在交易 Portal 设置权限范围。')}</p>
       {list.data && list.data.freeSlot === null && <Callout kind="warn">{tr('代理槽位已用完。撤销的槽位 3 天后才能再用。')}</Callout>}
@@ -84,6 +86,8 @@ export function HydoriaAccounts({ account, address, label, sub, net, subs, onPic
           ))}
         </div>
       )}
+
+      <HydoriaMultisigs account={account} address={address} sub={sub} net={net} list={multisigs} hasSubs={!!subs.data?.length} onPick={onPick} />
 
       {naming && <SubName sub={naming === 'new' ? undefined : naming} onClose={() => setNaming(undefined)}
         onSubmit={async (name) => { await call('hydoriaManage', { accountIndex: account, networkId: net.id, op: { kind: 'set-sub-account', index: naming === 'new' ? undefined : naming.index, name } }); }} />}

@@ -64,6 +64,18 @@ export function nativeIntentTypedDataV2(prepared: PreparedNativeIntentV2): {
   domain: Record<string, unknown>;
   message: Record<string, unknown>;
 };
+export type MultisigV1 = Readonly<{ threshold: number; members: readonly Address[] }>;
+export const KEY_SCHEMES_V1: Readonly<Record<'secp256k1' | 'ed25519' | 'mldsa65' | 'fndsa512', Readonly<{ byte: number; publicKeyBytes: number; signatureBytes: number }>>>;
+export function canonicalMultisigV1(value: MultisigV1): MultisigV1;
+export function encodeMultisigV1(value: MultisigV1): Uint8Array;
+export function verifyMultisigProofsV1(multisig: MultisigV1, digest: Uint8Array, proofs: readonly KeyProofV1[]): void;
+export function sortMultisigProofsV1(proofs: readonly KeyProofV1[]): KeyProofV1[];
+export function keyProofSignerV1(proof: KeyProofV1, digest: Uint8Array): Address;
+export function encodeKeyProofV1(proof: KeyProofV1): Uint8Array;
+export function decodeKeyProofV1(bytes: Uint8Array, offset: number): { proof: KeyProofV1; next: number };
+type MigrationHeader = { domain: SigningDomainV1; account: Address; nonce: bigint; preconditions?: { gas: GasBudget } };
+export function preparePolicyAcceptanceV2(header: MigrationHeader, expectedRevision: bigint, multisig: MultisigV1): { signingDigest: string; typedData: Record<string, unknown> };
+export function prepareAccountMigrationV2(header: MigrationHeader, expectedRevision: bigint, multisig: MultisigV1, acceptances: readonly KeyProofV1[], rules: { keys: { account: { allowed: readonly number[] } } }): PreparedNativeIntentV2;
 export function walletProofFromSignatureV1(digest: Uint8Array, signature: string): KeyProofV1;
 export function assembleSignedNativeIntentV2(prepared: PreparedNativeIntentV2, proof: NativeProofV1): NativeSignedSubmissionV2;
 export function actionDigestV1(domain: SigningDomainV1, action: { account: Address; signer: Address; nonce: bigint; module: number; action: number; payload: Uint8Array }): Uint8Array;

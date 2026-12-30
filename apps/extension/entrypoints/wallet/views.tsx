@@ -125,7 +125,7 @@ export function AddToken({ networkId, onClose, onAdded }: { networkId?: string; 
   );
 }
 
-export function Receive({ account, state, hydoriaName, sub }: { account: Pick<Account, 'address' | 'label'>; state: WalletState; hydoriaName?: string; sub?: boolean }) {
+export function Receive({ account, state, hydoriaName, sub }: { account: Pick<Account, 'address' | 'label'>; state: WalletState; hydoriaName?: string; sub?: 'sub' | 'multisig' }) {
   const net = state.networks.find((n) => n.id === state.settings.networkId);
   return (
     <div className={hydoriaName ? "card receive hyd-receive" : "card receive"}>
@@ -140,7 +140,7 @@ export function Receive({ account, state, hydoriaName, sub }: { account: Pick<Ac
       <div className="row" style={{ justifyContent: 'center', marginTop: 14 }}>
         <CopyButton text={account.address} label={tr('复制地址')} className="primary" testid="receive-copy" />
       </div>
-      <p className="muted small" style={{ textAlign: 'center' }}>{sub ? tr('只能从 Hydoria 转入 HYDO。不要从其他链向子账户地址转账，资产取不回来。') : hydoriaName ? tr('Hydoria Native 和 EVM 共用此地址，请确认收款网络和资金域。') : tr('仅限 EVM 网络资产，不要从比特币等链转入')}</p>
+      <p className="muted small" style={{ textAlign: 'center' }}>{sub === 'multisig' ? tr('只接收 Hydoria 上的 HYDO。在其他链上，这个地址不由多签控制。') : sub ? tr('只能从 Hydoria 转入 HYDO。不要从其他链向子账户地址转账，资产取不回来。') : hydoriaName ? tr('Hydoria Native 和 EVM 共用此地址，请确认收款网络和资金域。') : tr('仅限 EVM 网络资产，不要从比特币等链转入')}</p>
     </div>
   );
 }
