@@ -533,6 +533,8 @@ const GENERAL: Record<string, string> = {
   '永久清除': 'Clear permanently',
   // ---- views ----
   ' · 测试网，无真实价值': ' · testnet, no real value',
+  '部分余额暂不可用': 'Some balances are unavailable',
+  '已查询余额': 'Partial balance',
   '总余额': 'Total balance',
   '多个 RPC 返回的余额不一致，显示较小值': 'RPCs returned different balances; showing the smaller one',
   '记录': 'Activity',

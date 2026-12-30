@@ -24,7 +24,7 @@ import { assessPersonal, assessTx, assessTypedData, confirmMode, maxLevel, type 
 import { sanitizeText } from '@/lib/text-safety';
 import type { Account, Execution, HydoriaPlan, Network, Plan, Recipient, RiskFinding, RiskLevel, SafeOwnerPlan, Token, Vault } from '@/lib/types';
 import { formatUnits } from '@/lib/units';
-import { CORE_TRANSFER, coreTransferData, DOMAIN_LABEL, HYDO_DECIMALS, decodeIntent, type DecodedIntent, type HydoriaNetwork } from '@/lib/hydoria';
+import { isCoreReturn, DOMAIN_LABEL, HYDO_DECIMALS, decodeIntent, type DecodedIntent, type HydoriaNetwork } from '@/lib/hydoria';
 import { nativeIntentTypedDataV2 } from '@/vendor/hydoria-sdk/index.js';
 import { Address, describeError } from '@/ui/components';
 import { assertWithDigest } from '@/ui/webauthn';
@@ -503,8 +503,7 @@ function TxDetails({ v }: { v: View }) {
   const sym = net?.nativeSymbol ?? '';
   const hint = v.plan.kind === 'evm-tx' ? v.plan.tokenHint : undefined;
   const coreReturn = v.plan.kind === 'evm-tx' && v.plan.requestedBy.kind === 'wallet-ui' && sym === 'HYDO' &&
-    tx.to?.toLowerCase() === CORE_TRANSFER && BigInt(tx.value) > 0n && BigInt(tx.value) < (1n << 128n) &&
-    tx.data.toLowerCase() === coreTransferData(v.plan.from, BigInt(tx.value));
+    isCoreReturn(v.plan.from, tx);
   const tokenMeta = hint && tx.to && hint.address.toLowerCase() === tx.to.toLowerCase() ? hint : undefined;
   const tokAmt = (amt: bigint) => (tokenMeta ? `${formatUnits(amt, tokenMeta.decimals)} ${tokenMeta.symbol}` : tr('{0}（最小单位，代币精度未知）', { 0: amt.toString() }));
   return (

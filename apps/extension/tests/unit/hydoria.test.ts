@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { prepareReturn, decodeIntent, parseHydoriaNetwork, sumDomains } from '../../lib/hydoria';
+import { formatBalance } from '../../lib/units';
+import { isCoreReturn, CORE_TRANSFER, coreTransferData, prepareReturn, decodeIntent, parseHydoriaNetwork, sumDomains } from '../../lib/hydoria';
 import { prepareNativeLedgerRequestV3, nextNativeNonceV1 } from '../../vendor/hydoria-sdk/index.js';
 
 const pins = { chainDomain: '11'.repeat(32), protocolDomain: '22'.repeat(32), nativeAsset: '33'.repeat(32) };
@@ -7,6 +8,21 @@ const domain = { evmChainId: 68796901n, chainDomain: pins.chainDomain };
 const A = '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266';
 const B = '0x70997970c51812dc3a010c7d01b50e0d17dc79c8';
 const base = { domain, account: A, nonce: nextNativeNonceV1(0n), ledgerRevision: 4n, fundsDomain: 'native' as const };
+
+it('shows tiny positive balances without rounding them to zero', () => {
+  expect(formatBalance('800000000000', 18)).toBe('<0.000001');
+  expect(formatBalance('1', 8)).toBe('<0.000001');
+  expect(formatBalance('1', 6)).toBe('0.000001');
+  expect(formatBalance('0')).toBe('0');
+});
+
+it('only classifies the matching EVM return as a move', () => {
+  const tx = { to: CORE_TRANSFER, data: coreTransferData(A, 42n), value: 42n };
+  expect(isCoreReturn(A, tx)).toBe(true);
+  expect(isCoreReturn(B, tx)).toBe(false);
+  expect(isCoreReturn(A, { ...tx, value: 41n })).toBe(false);
+  expect(isCoreReturn(A, { ...tx, to: B })).toBe(false);
+});
 
 describe('parseHydoriaNetwork', () => {
   it('接受钱包格式，规范化钉与地址', () => {

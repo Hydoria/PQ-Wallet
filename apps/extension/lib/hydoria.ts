@@ -12,6 +12,12 @@ export function coreTransferData(address: string, amount: bigint): `0x${string}`
   if (!/^0x[0-9a-f]{40}$/i.test(address) || amount <= 0n || amount >= 1n << 128n) throw new Error('HYDORIA_BAD_DOMAIN');
   return `0x132bd1ac${address.slice(2).toLowerCase().padStart(64, '0')}${amount.toString(16).padStart(64, '0')}`;
 }
+export function isCoreReturn(from: string, tx: { to?: string | null; data: string; value: string | bigint }) {
+  const value = BigInt(tx.value);
+  return tx.to?.toLowerCase() === CORE_TRANSFER && value > 0n && value < (1n << 128n) &&
+    tx.data.toLowerCase() === coreTransferData(from, value);
+}
+
 /** 单个原生意图的上限（与 SDK MAX_LANE_ACTION_BYTES_V3 同量级；钱包只构造很小的转账意图）。 */
 export const MAX_INTENT_BYTES = 4096;
 

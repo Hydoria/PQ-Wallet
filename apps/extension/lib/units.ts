@@ -23,3 +23,10 @@ export function formatUnits(v: bigint, decimals: number, maxFrac = decimals): st
 }
 
 export const MAX_UINT256 = (1n << 256n) - 1n;
+
+export const formatBalance = (v: string | bigint | null | undefined, decimals = 18) => (v === null || v === undefined ? '—' : trim(formatUnits(BigInt(v), decimals)));
+function trim(s: string) {
+  const [i, f] = s.split('.');
+  if (i === '0' && f && /^0{6}/.test(f) && /[1-9]/.test(f)) return '<0.000001';
+  return f ? `${i}.${f.slice(0, 6).replace(/0+$/, '') || '0'}` : s;
+}

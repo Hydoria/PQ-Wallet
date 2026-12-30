@@ -2,7 +2,7 @@ import { businessLabel, broadcastLabel } from '@/lib/business-label';
 import { Fragment, useState } from 'react';
 import { call } from '@/lib/client';
 import type { Account, DappConnection, Execution, Recipient } from '@/lib/types';
-import { formatUnits } from '@/lib/units';
+import { formatBalance, formatUnits } from '@/lib/units';
 import { Address, ErrorText, describeError, useAsync, useLive } from '@/ui/components';
 import { Icon, type IconName } from '@/ui/icons';
 import { Avatar, Callout, CopyButton, Empty, Modal, QrCode, Skeleton, SkeletonRows, TokenIcon, short, toast } from '@/ui/kit';
@@ -144,7 +144,7 @@ export function Receive({ account, state, hydoriaName }: { account: Account; sta
   );
 }
 
-export function Send({ account, state, onNav, hydoria, blocked }: { hydoria?: { id: string; evmNetworkId?: string }; blocked?: boolean; account: number; state: WalletState; onNav: (t: string) => void }) {
+export function Send({ account, state, onNav, hydoria, blocked, onBusy }: { onBusy?: (busy: boolean) => void; hydoria?: { id: string; evmNetworkId?: string }; blocked?: boolean; account: number; state: WalletState; onNav: (t: string) => void }) {
   const networkId = hydoria ? hydoria.evmNetworkId : state.settings.networkId;
   const target = { accountIndex: account, networkId, hydoriaId: hydoria?.id };
   const balances = useAsync(() => call('balances', target), [account, networkId, hydoria?.id]);
@@ -158,7 +158,7 @@ export function Send({ account, state, onNav, hydoria, blocked }: { hydoria?: { 
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const asset = token ? data?.tokens.find((t: any) => t.address === token) : data?.native;
-  const bal = asset && asset.balance !== null ? formatUnits(BigInt(asset.balance), asset.decimals ?? 18, 6) : undefined;
+  const bal = asset && asset.balance !== null ? formatBalance(asset.balance, asset.decimals ?? 18) : undefined;
   const known = recipients?.find((r) => r.address.toLowerCase() === to.trim().toLowerCase());
   const looksAddr = /^0x[0-9a-fA-F]{40}$/.test(to.trim());
   return (
@@ -204,12 +204,14 @@ export function Send({ account, state, onNav, hydoria, blocked }: { hydoria?: { 
         setErr(undefined);
         setSent(false);
         try {
+          onBusy?.(true);
           await call('proposeTransfer', { ...target, to: to.trim(), amount: amount.trim(), token: token || undefined });
           setSent(true);
         } catch (e) {
           setErr(e);
         } finally {
           setBusy(false);
+          onBusy?.(false);
         }
       }}>{busy ? tr('正在准备…') : hydoria ? tr('核对转账') : tr('继续：在确认窗口核对')}</button>
       <ErrorText error={err} />
@@ -237,35 +239,40 @@ export function History({ state, chain, networkId, address, emptyTitle = tr('还
   if (data.length === 0) return emptyTitle && <div className="card"><Empty icon="activity" title={emptyTitle} /></div>;
   return (
     <div className="list">
-      {data.map((e) => {
-        const net = state.networks.find((n) => n.id === e.networkId);
-        const [label, cls] = STATUS[e.status] ?? [e.status, ''];
-        const nat = e.report?.balanceChanges.find((c) => c.delta.startsWith('-')) ?? e.report?.balanceChanges[0];
-        const ic: IconName = e.status === 'failed' || e.status === 'dropped' ? 'x' : 'send';
-        return (
-          <Fragment key={e.planId}>
-            <button className="list-row" data-testid="history-row" data-status={e.status} onClick={() => e.report && setOpen(open === e.planId ? undefined : e.planId)}>
-              <span className={`ic-circle ${cls.includes('bad') ? 'bad' : cls.includes('ok') ? 'ok' : 'accent'}`}><Icon name={ic} size={17} /></span>
-              <div className="meta">
-                <div className="title">{tr('发送')}{(e.paymentRecipient || e.counterparty) ? tr(' 至 {0}', { 0: short(e.paymentRecipient || e.counterparty!) }) : ''}</div>
-                <div className="sub">{fmtTime(e.createdAt)} · {e.chain === 'btc' ? tr('比特币 {0}', { 0: e.networkId.slice(4) }) : net?.name}{e.lastError ? ` · ${e.lastError}` : ''}</div>
-              </div>
-              <div className="end">
-                {nat && <div className="title mono">{formatUnits(BigInt(nat.delta), nat.decimals, 6)} {nat.symbol}</div>}
-                {e.chain === 'btc' && e.btcAmount && !nat && <div className="title mono">-{formatUnits(BigInt(e.btcAmount), 8, 8)} BTC</div>}
-                <span className={`status ${cls}`}>{businessLabel(e.business) ?? broadcastLabel(e.status, e.broadcast?.phase) ?? label}</span>
-              </div>
-              {e.report && <span className="chev" data-testid="show-report"><Icon name={open === e.planId ? 'chevronDown' : 'chevronRight'} size={16} /></span>}
-            </button>
-            {e.receiptConflict && <div className="small">
-              {tr('回执冲突，请核对交易哈希并配置独立节点。')} <span className="mono">{e.txHash}</span>
-              <button className="small" onClick={() => call('reviewConflict', { planId: e.planId }).then(reload, reload)}>{tr('重新核对回执')}</button>
-            </div>}
-            {open === e.planId && e.report && <div className="list-detail"><Report e={e} explorer={net?.explorerUrl} /></div>}
-          </Fragment>
-        );
-      })}
+      {data.map(e => <ExecutionRow key={e.planId} e={e} state={state} reload={reload} open={open} setOpen={setOpen} />)}
     </div>
+  );
+}
+
+export function ExecutionRow({ e, state, reload, open, setOpen, title }: {
+  e: Execution; state: WalletState; reload: () => void; open?: string;
+  setOpen: (id?: string) => void; title?: string;
+}) {
+  const net = state.networks.find((n) => n.id === e.networkId);
+  const [label, cls] = STATUS[e.status] ?? [e.status, ''];
+  const nat = e.report?.balanceChanges.find((c) => c.delta.startsWith('-')) ?? e.report?.balanceChanges[0];
+  const ic: IconName = e.status === 'failed' || e.status === 'dropped' ? 'x' : 'send';
+  return (
+    <Fragment key={e.planId}>
+      <button className="list-row" data-testid="history-row" data-status={e.status} onClick={() => e.report && setOpen(open === e.planId ? undefined : e.planId)}>
+        <span className={`ic-circle ${cls.includes('bad') ? 'bad' : cls.includes('ok') ? 'ok' : 'accent'}`}><Icon name={ic} size={17} /></span>
+        <div className="meta">
+          <div className="title">{title ?? tr('发送')}{(e.paymentRecipient || e.counterparty) ? tr(' 至 {0}', { 0: short(e.paymentRecipient || e.counterparty!) }) : ''}</div>
+          <div className="sub">{fmtTime(e.createdAt)} · {e.chain === 'btc' ? tr('比特币 {0}', { 0: e.networkId.slice(4) }) : net?.name}{e.lastError ? ` · ${e.lastError}` : ''}</div>
+        </div>
+        <div className="end">
+          {nat && <div className="title mono">{formatUnits(BigInt(nat.delta), nat.decimals, 6)} {nat.symbol}</div>}
+          {e.chain === 'btc' && e.btcAmount && !nat && <div className="title mono">-{formatUnits(BigInt(e.btcAmount), 8, 8)} BTC</div>}
+          <span className={`status ${cls}`}>{businessLabel(e.business) ?? broadcastLabel(e.status, e.broadcast?.phase) ?? label}</span>
+        </div>
+        {e.report && <span className="chev" data-testid="show-report"><Icon name={open === e.planId ? 'chevronDown' : 'chevronRight'} size={16} /></span>}
+      </button>
+      {e.receiptConflict && <div className="small">
+        {tr('回执冲突，请核对交易哈希并配置独立节点。')} <span className="mono">{e.txHash}</span>
+        <button className="small" onClick={() => call('reviewConflict', { planId: e.planId }).then(reload, reload)}>{tr('重新核对回执')}</button>
+      </div>}
+      {open === e.planId && e.report && <div className="list-detail"><Report e={e} explorer={net?.explorerUrl} /></div>}
+    </Fragment>
   );
 }
 

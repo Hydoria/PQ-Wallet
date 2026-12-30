@@ -1,14 +1,15 @@
 // Hydoria 公链：资产（四个资金域）、转账与跨域移动、记录、开发者（网络配置、链身份、接入说明）。
 import { useEffect, useRef, useState } from 'react';
 import { gatewayAccess } from '@/lib/gateway-access';
-import { Send, History } from './views';
+import { Send, ExecutionRow } from './views';
 import type { WalletState } from './App';
 import { isEvmAddress } from '@/lib/address-safety';
 import { call } from '@/lib/client';
-import { DOMAIN_LABEL, DOMAIN_SHORT, HYDO_DECIMALS, sumDomains, type HydoriaDomain, type HydoriaNetwork } from '@/lib/hydoria';
+import { DOMAIN_LABEL, DOMAIN_SHORT, HYDO_DECIMALS, isCoreReturn, sumDomains, type HydoriaDomain, type HydoriaNetwork } from '@/lib/hydoria';
 import { NATIVE_REJECT_TEXT } from '@/lib/hydoria-text';
-import type { HydoriaAction } from '@/lib/types';
-import { formatUnits } from '@/lib/units';
+import { decodeSignedEip1559 } from '@/lib/signed-evm';
+import type { Execution, HydoriaAction } from '@/lib/types';
+import { formatBalance as fmt, formatUnits } from '@/lib/units';
 import { Address, ErrorText, describeError, useAsync, useLive } from '@/ui/components';
 import { Icon } from '@/ui/icons';
 import { CopyButton, Callout, Skeleton, TokenIcon, short, toast } from '@/ui/kit';
@@ -45,13 +46,6 @@ const STATE_TEXT: Record<HydoriaAction['state'], string> = lazyTr({
   expired: trKey('已过期（未执行，资产未变化）'),
   refused: trKey('被网关拒绝'),
 });
-
-const fmt = (v: string | bigint | null | undefined, decimals = HYDO_DECIMALS) => (v === null || v === undefined ? '—' : trim(formatUnits(BigInt(v), decimals)));
-function trim(s: string) {
-  const [i, f] = s.split('.');
-  if (i === '0' && f && /^0{6}/.test(f) && /[1-9]/.test(f)) return '<0.000001';
-  return f ? `${i}.${f.slice(0, 6).replace(/0+$/, '') || '0'}` : s;
-}
 
 /** 保留比特币索引服务原有的主机权限格式。 */
 export function originsOf(...urls: (string | undefined)[]): string[] {
@@ -113,7 +107,7 @@ interface AssetBalances {
 
 /** 一种资产一行：右侧是合计，下方只列有余额的资金域。 */
 function AssetRow({ asset }: { asset: AssetBalances }) {
-  const domains = (Object.entries(asset.balances ?? {}) as [HydoriaDomain, string | null][]).filter(([, v]) => BigInt(v ?? 0) !== 0n);
+  const domains = (Object.entries(asset.balances ?? {}) as [HydoriaDomain, string | null][]).filter(([, v]) => v === null || BigInt(v) !== 0n);
   return (
     <div className="list-row" data-asset={asset.symbol}>
       <TokenIcon symbol={asset.symbol} />
@@ -139,9 +133,12 @@ export function HydoriaAssets({ address, account, net, onNav }: { address: strin
   useLive(ov.reload, 15000);
   // 网关目前只能按资产 ID 查余额，网络配置里只有 HYDO 的 ID；有了其他资产的 ID 后在这里加行即可。
   const overview = ov.error ? undefined : ov.data;
+  const partial = overview && Object.keys(overview.errors).length > 0;
+  const balances: AssetBalances['balances'] = overview && { ...overview.balances };
+  if (balances && !net?.evmRpc) delete balances.evm;
   const hydo: AssetBalances = {
-    symbol: 'HYDO', decimals: HYDO_DECIMALS, balances: overview?.balances,
-    total: overview ? fmt(sumDomains(overview.balances)) : '—',
+    symbol: 'HYDO', decimals: HYDO_DECIMALS, balances,
+    total: balances && Object.values(balances).some(v => v !== null) ? fmt(sumDomains(balances)) : '—',
   };
   const unreachable = String((ov.error as Error)?.message ?? '').startsWith('HYDORIA_UNREACHABLE');
   return (
@@ -153,7 +150,10 @@ export function HydoriaAssets({ address, account, net, onNav }: { address: strin
           <button className="icon-btn on-dark" hidden={!net} onClick={ov.reload} title={tr('刷新')}><Icon name="refresh" size={17} className={ov.loading ? 'spin' : ''} /></button>
         </div>
         <div className="hero-body">
-          <div className="label">{tr('总余额')}</div>
+          <div className="label">{partial ? tr('已查询余额') : tr('总余额')}</div>
+          {partial && <div role="status" data-testid="partial-balance">{tr('部分余额暂不可用')}{' '}
+            <button className="small" disabled={ov.loading} onClick={ov.reload}>{tr('重试')}</button>
+          </div>}
           <div className="amount" data-testid="hydoria-total">{overview ? <>{hydo.total}{' '}<span className="sym">HYDO</span></> : ov.loading ? <Skeleton w={160} h={34} style={{ opacity: .35 }} /> : '—'}</div>
           <button className="addr-chip" data-testid="hydoria-address" title={address} onClick={async () => { try { await navigator.clipboard.writeText(address); toast(tr('地址已复制')); } catch { toast(tr('复制失败，请手动复制')); } }}><span style={{ display: 'none' }}>{address}</span>{short(address, 6)} <Icon name="copy" size={13} /></button>
         </div>
@@ -244,7 +244,7 @@ export function HydoriaSend({ account, address, net, preset, onDraft, state, onN
           {label(d)}{d === 'evm' && !net?.evmRpc ? ' · ' + tr('未配置 EVM RPC') : ''}
         </option>)}
       </select>
-      {evmSend && net ? <Send key={net.evmNetworkId} account={account} state={state} hydoria={net}
+      {evmSend && net ? <Send key={net.evmNetworkId} account={account} state={state} hydoria={net} onBusy={setBusy}
         blocked={info?.mode !== 'single' || !net.evmNetworkId || !net.evmRpc} onNav={onNav} /> : <>
       {op === 'move' && <>
         <label htmlFor="hyd-to-domain">{tr('资金去向')}</label>
@@ -301,10 +301,23 @@ export function HydoriaHistory({ net, address, state }: { state: WalletState; ad
   const h = useAsync<HydoriaAction[]>(async () => (await call<HydoriaAction[]>('hydoriaHistory', { networkId: net?.id })).filter(a => (!net || a.networkId === net.id) && a.account.toLowerCase() === address.toLowerCase()), [net?.id, address]);
   useLive(h.reload);
   const [filter, setFilter] = useState('all');
-  const showEvm = net?.evmNetworkId && (filter === 'all' || filter === 'evm');
-  const rows = h.data?.filter(a => filter === 'all' ||
+  const [open, setOpen] = useState<string>();
+  const evm = useAsync<Execution[]>(async () => {
+    if (!net?.evmNetworkId) return [];
+    return (await call<Execution[]>('history')).filter(e => (e.chain ?? 'evm') === 'evm' &&
+      e.networkId === net.evmNetworkId && e.from.toLowerCase() === address.toLowerCase());
+  }, [net?.evmNetworkId, address]);
+  useLive(evm.reload);
+  const nativeRows = (h.data ?? []).filter(a => filter === 'all' ||
     (filter === 'transfer' && a.operation?.kind === 'ledger-transfer') ||
     (filter === 'move' && (a.operation?.kind === 'return' || a.operation?.kind === 'domain-move')));
+  const evmRows = (evm.data ?? []).flatMap(e => {
+    const tx = decodeSignedEip1559(e.raw);
+    const move = tx && e.requestedBy.kind === 'wallet-ui' && isCoreReturn(e.from, tx);
+    if (filter !== 'all' && filter !== (move ? 'move' : 'evm')) return [];
+    return [{ e, createdAt: e.createdAt, title: move ? 'EVM → Native' : undefined }];
+  });
+  const rows = [...nativeRows, ...evmRows].sort((a, b) => b.createdAt - a.createdAt);
   return (<>
     <div className="card">
       <div className="hyd-history-head">
@@ -316,12 +329,15 @@ export function HydoriaHistory({ net, address, state }: { state: WalletState; ad
           {net?.evmNetworkId && <option value="evm">EVM</option>}
         </select>
       </div>
-      {filter !== 'evm' && <>
-      <ErrorText error={h.error} />
-      {!showEvm && rows && rows.length === 0 && <p className="muted">{tr('还没有记录。')}</p>}
-      {rows && rows.length > 0 && (
+      <ErrorText error={h.error ?? evm.error} />
+      {h.data && evm.data && !rows.length && <p className="muted">{tr('还没有记录。')}</p>}
+      {rows.length > 0 && (
         <table data-testid="hydoria-history"><tbody>
-          {rows.map((a) => (
+          {rows.map(a => 'e' in a ? (
+            <tr key={a.e.planId}><td colSpan={3}>
+              <ExecutionRow e={a.e} state={state} title={a.title} reload={evm.reload} open={open} setOpen={setOpen} />
+            </td></tr>
+          ) : (
             <tr key={a.actionId} data-state={a.state}>
               <td className="small">{new Date(a.createdAt).toLocaleString(locale())}</td>
               <td className="small">{!net && <div>{a.networkId}</div>}{a.summary}</td>
@@ -337,10 +353,7 @@ export function HydoriaHistory({ net, address, state }: { state: WalletState; ad
           ))}
         </tbody></table>
       )}
-      </>}
     </div>
-    {showEvm && <History state={state} chain="evm" networkId={net.evmNetworkId} address={address}
-      emptyTitle={rows?.length ? null : tr('还没有记录。')} />}
   </>);
 }
 

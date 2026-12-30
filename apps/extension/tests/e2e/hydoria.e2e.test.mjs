@@ -270,13 +270,19 @@ test('H6 移到 Spot、移到自己的 EVM 地址（账本版本递增，nonce �
   assert.match(await wallet.textContent(tid('hydoria-bal-native')), /^95\.499999$/);
   assert.match(await wallet.textContent(tid('hydoria-total-HYDO')), /^98\.499999$/);
   assert.match(await wallet.textContent(tid('hydoria-total')), /^98\.499999 HYDO/);
-  // 读取失败的域按 0 处理，不额外标记
+  // 读取失败时标明部分余额，重试后恢复完整总额
   gw.state.failBalance = 'spot';
   try {
     await tab('hsend');
     await tab('hassets');
     await waitFor(async () => /^96\.499999$/.test(await wallet.textContent(tid('hydoria-total-HYDO'))));
-    assert.deepEqual(await wallet.locator('[data-domain]').evaluateAll((els) => els.map((e) => e.dataset.domain)), ['native', 'evm']);
+    assert.deepEqual(await wallet.locator('[data-domain]').evaluateAll((els) => els.map((e) => e.dataset.domain)), ['native', 'spot', 'evm']);
+    assert.equal(await wallet.textContent(tid('hydoria-bal-spot')), '—');
+    assert.match(await wallet.textContent(tid('partial-balance')), /部分余额暂不可用/);
+    delete gw.state.failBalance;
+    await wallet.locator(tid('partial-balance')).getByRole('button').click();
+    await wallet.locator(tid('partial-balance')).waitFor({state:'detached'});
+    assert.equal(await wallet.textContent(tid('hydoria-total-HYDO')), '98.499999');
   } finally {
     delete gw.state.failBalance;
   }

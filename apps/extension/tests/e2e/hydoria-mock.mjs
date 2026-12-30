@@ -109,6 +109,7 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
       res.setHeader('access-control-allow-headers', 'content-type');
       if (req.method === 'OPTIONS') return send(204, {});
     }
+    if (state.pause) await state.pause;
     const chunks = [];
     for await (const c of req) chunks.push(c);
     const body = Buffer.concat(chunks);
