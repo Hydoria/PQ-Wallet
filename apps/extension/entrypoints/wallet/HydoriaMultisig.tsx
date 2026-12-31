@@ -31,10 +31,10 @@ export function useRequests(networkId: string, onChange: () => void) {
 }
 
 /** 一块内容：标题、一句说明和操作在上，列表在下。 */
-export function Panel({ title, desc, actions, children, testid }: { title: ReactNode; desc: string; actions?: ReactNode; children?: ReactNode; testid?: string }) {
+export function Panel({ title, desc, actions, children, testid, data }: { data?: Record<string, string>; title: ReactNode; desc: ReactNode; actions?: ReactNode; children?: ReactNode; testid?: string }) {
   return (
-    <section className="list panel" data-testid={testid}>
-      <header><div className="meta"><h3>{title}</h3><p>{desc}</p></div>{actions && <div className="row">{actions}</div>}</header>
+    <section className="list panel" data-testid={testid} {...data}>
+      <header><div className="meta"><h3>{title}</h3><div className="desc">{desc}</div></div>{actions && <div className="row">{actions}</div>}</header>
       {children}
     </section>
   );

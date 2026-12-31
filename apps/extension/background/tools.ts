@@ -13,6 +13,7 @@ import { balances, networkById, proposeTransfer, recipients } from './assets';
 import { PERMIT2, describeAddress, listApprovals, simulateTransfer, tokenInfo, txDetail, txId } from './ai-read';
 import { btcConfig, btcOverview, proposeBtc } from './btc';
 import { history } from './executor';
+import { hydoriaAccounts, manageHydoria } from './hydoria-ai';
 import { overview as hydoriaOverview, proposeHydoria } from './hydoria';
 import { proposeTx } from './plans';
 import { proposePayment, safeList, vaultStatus } from './safe';
@@ -143,6 +144,13 @@ export async function runTool(name: string, args: unknown, source: RequestSource
       const { planId } = await proposeHydoria({ accountIndex: a.accountIndex, op: a.op, domain: a.op === 'move' ? a.domain : undefined, to: to?.address, amount: a.amount, note: a.note, networkId: hydNet, source: { ...source, label: to?.viaRecipient ? tr('收款人记录：{label}', { label: to.label }) : source.label } });
       return { data: { status: 'awaiting_user_confirmation', note: tr('已打开可信确认窗口，等待用户核对与批准') }, planId };
     }
+    case 'getHydoriaAccounts':
+      return { data: await hydoriaAccounts(a.accountIndex, hydNet, a.subIndex).catch(toolErr) };
+    case 'createHydoriaManageIntent':
+      // 只在绑定了 Hydoria 账户的对话里可用
+      if (scope?.chain !== 'hydoria') throw new ToolError('TOOL_NOT_ALLOWED');
+      ctx?.check();
+      return manageHydoria(a as Parameters<typeof manageHydoria>[0], scope.networkId, source).catch(toolErr);
     case 'getBtcBalance': {
       const o = await btcOverview(a.accountIndex);
       return { data: { network: tr('比特币 {network}', { network: o.config.network }), balanceBTC: formatUnits(BigInt(o.balance), 8), nextReceiveAddress: o.receive.p2wpkh ? short(o.receive.p2wpkh) : null, usedAddresses: o.used.length } };

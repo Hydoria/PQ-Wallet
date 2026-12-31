@@ -171,6 +171,8 @@ const errorMessages = (): Record<string, string> => ({
   HYDORIA_COSIGN_EXPIRED: tr('这个请求已过期，请重新发起'),
   HYDORIA_COSIGN_STALE: tr('账户状态已变化，这个请求不能再用，请重新发起'),
   HYDORIA_COSIGN_GONE: tr('待签请求已不存在，请刷新'),
+  HYDORIA_SWITCH_NETWORK: tr('请先在钱包切换到本对话绑定的 Hydoria 网络'),
+  MEMBERS_NOT_FROM_USER: tr('多签成员的完整地址必须由你在对话里亲自写出'),
   HYDORIA_COSIGN_MORE: tr('签名还不够'),
   HYDORIA_BAD_SUB: tr('找不到这个子账户，请刷新后重试'),
   HYDORIA_SUBS_FULL: tr('子账户已达到 32 个的上限'),

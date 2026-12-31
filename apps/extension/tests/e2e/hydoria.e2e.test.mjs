@@ -440,16 +440,16 @@ test('A1 开立子账户、改名、转入 HYDO，再由主账户签名从子账
   assert.equal(gw.state.subs.get(a0).size, 1);
 
   await wallet.bringToFront();
-  await wallet.click(tid('sub-fund'));
-  assert.equal(await wallet.inputValue(tid('hydoria-to')), sub0);
+  await tab('hsend');
+  await wallet.fill(tid('hydoria-to'), sub0);
   await wallet.fill(tid('hydoria-amount'), '3');
   page = await nextConfirm(ctx, () => wallet.click(tid('hydoria-submit')), wallet);
   await approveWithPassword(page, { tail: sub0.slice(-4) });
   await waitFor(() => gw.balance('native', sub0) === 3n * E18);
 
   await tab('haccounts');
-  await wallet.click(tid('sub-switch'));
-  await wallet.waitForSelector('[data-sub-row="0"].on');
+  await wallet.click(tid('sub-agents'));
+  await wallet.waitForSelector(tid('agent-new'));
   await tab('hassets');
   await wallet.waitForSelector(tid('hydoria-balances'));
   await waitFor(async () => (await wallet.textContent(tid('hydoria-total'))) === '3 HYDO');
@@ -535,7 +535,7 @@ test('A2 给子账户新建代理：私钥只在页面显示，链上授权地�
 });
 
 test('A3 切换账户与弹窗：弹窗没有账户管理，后台拒绝弹窗和网站的管理请求', async () => {
-  await wallet.click(tid('main-switch'));
+  await wallet.click(picker('main'));
   await tab('hreceive');
   assert.equal((await wallet.textContent(tid('receive-address'))).toLowerCase(), a0);
   const popup = await ctx.newPage();

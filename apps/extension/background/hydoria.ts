@@ -446,10 +446,10 @@ export type HydoriaManage =
   | { kind: 'revoke-agent'; slot: number }
   | { kind: 'revoke-all-agents' };
 
-/** 账户管理操作 → 可信确认窗口。只由完整钱包页面调用（lib/messages.ts）。 */
-export function proposeManage(x: { accountIndex: number; networkId?: string; sub?: unknown; op: HydoriaManage }): Promise<{ planId: string; done: Promise<string> }> {
+/** 账户管理操作 → 可信确认窗口。由完整钱包页面（lib/messages.ts）或 AI 工具（tools.ts）发起。 */
+export function proposeManage(x: { accountIndex: number; networkId?: string; sub?: unknown; op: HydoriaManage; source?: RequestSource; note?: string }): Promise<{ planId: string; done: Promise<string> }> {
   const born = walletEpoch();
-  const source: RequestSource = { kind: 'wallet-ui', origin: 'extension' };
+  const source: RequestSource = x.source ?? { kind: 'wallet-ui', origin: 'extension' };
   return withPendingSlot(source, async () => {
     const { n, acc, c, domain } = await ownerContext(x.accountIndex, x.networkId);
     const owner = acc.address.toLowerCase();
@@ -474,7 +474,7 @@ export function proposeManage(x: { accountIndex: number; networkId?: string; sub
     const [nonce, bal, policy] = await Promise.all([freshNonce(c, signerAddr), c.balance('native', account, n.nativeAsset), gasPolicy(c)]).catch((e) => { throw gatewayError(e); });
     const prepared = prepareNativeAccountControlV1({ domain, account, subAccount: subLink(account, signerAddr), nonce,
       preconditions: { gas: { policyRevision: policy.revision, maximumUnits: MAX_NATIVE_UNITS } } }, control);
-    const y = { n, prepared, source, balanceBefore: bal.amount.toString() };
+    const y = { n, prepared, source, note: x.note, balanceBefore: bal.amount.toString() };
     return multisig ? startCosign(born, y) : createPlan(born, { ...y, acc, mode: 'submit' });
   });
 }

@@ -223,7 +223,7 @@ export async function importRequest(networkId: string | undefined, text: unknown
 }
 
 /** 发起多签操作：保存请求，并由本钱包的一个成员先签名。 */
-export async function startCosign(born: number, x: { n: HydoriaNetwork; prepared: PreparedNativeIntentV2; returnMove?: ReturnMove; source: RequestSource; balanceBefore?: string }) {
+export async function startCosign(born: number, x: { n: HydoriaNetwork; prepared: PreparedNativeIntentV2; returnMove?: ReturnMove; source: RequestSource; note?: string; balanceBefore?: string }) {
   const { n, prepared, returnMove } = x;
   const view = await accountView(client(n), prepared.account);
   const acc = await walletMember(view);
@@ -243,15 +243,15 @@ async function get(id: unknown) {
 }
 
 /** 用本钱包里还没签的一个成员账户签名。 */
-export function signRequest(id: unknown) {
+export function signRequest(id: unknown, source = SOURCE) {
   const born = walletEpoch();
-  return withPendingSlot(SOURCE, async () => {
+  return withPendingSlot(source, async () => {
     const x = await get(id);
     const acc = (await walletMembers(x.multisig.members)).find((a) => !x.signed.includes(a.address.toLowerCase()));
     if (!acc) throw new Error('HYDORIA_NOT_MEMBER');
-    if (x.r.policy) return createPolicyPlan(born, { n: x.n, acc, policy: x.r.policy, source: SOURCE });
+    if (x.r.policy) return createPolicyPlan(born, { n: x.n, acc, policy: x.r.policy, source });
     const balance = await client(x.n).balance(x.move?.from ?? 'native', x.r.account, x.n.nativeAsset);
-    return createPlan(born, { n: x.n, acc, prepared: x.prepared!, returnMove: x.move, source: SOURCE, mode: 'cosign', balanceBefore: balance.amount.toString() });
+    return createPlan(born, { n: x.n, acc, prepared: x.prepared!, returnMove: x.move, source, mode: 'cosign', balanceBefore: balance.amount.toString() });
   });
 }
 

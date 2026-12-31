@@ -5,11 +5,14 @@ import { createRoot } from 'react-dom/client';
 import '../../ui/ui.css';
 import type { HydoriaDraft } from './HydoriaView';
 import { App } from './App';
+import { parseAgentDraft } from './HydoriaAccounts';
 
 watchBackground();
 const root = createRoot(document.getElementById('root')!);
+const agentDraft = parseAgentDraft(location.hash);
+if (location.hash.startsWith('#haccounts?')) history.replaceState(null, '', '#haccounts');
 function render(initialDraft?: HydoriaDraft) {
-  root.render(<StrictMode><SessionBoundary><App initialDraft={initialDraft} /></SessionBoundary></StrictMode>);
+  root.render(<StrictMode><SessionBoundary><App initialDraft={initialDraft} agentDraft={agentDraft} /></SessionBoundary></StrictMode>);
 }
 
 const handoff = /^#hdev\/([a-f0-9-]{36})$/.exec(location.hash);
