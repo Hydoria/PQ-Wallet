@@ -415,12 +415,19 @@ test('H10 DApp：hydoria_signNativeIntent 解码显示后签名，已签帧通�
 });
 
 const sub0 = sdk.subAccountAddressV1(a0, 0);
-const picker = (sub) => `${tid('hydoria-picker')} [data-sub="${sub}"]`;
+const pick = (sub) => wallet.selectOption(tid('hydoria-picker'), String(sub));
 
 test('A1 开立子账户、改名、转入 HYDO，再由主账户签名从子账户转出', async () => {
   await pickNetwork(wallet, 'hyd:hydoria:' + gw.pins.evmChainId);
   await tab('haccounts');
   if (process.env.SHOTS) { await wallet.waitForTimeout(500); await wallet.screenshot({ path: `${process.env.SHOTS}/accounts-empty.png` }); }
+  // H6 移过去的 1 HYDO 还在 EVM 域，改为多签前要提醒
+  await wallet.click(tid('ha-multisig'));
+  await wallet.click(tid('ms-setup'));
+  assert.match(await wallet.textContent(tid('ms-evm')), /1 HYDO/);
+  if (process.env.SHOTS) await wallet.screenshot({ path: `${process.env.SHOTS}/setup-evm.png` });
+  await wallet.keyboard.press('Escape');
+  await wallet.click(tid('ha-subs'));
   await wallet.click(tid('sub-new'));
   await wallet.fill(tid('sub-name'), '超过三十二个字节的名称一定不能提交');
   assert.ok(await wallet.isDisabled(tid('sub-submit')));
@@ -435,6 +442,7 @@ test('A1 开立子账户、改名、转入 HYDO，再由主账户签名从子账
   await wallet.click(tid('sub-rename'));
   await wallet.fill(tid('sub-name'), 'Alpha');
   page = await nextConfirm(ctx, () => wallet.click(tid('sub-submit')), wallet);
+  assert.match(await page.textContent(tid('hydoria-manage')), /First → Alpha/);
   await approveWithPassword(page);
   await waitFor(() => gw.state.subs.get(a0).get(0) === 'Alpha');
   assert.equal(gw.state.subs.get(a0).size, 1);
@@ -535,14 +543,14 @@ test('A2 给子账户新建代理：私钥只在页面显示，链上授权地�
 });
 
 test('A3 切换账户与弹窗：弹窗没有账户管理，后台拒绝弹窗和网站的管理请求', async () => {
-  await wallet.click(picker('main'));
+  await pick('main');
   await tab('hreceive');
   assert.equal((await wallet.textContent(tid('receive-address'))).toLowerCase(), a0);
   const popup = await ctx.newPage();
   await popup.setViewportSize({ width: 380, height: 600 });
   await popup.goto(ext('popup.html'));
   await popup.click(tid('tab-hassets'));
-  await popup.waitForSelector(picker(0));
+  await popup.waitForSelector(tid('hydoria-picker'));
   assert.equal(await popup.locator(tid('tab-haccounts')).count(), 0);
   if (process.env.SHOTS) await popup.screenshot({ path: `${process.env.SHOTS}/popup.png` });
   const r = await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'hydoriaManage', accountIndex: 0, op: { kind: 'revoke-all-agents' } }));

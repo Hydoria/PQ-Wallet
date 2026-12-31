@@ -191,20 +191,25 @@ export function HydoriaAssets({ address, account, sub, net, onNav }: { address: 
 
 export interface HydoriaSub { index: number; name: string; address: string }
 
-export interface HydoriaMultisig { address: string; threshold: number; members: string[]; member: boolean }
+export interface HydoriaMultisig { address: string; threshold: number; members: string[]; member: boolean; label?: string }
 
-/** 主账户、子账户与多签账户切换。只有主账户时不显示。 */
-export function HydoriaAccountPicker({ subs, multisigs, own, value, onPick }: { own?: string; subs: HydoriaSub[]; multisigs: HydoriaMultisig[]; value?: HydoriaTarget; onPick: (target?: HydoriaTarget) => void }) {
+/** 选择要操作的账户：自己的主账户和子账户一组，参与的多签账户另一组。只有主账户时不显示。 */
+export function HydoriaAccountPicker({ label, subs, multisigs, own, value, onPick }: { label: string; own?: string; subs: HydoriaSub[]; multisigs: HydoriaMultisig[]; value?: HydoriaTarget; onPick: (target?: HydoriaTarget) => void }) {
+  const id = useId();
   const mine = multisigs.filter((m) => m.member && m.address !== own);
   if (!subs.length && !mine.length) return null;
-  const chip = (target: HydoriaTarget | undefined, label: string, title?: string) => (
-    <button key={target ?? 'main'} style={{ padding: '4px 12px' }} className={`chip ${value === target ? 'on' : ''}`} aria-pressed={value === target} data-sub={target ?? 'main'} title={title} onClick={() => onPick(target)}>{label}</button>
-  );
   return (
-    <div className="chips" role="group" aria-label={tr('操作账户')} data-testid="hydoria-picker" style={{ marginBottom: 14 }}>
-      {chip(undefined, tr('主账户'))}
-      {subs.map((s) => chip(s.index, s.name || tr('子账户 {index}', { index: s.index }), s.address))}
-      {mine.map((m) => chip(m.address, `${tr('多签')} ${short(m.address)}`, m.address))}
+    <div className="acct-picker">
+      <label htmlFor={id}>{label}</label>
+      <select id={id} value={value ?? 'main'} data-testid="hydoria-picker" onChange={(e) => onPick(e.target.value === 'main' ? undefined : e.target.value.startsWith('0x') ? e.target.value : Number(e.target.value))}>
+        <optgroup label={tr('我的账户')}>
+          <option value="main">{tr('主账户')}{own && ` · ${short(own)}`}</option>
+          {subs.map((s) => <option key={s.index} value={s.index}>{tr('子账户')} · {s.name || s.index} · {short(s.address)}</option>)}
+        </optgroup>
+        {mine.length > 0 && <optgroup label={tr('我参与的多签')}>
+          {mine.map((m) => <option key={m.address} value={m.address}>{m.label ?? tr('多签账户')} · {short(m.address)}</option>)}
+        </optgroup>}
+      </select>
     </div>
   );
 }

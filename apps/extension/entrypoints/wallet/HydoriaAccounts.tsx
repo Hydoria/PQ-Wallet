@@ -59,10 +59,10 @@ export function HydoriaAccounts({ account, main, address, label, sub, net, subs,
 
   const card = (m: HydoriaMultisig) => (
     <Panel key={m.address} data={{ 'data-ms': m.address }}
-      title={<>{m.address === own ? tr('主账户') : tr('多签账户')}{' '}<span className="badge">{tr('{m}/{n} 多签', { m: m.threshold, n: m.members.length })}</span>{!m.member && <>{' '}<span className="badge exp">{tr('本钱包不是成员')}</span></>}</>}
+      title={<>{m.address === own ? tr('主账户') : m.label ?? tr('多签账户')}{' '}<span className="badge">{tr('{m}/{n} 多签', { m: m.threshold, n: m.members.length })}</span>{!m.member && <>{' '}<span className="badge exp">{tr('本钱包不是成员')}</span></>}</>}
       desc={<span className="row" style={{ gap: 2 }}><span className="mono" title={m.address}>{short(m.address, 6)}</span><CopyButton text={m.address} /></span>}
       actions={<>
-        {m.address !== own && <button className="ghost small" onClick={() => cosign(net.id, 'forget', { address: m.address }).then(multisigs.reload, setErr)} data-testid="ms-forget">{tr('移除')}</button>}
+        {!m.label && <button className="ghost small" onClick={() => cosign(net.id, 'forget', { address: m.address }).then(multisigs.reload, setErr)} data-testid="ms-forget">{tr('移除')}</button>}
         {m.member && <button className="small" onClick={() => setDialog(m)} data-testid="ms-setup">{tr('修改成员')}</button>}
       </>}>
       {m.members.map((x) => (
@@ -108,7 +108,7 @@ export function HydoriaAccounts({ account, main, address, label, sub, net, subs,
       )}
 
       {section === 'agents' && <>
-        <HydoriaAccountPicker subs={subs.data ?? []} multisigs={list} own={own} value={sub} onPick={onPick} />
+        <HydoriaAccountPicker label={tr('所属账户')} subs={subs.data ?? []} multisigs={list} own={own} value={sub} onPick={onPick} />
         <Agents key={sub ?? 'main'} account={account} address={address} label={label} onManaged={showRequests} sub={sub} net={net} draft={prefill?.sub === sub ? prefill : undefined} onDraftDone={() => setPrefill(undefined)} />
       </>}
 
@@ -132,7 +132,7 @@ export function HydoriaAccounts({ account, main, address, label, sub, net, subs,
       {dialog === 'add' && <TextDialog title={tr('添加已有多签')} label={tr('多签账户地址')} onClose={() => setDialog(undefined)} onSubmit={async (v) => { await cosign(net.id, 'add', { address: v }); multisigs.reload(); setDialog(undefined); }} />}
       {/* 放在页面层：待签请求卡换位置时，对话框和已粘贴的文本不会丢 */}
       {dialog === 'import' && <TextDialog title={tr('导入待签请求')} label={tr('粘贴其他成员发来的文本')} area onClose={() => setDialog(undefined)} onSubmit={async (v) => { await requests.load(v); toast(tr('已导入，签名已核对')); setDialog(undefined); }} />}
-      {(dialog === 'setup' || current) && <Setup own={own} current={current} onClose={() => setDialog(undefined)} onSubmit={async (threshold, members) => {
+      {(dialog === 'setup' || current) && <Setup account={account} networkId={net.id} own={own} current={current} onClose={() => setDialog(undefined)} onSubmit={async (threshold, members) => {
         await cosign(net.id, 'policy', { accountIndex: account, sub: current?.address, threshold, members });
         requests.rows.reload();
         setDialog(undefined);

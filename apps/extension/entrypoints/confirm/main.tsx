@@ -326,7 +326,7 @@ async function buildHydoriaView(plan: HydoriaPlan, accounts: Account[], ctx: Add
     findings.push({ code: 'HYDORIA_INSUFFICIENT', level: 'elevated', message: tr('来源资金域余额不足') });
   if (decoded?.op.kind === 'set-multisig') {
     const { members } = decoded.op;
-    if (!cosign) findings.push({ code: 'HYDORIA_MULTISIG', level: 'high', message: tr('改为多签后不能变回单钥账户，普通 EVM 交易也会停用。已有代理仍然有效。同一地址在其他链上仍由原私钥控制') });
+    if (!cosign) findings.push({ code: 'HYDORIA_MULTISIG', level: 'high', message: tr('改为多签后不能变回单钥账户，普通 EVM 交易也会停用，请先把 EVM 域里的资产转出，否则本钱包动不了它们。已有代理仍然有效。同一地址在其他链上仍由原私钥控制') });
     if (!accounts.some((a) => members.includes(a.address.toLowerCase()))) findings.push({ code: 'HYDORIA_MULTISIG_OUT', level: 'high', message: tr('新成员里没有本钱包的账户，生效后本钱包不能再为它签名') });
   }
   if (net?.kind === 'mainnet') findings.push({ code: 'HYDORIA_MAINNET', level: 'elevated', message: tr('这是 Hydoria 主网，资产有真实价值，提交后不可撤销') });
@@ -368,7 +368,7 @@ function HydoriaDetails({ v }: { v: View }) {
     <>
       <dt>{tr('操作')}</dt>
       <dd data-testid="action">
-        {!isFundsOp(op) ? <b>{op.kind === 'set-sub-account' ? tr('开立子账户或修改名称') : op.kind === 'approve-agent' ? tr('授权代理') : op.kind === 'revoke-agent' ? tr('撤销一个代理') : op.kind === 'set-multisig' ? tr('设置多签成员和门限') : tr('撤销全部代理')}</b>
+        {!isFundsOp(op) ? <b>{op.kind === 'set-sub-account' ? (p.hydoria.subName === undefined ? tr('开立子账户') : tr('修改子账户名称')) : op.kind === 'approve-agent' ? tr('授权代理') : op.kind === 'revoke-agent' ? tr('撤销一个代理') : op.kind === 'set-multisig' ? tr('设置多签成员和门限') : tr('撤销全部代理')}</b>
           : op.kind === 'ledger-transfer' ? <>{tr('Native 账本转账')}{' '}<b className="mono" data-testid="amount">{amt}</b></> : <>{tr('把')}{' '}<b className="mono" data-testid="amount">{amt}</b>{' '}{op.kind === 'return' ? DOMAIN_LABEL[op.from] + ' →' : tr('从 Native 移到')}{' '}<b>{DOMAIN_LABEL[op.to]}</b></>}
       </dd>
       {p.hydoria.mode === 'cosign' && (
@@ -387,7 +387,7 @@ function HydoriaDetails({ v }: { v: View }) {
       {op.kind === 'set-sub-account' && (
         <>
           <dt>{tr('子账户')}</dt>
-          <dd data-testid="hydoria-manage"><b>{sanitizeText(op.name, 32)}</b> · {tr('子账户 {index}', { index: op.index })}</dd>
+          <dd data-testid="hydoria-manage">{p.hydoria.subName !== undefined && <>{sanitizeText(p.hydoria.subName, 32)} → </>}<b>{sanitizeText(op.name, 32)}</b> · {tr('子账户 {index}', { index: op.index })}</dd>
         </>
       )}
       {op.kind === 'approve-agent' && (

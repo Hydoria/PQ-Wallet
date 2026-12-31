@@ -510,7 +510,13 @@ export async function createPlan(born: number, x: { returnMove?: ReturnMove; n: 
   const gasPrice = await checkBudget(n, decoded, balanceBefore);
   if (decoded.account !== account || decoded.signer !== (cosign ? prepared.signer : owner) || decoded.requestId !== prepared.requestId) throw new Error('HYDORIA_DIGEST_MISMATCH');
   if (decoded.chainDomain !== n.chainDomain) throw new Error('HYDORIA_PIN_MISMATCH');
-  return stage(born, { ...x, gasPrice, typed: JSON.stringify(nativeIntentTypedDataV2(prepared)), canonicalIntent: prepared.canonicalIntent, requestId: prepared.requestId, signingDigest: prepared.signingDigest });
+  // 改名和开立在链上是同一种操作，确认窗口要分清
+  let subName: string | undefined;
+  if (decoded.op.kind === 'set-sub-account') {
+    const { index } = decoded.op;
+    if ((await accountView(client(n), account)).subAccounts.includes(index)) subName = (await accountView(client(n), subAccountAddressV1(account, index))).sub?.name;
+  }
+  return stage(born, { ...x, subName, gasPrice, typed: JSON.stringify(nativeIntentTypedDataV2(prepared)), canonicalIntent: prepared.canonicalIntent, requestId: prepared.requestId, signingDigest: prepared.signingDigest });
 }
 
 /** 新成员同意加入多签：签 AcceptPolicy，签名存入待签请求。 */
@@ -522,7 +528,7 @@ export async function createPolicyPlan(born: number, x: { n: HydoriaNetwork; acc
 export const policyAcceptance = (n: Pick<HydoriaNetwork, 'evmChainId' | 'chainDomain'>, p: MultisigPolicy) =>
   preparePolicyAcceptanceV2({ domain: { evmChainId: BigInt(n.evmChainId), chainDomain: n.chainDomain }, account: p.account, nonce: BigInt(p.nonce) }, BigInt(p.revision), { threshold: p.threshold, members: p.members });
 
-async function stage(born: number, x: { n: HydoriaNetwork; acc: { index: number; address: string }; source: RequestSource; note?: string; mode: 'submit' | 'sign' | 'cosign'; typed: string; canonicalIntent: string; requestId: string; signingDigest: string; policy?: MultisigPolicy; returnMove?: ReturnMove; gasPrice?: string; balanceBefore?: string }): Promise<{ planId: string; done: Promise<string> }> {
+async function stage(born: number, x: { n: HydoriaNetwork; acc: { index: number; address: string }; source: RequestSource; note?: string; mode: 'submit' | 'sign' | 'cosign'; typed: string; canonicalIntent: string; requestId: string; signingDigest: string; policy?: MultisigPolicy; subName?: string; returnMove?: ReturnMove; gasPrice?: string; balanceBefore?: string }): Promise<{ planId: string; done: Promise<string> }> {
   const { n, acc, typed } = x;
   const core = await loadCore();
   const info = JSON.parse(core.eip712_info(typed));
@@ -556,6 +562,7 @@ async function stage(born: number, x: { n: HydoriaNetwork; acc: { index: number;
       gasPrice: x.gasPrice,
       returnMove: x.returnMove,
       policy: x.policy,
+      subName: x.subName,
       networkName: n.name,
       gateway: n.gateway,
       canonicalIntent: x.canonicalIntent,

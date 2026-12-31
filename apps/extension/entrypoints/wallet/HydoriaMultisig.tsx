@@ -4,7 +4,8 @@ import { call } from '@/lib/client';
 import { locale, tr } from '@/lib/i18n';
 import { ErrorText, describeError, useAsync, useLive } from '@/ui/components';
 import { Icon } from '@/ui/icons';
-import { Callout, CopyButton, Modal, short } from '@/ui/kit';
+import { formatBalance } from '@/lib/units';
+import { Callout, CopyButton, Modal, short, toast } from '@/ui/kit';
 import type { HydoriaMultisig } from './HydoriaView';
 
 interface Row {
@@ -59,7 +60,7 @@ export function Requests({ x: { rows, err, busy, act }, onImport }: { x: ReturnT
               </div>}
             </div>
             <div className="row">
-              <button className="icon-btn" title={tr('删除')} aria-label={tr('删除')} onClick={() => act('remove', r.id)} data-testid="cs-remove"><Icon name="trash" size={15} /></button>
+              <button className="icon-btn" title={tr('删除')} aria-label={tr('删除')} onClick={() => act('remove', r.id).then(() => { if (r.kind === 'action' && r.signed.length) toast(tr('只从本机删除。已发给其他成员的签名在过期前仍然有效')); })} data-testid="cs-remove"><Icon name="trash" size={15} /></button>
               {open && <>
                 <CopyButton text={r.text} label={tr('复制请求')} className="small" testid="cs-copy" />
                 {r.canSign && <button className={r.ready ? 'small' : 'primary small'} disabled={busy} onClick={() => act('sign', r.id)} data-testid="cs-sign">{tr('签名')}</button>}
@@ -96,13 +97,19 @@ export function TextDialog({ title, label, area, onClose, onSubmit }: { title: s
   );
 }
 
-export function Setup({ own, current, onClose, onSubmit }: { own: string; current?: HydoriaMultisig; onClose: () => void; onSubmit: (threshold: number, members: string[]) => Promise<void> }) {
+export function Setup({ account, networkId, own, current, onClose, onSubmit }: { account: number; networkId: string; own: string; current?: HydoriaMultisig; onClose: () => void; onSubmit: (threshold: number, members: string[]) => Promise<void> }) {
   const id = useId();
   const [text, setText] = useState(current?.members.join('\n') ?? own + '\n');
   const [threshold, setThreshold] = useState(current?.threshold ?? 2);
   const [ack, setAck] = useState(!!current);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>();
+  // 改为多签后本钱包不能再从 EVM 域转出，先提醒还有多少资产在里面
+  const evm = useAsync<string[]>(async () => {
+    if (current) return [];
+    const o = await call<{ balances: { evm: string | null }; tokens: { symbol: string; decimals: number; balance: string | null }[] }>('hydoriaOverview', { accountIndex: account, networkId });
+    return [{ symbol: 'HYDO', decimals: 18, balance: o.balances.evm }, ...o.tokens].filter((t) => BigInt(t.balance ?? 0) > 0n).map((t) => `${formatBalance(t.balance!, t.decimals)} ${t.symbol}`);
+  }, [account, networkId, !!current]);
   const members = text.split(/[\s,，]+/).filter(Boolean);
   return (
     <Modal title={current ? tr('修改成员') : tr('改为多签')} onClose={onClose} testid="ms-dialog">
@@ -113,7 +120,8 @@ export function Setup({ own, current, onClose, onSubmit }: { own: string; curren
       <p className="hint">{tr('可以包含自己的地址。新成员先签名同意，人数达到门限后，才能提交更改。')}</p>
       {!current && (
         <Callout kind="warn" title={tr('改为多签后不能变回单钥账户')}>
-          {tr('子账户和代理照常使用，普通 EVM 交易会停用。同一地址在其他链上仍由原私钥控制。')}
+          {tr('子账户和代理照常使用，普通 EVM 交易会停用。请先把 EVM 域里的资产转出，否则本钱包动不了它们。同一地址在其他链上仍由原私钥控制。')}
+          {!!evm.data?.length && <p className="err" style={{ margin: '8px 0 0' }} data-testid="ms-evm">{tr('EVM 域里还有：{list}', { list: evm.data.join('、') })}</p>}
           <label className="row" style={{ marginTop: 8 }}><input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} data-testid="ms-ack" style={{ width: 'auto' }} />{tr('我已了解')}</label>
         </Callout>
       )}

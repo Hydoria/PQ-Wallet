@@ -28,7 +28,7 @@ export const walletMember = async (view: View): Promise<Account | undefined> => 
 // ---------- 多签账户列表 ----------
 
 interface Saved { networkId: string; address: string }
-export interface HydoriaMultisig { address: string; threshold: number; members: readonly string[]; member: boolean }
+export interface HydoriaMultisig { address: string; threshold: number; members: readonly string[]; member: boolean; /** 本钱包账户的名字；别人建的多签没有 */ label?: string }
 
 /** 用户添加的多签账户，加上本钱包里已改为多签的账户。成员和门限每次从链上读。 */
 export async function multisigs(networkId?: string): Promise<HydoriaMultisig[]> {
@@ -36,10 +36,10 @@ export async function multisigs(networkId?: string): Promise<HydoriaMultisig[]> 
   if (!n) return [];
   const c = client(n);
   const saved = ((await kvGet<Saved[]>(KV.hydoriaMultisigs)) ?? []).filter((x) => x.networkId === n.id).map((x) => x.address);
-  const own = (await accounts()).map((a) => a.address.toLowerCase());
-  const rows = await Promise.all([...new Set([...saved, ...own])].map(async (address) => {
+  const mine = new Map((await accounts()).map((a) => [a.address.toLowerCase(), a.label]));
+  const rows = await Promise.all([...new Set([...saved, ...mine.keys()])].map(async (address) => {
     const { multisig } = await accountView(c, address);
-    return multisig && { address, ...multisig, member: multisig.members.some((m) => own.includes(m)) };
+    return multisig && { address, ...multisig, member: multisig.members.some((m) => mine.has(m)), label: mine.get(address) };
   }));
   return rows.filter((x) => !!x);
 }
@@ -163,7 +163,9 @@ export async function cosigns(networkId?: string): Promise<CosignRow[]> {
     try {
       const x = await open(r);
       const { value } = await client(n).read('native', nativeSignerNoncesKeyV1(x.signer));
-      if (Date.now() > x.nonce + TTL_MS || (value && decodeNativeSignerNoncesV1(value).includes(BigInt(x.nonce)))) {
+      const used = value ? decodeNativeSignerNoncesV1(value) : [];
+      // 链上只留最近 100 个序号，满了以后更小的序号也不能再用（crates/protocol/nonce.rs）
+      if (Date.now() > x.nonce + TTL_MS || used.includes(BigInt(x.nonce)) || used.length >= 100 && used.every((u) => u >= BigInt(x.nonce))) {
         await removeRequest(r.id);
         return undefined;
       }

@@ -163,7 +163,7 @@ test('M2 2/3 转账：O 发起，C 导入后签名并提交；一个签名不能
     await C.page.setViewportSize({ width: 1280, height: 960 });
     await C.page.screenshot({ path: `${process.env.SHOTS}/ms-requests.png` });
     await C.page.click(tid('ha-agents'));
-    await C.page.click(`${tid('hydoria-picker')} [data-sub="${M}"]`);
+    await C.page.selectOption(tid('hydoria-picker'), M);
     await C.page.waitForTimeout(500);
     await C.page.screenshot({ path: `${process.env.SHOTS}/ms-agents.png` });
     await C.page.click(tid('ha-multisig'));
@@ -175,7 +175,7 @@ test('M2 2/3 转账：O 发起，C 导入后签名并提交；一个签名不能
     await C.page.screenshot({ path: `${process.env.SHOTS}/ms-dark.png` });
     await C.page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
     await C.page.click(tid('ha-agents'));
-    await C.page.click(`${tid('hydoria-picker')} [data-sub="main"]`);
+    await C.page.selectOption(tid('hydoria-picker'), 'main');
     await C.page.click(tid('agent-new'));
     await C.page.waitForTimeout(300);
     await C.page.screenshot({ path: `${process.env.SHOTS}/agent-dialog.png` });
@@ -222,6 +222,11 @@ test('M3 导入时拒绝重复成员、非成员、改动、错链和过期请�
   await importText(B, JSON.stringify(good));
   await B.page.waitForSelector(tid('ms-dialog'), { state: 'detached' });
   await signedCount(B, 1);
+  // 链上只留最近 100 个序号：都比请求新时，请求已不能执行，自动清除
+  const kept = gw.state.nonces.get(M);
+  gw.state.nonces.set(M, Array.from({ length: 100 }, (_, k) => i.nonce + 1n + BigInt(k)));
+  await waitFor(async () => (await send(O, { action: 'list' })).result.length === 0);
+  gw.state.nonces.set(M, kept);
   for (const w of [O, B]) for (let k = await w.page.locator(tid('cs-remove')).count(); k > 0; k--) { await click(w, tid('cs-remove')); await waitFor(async () => (await w.page.locator(tid('cs-remove')).count()) < k); }
 });
 
@@ -315,6 +320,8 @@ test('M7 已有子账户和代理的账户改为多签（原钥匙也是成员�
   await O.page.bringToFront();
   await O.page.waitForSelector(`${tid('ha-main')} :text("2/2")`);
   assert.equal(gw.state.agents.get(A).get(0).revokedMs, 0n); // 原代理不受影响
+  await click(O, tid('ha-multisig'));
+  assert.equal(await O.page.locator(`[data-ms="${M}"] ${tid('ms-forget')}`).count(), 0); // 本钱包自己的账户不能移除
   await Promise.all([O, B].map((w) => waitFor(async () => (await w.page.locator('[data-cs]').count()) === 0)));
 
   const finish = async (check, to) => {
@@ -338,6 +345,7 @@ test('M7 已有子账户和代理的账户改为多签（原钥匙也是成员�
   assert.equal(gw.state.subs.get(A).size, 1);
   const second = await nextConfirm(O.ctx, () => O.page.evaluate(() => { chrome.runtime.sendMessage({ type: 'hydoriaManage', accountIndex: 1, op: { kind: 'set-sub-account', name: 'next' } }); }), O.page);
   assert.match(await second.textContent(tid('hydoria-manage')), /子账户 2/);
+  assert.match(await second.textContent(tid('action')), /^开立子账户$/);
   await second.click(tid('reject'));
   await waitFor(async () => JSON.stringify(await send(O, { action: 'list' })).split('"id"').length === 2); // 拒绝后不留空请求
   await finish();
@@ -346,7 +354,7 @@ test('M7 已有子账户和代理的账户改为多签（原钥匙也是成员�
 
   // 子账户转账：主账户的多签成员签名
   await click(O, tid('tab-hsend'));
-  await O.page.click(`${tid('hydoria-picker')} [data-sub="0"]`);
+  await O.page.selectOption(tid('hydoria-picker'), '0');
   await O.page.fill(tid('hydoria-to'), C.address);
   await O.page.fill(tid('hydoria-amount'), '3');
   await approve(await nextConfirm(O.ctx, () => O.page.click(tid('hydoria-submit')), O.page), async (p) => {
@@ -373,7 +381,7 @@ test('M7 已有子账户和代理的账户改为多签（原钥匙也是成员�
 
   // 给多签账户的子账户新建代理
   await click(O, tid('ha-agents'));
-  await O.page.click(`${tid('hydoria-picker')} [data-sub="0"]`);
+  await O.page.selectOption(tid('hydoria-picker'), '0');
   await click(O, tid('agent-new'));
   await O.page.fill(tid('agent-name'), 'bot');
   await O.page.click(tid('agent-generate'));
