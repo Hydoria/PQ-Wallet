@@ -1,17 +1,18 @@
 import { walletEpoch, checkWallet } from '../lib/wallet-epoch';
 // 余额、代币、收款人、网络管理与钱包页转账。
-import { SEL, decodeAbiString, decodeCall, encodeBalanceOf, encodeTransfer } from '../lib/abi';
+import { decodeCall, encodeBalanceOf, encodeTransfer } from '../lib/abi';
 import { isEvmAddress, sameAddress } from '../lib/address-safety';
 import { loadCore } from '../lib/core';
 import { KV, STORES, audit, del, getAll, kvGet, kvSet, put } from '../lib/db';
-import type { Hex } from '../lib/hex';
 import { BUILTIN_NETWORKS, rpcUrlAllowed } from '../lib/networks';
 import * as rpc from '../lib/rpc';
-import { sanitizeText, symbolSuspicious } from '../lib/text-safety';
+import { sanitizeText } from '../lib/text-safety';
+import { explorerAllowed } from '../lib/site-network';
 import { decodeSignedEip1559 } from '../lib/signed-evm';
 import type { Execution, Network, Recipient, RequestSource, Token } from '../lib/types';
 import { formatUnits, parseUnits } from '../lib/units';
 import { proposeTx } from './plans';
+import { readTokenMeta } from './token-meta';
 import { accounts, allNetworks, currentNetwork, customNetworks, getNetwork, tokens } from './settings';
 
 export async function balances(accountIndex: number, networkId?: string) {
@@ -62,13 +63,7 @@ export async function addToken(address: unknown, networkId?: string): Promise<To
   const net = networkId ? await networkById(networkId) : await currentNetwork();
   const code = await rpc.getCode(net, addr);
   if (code === '0x') throw new Error('NOT_A_CONTRACT');
-  const dec = await rpc.ethCall(net, { to: addr, data: SEL.decimals as Hex });
-  const decimals = Number(BigInt(dec.slice(0, 66)));
-  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) throw new Error('BAD_DECIMALS');
-  const symRaw = decodeAbiString(await rpc.ethCall(net, { to: addr, data: SEL.symbol as Hex }));
-  // 代币元数据不可信：净化后保存；可疑符号加标注
-  let symbol = sanitizeText(symRaw ?? '?', 16) || '?';
-  if (symbolSuspicious(symbol)) symbol = `⚠${symbol}`;
+  const { symbol, decimals } = await readTokenMeta(net, addr);
   const all = (await kvGet<Token[]>(KV.tokens)) ?? [];
   if (all.some((t) => t.networkId === net.id && sameAddress(t.address, addr))) throw new Error('TOKEN_EXISTS');
   const t: Token = { networkId: net.id, address: addr, symbol, decimals, addedAt: Date.now() };
@@ -104,6 +99,7 @@ export async function addNetwork(n: unknown): Promise<Network> {
   const id = `eip155:${chainId}`;
   const builtin = BUILTIN_NETWORKS.find((n) => n.id === id);
   const net: Network = { ...builtin, id, chainId, name, rpcUrls, nativeSymbol: o.nativeSymbol ? symbol : builtin?.nativeSymbol ?? symbol, testnet: builtin?.testnet ?? !!o.testnet, custom: true };
+  if (!net.explorerUrl && explorerAllowed(o.explorerUrl)) net.explorerUrl = o.explorerUrl;
   const custom = (await customNetworks()).filter((x) => x.id !== id);
   await kvSet(KV.networks, [...custom, net], born);
   await audit('wallet-ui', 'addNetwork', `${id} ${rpcUrls.join(' ')}`);

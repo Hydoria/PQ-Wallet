@@ -2,6 +2,7 @@
 import { decodeCall, type DecodedCall, type VaultDeployCall } from './abi';
 import { assessAddress, sameAddress, type AddressContext } from './address-safety';
 import { hexToBytes } from './hex';
+import { looksLikeSignIn, parseSignIn, signInMatchesOrigin } from './siwe';
 import { sanitizeText } from './text-safety';
 import type { RiskFinding, RiskLevel, Simulation } from './types';
 import { MAX_UINT256 } from './units';
@@ -46,6 +47,24 @@ export interface TxRiskInput {
   vaultDeploy?: VaultDeployCall | null;
   /** 创建保险箱时：成员与门限是否与本机登记的某个保险箱一致（确认窗口核对） */
   vaultKnown?: boolean;
+}
+
+/**
+ * 无法解码的调用：默认高危。只有模拟成功、没有新授权，并且“只收不付”或收到的是认得的资产时才降为升高。
+ * 收到不认得的代币不算数：恶意合约可以随意发出假的转入事件。
+ */
+function assessUnknownCall(selector: string, sim?: Simulation): RiskFinding {
+  const c = sim?.status === 'ok' && sim.crossCheck !== 'inconsistent' ? sim.changes : undefined;
+  if (c?.approvals.length) return { code: 'SIMULATED_APPROVAL', level: 'high', message: tr('模拟显示这笔合约调用会授权别人动用你的资产，请核对“预计资产变化”里的授权对象') };
+  if (c) {
+    const native = BigInt(c.native);
+    const pays = native < 0n || c.tokens.some((t) => t.amount.startsWith('-')) || c.nfts.some((n) => n.out);
+    const gets = native > 0n || c.tokens.some((t) => !t.amount.startsWith('-')) || c.nfts.some((n) => !n.out);
+    const getsKnown = native > 0n || c.tokens.some((t) => t.known && !t.amount.startsWith('-'));
+    if (pays ? getsKnown : gets) return { code: 'SIMULATED_CALL', level: 'elevated', message: tr('合约调用：预计资产变化由节点模拟得出，实际结果可能不同，请核对') };
+    if (pays && !gets) return { code: 'SIMULATED_OUT_ONLY', level: 'high', message: tr('模拟显示这笔合约调用只转出资产，没有收到任何东西') };
+  }
+  return { code: 'UNDECODED_CALL', level: 'high', message: tr('无法解码的合约调用（函数 {selector}），钱包不能说明它会做什么', { selector }) };
 }
 
 const UNLIMITED = MAX_UINT256 >> 1n; // ≥ 2^255 视为无限
@@ -116,7 +135,7 @@ export function assessTx(i: TxRiskInput): { findings: RiskFinding[]; level: Risk
         if (i.vaultKnown === false) f.push({ code: 'VAULT_CREATE_UNKNOWN', level: 'high', message: tr('成员或门限与本机登记的保险箱不一致') });
         break;
       case 'unknown':
-        f.push({ code: 'UNDECODED_CALL', level: 'high', message: tr('无法解码的合约调用（函数 {selector}），钱包不能说明它会做什么', { selector: call.selector }) });
+        f.push(assessUnknownCall(call.selector, i.simulation));
         break;
     }
   }
@@ -179,7 +198,31 @@ export function assessTypedData(info: TypedDataInfo, json: unknown, expectedChai
   return f;
 }
 
-export function assessPersonal(payloadHex: string): { findings: RiskFinding[]; text: string | null } {
+/** 超过这个长度的签名内容一屏远远看不完，要求用户确认已看完。 */
+export const LONG_MESSAGE = 4000;
+
+export function longMessage(text: string): RiskFinding[] {
+  return text.length <= LONG_MESSAGE ? [] : [{ code: 'LONG_MESSAGE', level: 'elevated', message: tr('内容很长（{length} 个字符），重要条款可能藏在后面，请滚动看完再确认', { length: text.length }) }];
+}
+
+/** 登录签名：域名必须是发起请求的网站（ERC-4361）。 */
+export function assessSignIn(text: string, ctx: { origin: string; from: string; chainId: number }): RiskFinding[] {
+  const m = parseSignIn(text);
+  if (!m) {
+    return looksLikeSignIn(text)
+      ? [{ code: 'SIGN_IN_MALFORMED', level: 'high', message: tr('看起来是登录消息，但格式不标准，钱包无法核对它要登录哪个网站') }] : [];
+  }
+  const domain = sanitizeText(m.domain, 100);
+  if (!signInMatchesOrigin(m, ctx.origin)) {
+    return [{ code: 'SIGN_IN_DOMAIN', level: 'blocked', message: tr('这条消息用于登录 {domain}，但请求来自 {origin}。这是典型的钓鱼手法', { domain, origin: ctx.origin }) }];
+  }
+  const f: RiskFinding[] = [];
+  if (m.address.toLowerCase() !== ctx.from.toLowerCase()) f.push({ code: 'SIGN_IN_ACCOUNT', level: 'high', message: tr('登录消息里的账户不是当前签名的账户') });
+  if (m.chainId && m.chainId !== String(ctx.chainId)) f.push({ code: 'SIGN_IN_CHAIN', level: 'elevated', message: tr('登录消息里的链 ID 是 {0}，与当前网络不同', { 0: m.chainId }) });
+  return f;
+}
+
+export function assessPersonal(payloadHex: string, site?: { origin: string; from: string; chainId: number }): { findings: RiskFinding[]; text: string | null } {
   const bytes = hexToBytes(payloadHex);
   let text: string | null = null;
   try {
@@ -192,6 +235,8 @@ export function assessPersonal(payloadHex: string): { findings: RiskFinding[]; t
     f.push({ code: 'BLIND_SIGN', level: 'high', message: tr('要求签名的是不可读的字节（可能是交易或授权的哈希），钱包无法说明其含义') });
   } else {
     f.push({ code: 'PERSONAL_SIGN', level: 'standard', message: tr('签名一段文本消息（不会直接转移资产）') });
+    f.push(...longMessage(text));
+    if (site) f.push(...assessSignIn(text, site));
   }
   return { findings: f, text };
 }

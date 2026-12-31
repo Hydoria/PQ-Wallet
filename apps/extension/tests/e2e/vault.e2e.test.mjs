@@ -584,7 +584,7 @@ test('DApp 可选择保险箱地址：交易进入待签队列，消息签名被
   const sendWait = A.nextConfirm();
   const tx = d.evaluate((a) => window.ethereum.request({ method: 'eth_sendTransaction', params: [{ from: a, to: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8', value: '0x16345785d8a0000' }] }).then(() => 'ok', (e) => `${e.code}:${e.message}`), accounts[0]);
   await approve(await sendWait, { tail: ACC1 });
-  assert.match(await tx, /^4001:.*(vault|保险箱)/i);
+  assert.match(await tx, /^-32050:.*vault/i, '已排队等待联签，不是用户拒绝');
   assert.equal((await proposals(A)).length, before + 1, 'DApp 交易成为保险箱提案');
   const sig = await d.evaluate((a) => window.ethereum.request({ method: 'personal_sign', params: ['0x68656c6c6f', a] }).then(() => 'ok', (e) => String(e.code)), accounts[0]);
   assert.equal(sig, '4200', '保险箱地址不支持消息签名');

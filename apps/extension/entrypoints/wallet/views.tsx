@@ -422,6 +422,22 @@ export function Connections({ state }: { state: WalletState }) {
                   </optgroup>
                 )}
               </select>
+              <select
+                value={c.networkId}
+                aria-label={tr('网络')}
+                onChange={async (e) => {
+                  setErr(undefined);
+                  try {
+                    await call('switchConnectionNetwork', { origin: c.origin, networkId: e.target.value });
+                    toast(tr('网站已收到新网络'));
+                    reload();
+                  } catch (er) { setErr(er); }
+                }}
+                style={{ width: 'auto', maxWidth: 200 }}
+                data-testid="connection-network"
+              >
+                {state.networks.filter((n) => !n.testnet || state.settings.showTestnets || n.id === c.networkId).map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
+              </select>
               <button className="small" onClick={async () => { await call('revokeConnection', { origin: c.origin }); toast(tr('已断开')); reload(); }} data-testid="revoke">{tr('断开')}</button>
             </div>
           ))}

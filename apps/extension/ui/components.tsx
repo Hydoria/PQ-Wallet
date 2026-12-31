@@ -112,6 +112,8 @@ const errorMessages = (): Record<string, string> => ({
   RPC_BEHIND: tr('RPC 节点落后，请稍后再试'),
   UNKNOWN_ACCOUNT: tr('找不到该账户'),
   UNKNOWN_NETWORK: tr('找不到该网络，可能已被删除'),
+  UNKNOWN_CONNECTION: tr('找不到该网站连接，可能已被断开'),
+  VAULT_OTHER_NETWORK: tr('已连接的保险箱不在这个网络上，请先换成其他账户'),
   UNKNOWN_PLAN: tr('这笔请求已不存在，请重新发起'),
   PLAN_NOT_AWAITING: tr('这笔请求已处理过'),
   INSUFFICIENT_BALANCE: tr('余额不足'),

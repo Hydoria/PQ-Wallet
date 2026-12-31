@@ -16,6 +16,9 @@ import { routeExtra } from '@/background/extra';
 import { resumeSafeExecutions } from '@/background/safe';
 import { checkHydoriaEvm, resumeHydoria } from '@/background/hydoria';
 
+/** 这些操作会改变未连接网站看到的网络，或清空全部授权；单个网站的授权变化由 dapp.ts 通知。 */
+const AFFECTS_SITES = new Set(['setNetwork', 'setSettings', 'hydoriaSelect', 'hydoriaAddNetwork', 'createWallet', 'importWallet', 'importBackup', 'importKeystore', 'resetWallet']);
+
 export default defineBackground(() => {
   let startup: Promise<void> | undefined;
   function ready() {
@@ -131,7 +134,7 @@ export default defineBackground(() => {
       case 'addNetwork':
         return assets.addNetwork(msg.network);
       case 'removeNetwork':
-        await assets.removeNetwork(msg.networkId);
+        await dapp.removeNetwork(msg.networkId);
         return { ok: true };
       case 'recipients':
         return assets.recipients();
@@ -151,6 +154,8 @@ export default defineBackground(() => {
         return dapp.connections();
       case 'switchConnection':
         return dapp.switchConnection(msg.origin, msg.accountIndex, msg.vault);
+      case 'switchConnectionNetwork':
+        return dapp.switchConnectionNetwork(msg.origin, msg.networkId);
       case 'revokeConnection':
         await dapp.revokeConnection(msg.origin);
         return { ok: true };
@@ -190,6 +195,8 @@ export default defineBackground(() => {
       // ---- DApp ----
       case 'dapp':
         return dapp.handleDapp(caller, msg.method, msg.params);
+      case 'dappState':
+        return dapp.dappState(caller);
       default:
         return routeExtra(type, msg, caller);
     }
@@ -200,9 +207,12 @@ export default defineBackground(() => {
     if (msg?.target === 'offscreen' || msg?.type === 'event') return false; // 不是发给后台的
     const caller = classifySender(sender, extBase, chrome.runtime.id);
     handle(msg, caller).then(
-      (result) => sendResponse({ result }),
+      (result) => {
+        if (AFFECTS_SITES.has(msg.type)) void dapp.notifySites();
+        sendResponse({ result });
+      },
       (err) => {
-        if (err instanceof dapp.ProviderError) sendResponse({ error: { code: err.code, message: err.message } });
+        if (err instanceof dapp.ProviderError) sendResponse({ error: { code: err.code, message: err.message, data: err.data } });
         else sendResponse({ error: { code: -32603, message: String(err?.message ?? err).slice(0, 300) } });
       },
     );

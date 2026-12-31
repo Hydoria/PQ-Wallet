@@ -16,6 +16,19 @@ export const SEL = {
   permit2Approve: '0x87517c45',
 } as const;
 
+// 常见函数名，只用于显示。任何合约都能使用相同的选择器，不能据此判断调用是否安全。
+const COMMON_FUNCTIONS: Record<string, string> = {
+  '0xd0e30db0': 'deposit', '0x6e553f65': 'deposit', '0x2e1a7d4d': 'withdraw', '0xb460af94': 'withdraw', '0xba087652': 'redeem',
+  '0xa0712d68': 'mint', '0x40c10f19': 'mint', '0x42966c68': 'burn', '0x4e71d92d': 'claim', '0x1e83409a': 'claim',
+  '0xa694fc3a': 'stake', '0x2e17de78': 'unstake', '0xac9650d8': 'multicall', '0x5ae401dc': 'multicall',
+  '0x24856bc3': 'execute', '0x3593564c': 'execute', '0x617ba037': 'supply', '0xa415bcad': 'borrow', '0x573ade81': 'repay',
+  '0x38ed1739': 'swapExactTokensForTokens', '0x7ff36ab5': 'swapExactETHForTokens', '0x18cbafe5': 'swapExactTokensForETH',
+  '0x8803dbee': 'swapTokensForExactTokens', '0x42842e0e': 'safeTransferFrom', '0xf242432a': 'safeTransferFrom',
+  '0xf2fde38b': 'transferOwnership', '0x5c19a95c': 'delegate', '0x3659cfe6': 'upgradeTo', '0x4f1ef286': 'upgradeToAndCall',
+  '0xd505accf': 'permit',
+};
+export const functionName = (selector: string): string | undefined => COMMON_FUNCTIONS[selector.toLowerCase()];
+
 function word(v: bigint): string {
   if (v < 0n || v > MAX_UINT256) throw new Error('ABI_RANGE');
   return v.toString(16).padStart(64, '0');
