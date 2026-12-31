@@ -26,7 +26,7 @@ export async function hydoriaAccounts(accountIndex: number, networkId?: string, 
     subAccounts: subs.map((s) => ({ subIndex: s.index, name: sanitizeText(s.name, 40), address: short(s.address) })),
     agentsOf: subIndex === undefined ? 'main' : `subIndex ${subIndex}`,
     agents: list.agents.map((x) => ({ slot: x.slot, name: sanitizeText(x.name, 40), address: x.address && short(x.address), state: x.state, expires: iso(x.expiresMs) })),
-    canAddAgent: list.freeSlot !== null && !main,
+    canAddAgent: list.freeSlot !== null,
     otherMultisigs: all.filter((m) => m !== main).map((m) => ({ address: short(m.address), threshold: `${m.threshold}/${m.members.length}`, thisWalletIsMember: m.member })),
     pendingRequests: requests.filter((r) => !r.error).slice(0, 20).map((r) => ({
       requestId: r.id.slice(0, 10), account: short(r.account), summary: r.summary.replace(/0x[0-9a-fA-F]{40}/g, short), signatures: `${r.signed.length}/${r.threshold}`,
@@ -49,15 +49,12 @@ export async function manageHydoria(a: ManageArgs, networkId: string, source: Re
   const { main } = await context(a.accountIndex, networkId);
   const manage = async (op: Parameters<typeof proposeManage>[0]['op'], sub?: number | string) =>
     waiting((await proposeManage({ accountIndex: a.accountIndex, networkId, sub, op, source, note: a.note })).planId);
-  // 主账户自己是多签时，按多签账户操作
-  const target = a.subIndex ?? main?.address;
   switch (a.op) {
     case 'create-sub-account': return manage({ kind: 'set-sub-account', name: need('name') });
     case 'rename-sub-account': return manage({ kind: 'set-sub-account', index: need('subIndex'), name: need('name') });
-    case 'revoke-agent': return manage({ kind: 'revoke-agent', slot: need('slot') }, target);
-    case 'revoke-all-agents': return manage({ kind: 'revoke-all-agents' }, target);
+    case 'revoke-agent': return manage({ kind: 'revoke-agent', slot: need('slot') }, a.subIndex);
+    case 'revoke-all-agents': return manage({ kind: 'revoke-all-agents' }, a.subIndex);
     case 'new-agent': {
-      if (main) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
       const name = need('name');
       if ((await selected())?.id !== (await networkFor(networkId))?.id) throw new Error('HYDORIA_SWITCH_NETWORK');
       if (a.subIndex !== undefined && !(await subAccounts(a.accountIndex, networkId)).some((s) => s.index === a.subIndex)) throw new Error('HYDORIA_BAD_SUB');

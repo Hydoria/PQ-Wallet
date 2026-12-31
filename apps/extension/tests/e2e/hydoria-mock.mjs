@@ -101,14 +101,22 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
 
   /** 多签账户只认成员签名，单钥账户只认自己的签名（intent_auth.rs verify_signer_v1）。 */
   function authorized(i) {
-    const ms = state.multisigs.get(i.account);
+    // 子账户没有密钥，由主账户签名；主账户是多签时由它的成员签名
+    if (i.signer !== i.account && subOf(i.account)?.master !== i.signer) return false;
+    const ms = state.multisigs.get(i.signer);
     if (!ms) return i.proof.kind === 'key' && (i.signer === i.account || subOf(i.account)?.master === i.signer);
     if (i.proof.kind !== 'multisig') return false;
     try { sdk.verifyMultisigProofsV1(ms, sdk.actionDigestV1(domain, { ...i, payload: Buffer.from(i.canonicalIntent, 'hex') }), i.proof.proofs); return true; } catch { return false; }
   }
 
+  /** SDK 带 domain 核对时不认多签替子账户签名，这种帧只解码，链和签名由 authorized 按节点规则核对。 */
+  function inspect(frameHex, max) {
+    const i = sdk.inspectSignedNativeIntentV2(frameHex, max);
+    return i.proof.kind === 'multisig' && i.signer !== i.account ? i : sdk.inspectSignedNativeIntentV2(frameHex, max, domain);
+  }
+
   function execute(frameHex) {
-    const i = sdk.inspectSignedNativeIntentV2(frameHex, 16384, domain); // 核对链与签名
+    const i = inspect(frameHex, 16384); // 核对链与签名
     if (i.body.kind !== 'kernel-control') return { rejected: 5 };
     if (i.gas?.policyRevision !== 4n || i.gas.maximumUnits < 1n) return { rejected: 5 };
     const acct = i.account;
@@ -260,7 +268,7 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
         if (lane === 'native') r = execute(body.toString('hex'));
         else {
           const unsigned = body.subarray(0, -1);
-          const i = sdk.inspectSignedNativeIntentV2(unsigned.subarray(30).toString('hex'), 4096, domain);
+          const i = inspect(unsigned.subarray(30).toString('hex'), 4096);
           const decoded = lane === 'spot' ? sdk.decodeNativeSpotActionV3(unsigned) : sdk.decodePerpLaneFrameV2(unsigned);
           const op = lane === 'spot' ? decoded.ops[0] : decoded;
           const used = state.nonces.get(i.signer) ?? [];

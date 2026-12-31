@@ -289,7 +289,7 @@ async function buildHydoriaView(plan: HydoriaPlan, accounts: Account[], ctx: Add
   }
   if (decoded && net) {
     // 联合签名时，请求的签名者是多签账户，本机账户是它的成员
-    if (!own || (cosign ? decoded.signer !== decoded.account || decoded.account === own.address.toLowerCase() : decoded.signer !== own.address.toLowerCase()) || own.address.toLowerCase() !== plan.from.toLowerCase())
+    if (!own || !cosign && decoded.signer !== own.address.toLowerCase() || own.address.toLowerCase() !== plan.from.toLowerCase())
       findings.push({ code: 'ACCOUNT_MISMATCH', level: 'blocked', message: tr('签名账户与钱包记录不一致') });
     if (decoded.op.kind !== 'return' && (!decoded.gas || !plan.hydoria.gasPrice))
       findings.push({ code: 'HYDORIA_GAS_POLICY', level: 'blocked', message: tr('Native Gas 策略不可用、已变化或超出钱包上限，请刷新后重试') });
@@ -373,8 +373,8 @@ function HydoriaDetails({ v }: { v: View }) {
       </dd>
       {p.hydoria.mode === 'cosign' && (
         <>
-          <dt>{tr('操作账户')}</dt>
-          <dd data-testid="hydoria-sub"><b>{tr('多签账户')}</b><br /><Address value={d.account} /></dd>
+          <dt>{d.sub ? tr('签名的多签账户') : tr('操作账户')}</dt>
+          <dd data-testid={d.sub ? 'hydoria-joint' : 'hydoria-sub'}><b>{tr('多签账户')}</b><br /><Address value={d.signer} /></dd>
         </>
       )}
       {op.kind === 'set-multisig' && <Members threshold={op.threshold} members={op.members} />}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatBalance } from '../../lib/units';
-import { isCoreReturn, CORE_TRANSFER, coreTransferData, prepareReturn, decodeIntent, parseHydoriaNetwork, sumDomains } from '../../lib/hydoria';
-import { agentPossessionV1, nextNativeNonceV1, prepareNativeAccountControlV1, prepareNativeLedgerRequestV3, secp256k1SignerV1, subAccountAddressV1, keyProofV1, prepareAccountMigrationV2, preparePolicyAcceptanceV2 } from '../../vendor/hydoria-sdk/index.js';
+import { assembleJointFrame, isCoreReturn, CORE_TRANSFER, coreTransferData, prepareReturn, decodeIntent, parseHydoriaNetwork, sumDomains } from '../../lib/hydoria';
+import { assembleSignedNativeIntentV2, assembleSpotOwnerFrameV1, assemblePerpLanePolicyV2, inspectSignedNativeIntentV2, agentPossessionV1, nextNativeNonceV1, prepareNativeAccountControlV1, prepareNativeLedgerRequestV3, secp256k1SignerV1, subAccountAddressV1, keyProofV1, prepareAccountMigrationV2, preparePolicyAcceptanceV2 } from '../../vendor/hydoria-sdk/index.js';
 
 const pins = { chainDomain: '11'.repeat(32), protocolDomain: '22'.repeat(32), nativeAsset: '33'.repeat(32) };
 const domain = { evmChainId: 68796901n, chainDomain: pins.chainDomain };
@@ -134,5 +134,28 @@ describe('账户管理意图', () => {
     for (const bad of [put(3, '31'), put(4, '01'), put(13, '03'), put(14, '01'), v2 + '00', v2.slice(0, -2)]) expect(() => decodeIntent(bad)).toThrow();
     const v1 = prepareNativeAccountControlV1(header, { kind: 'set_multisig', expectedRevision: 0n, multisig } as never).canonicalIntent;
     expect(() => decodeIntent(v1)).toThrow('HYDORIA_UNSUPPORTED_INTENT');
+  });
+});
+
+describe('assembleJointFrame', () => {
+  const signers = [1, 2, 3].map((n) => secp256k1SignerV1(new Uint8Array(32).fill(n))).sort((a, b) => (a.address < b.address ? -1 : 1));
+  const digest = (h: string) => Uint8Array.from(h.match(/../g)!, (x) => parseInt(x, 16));
+  const sign = (h: string) => Promise.all(signers.map((s) => keyProofV1(s, digest(h))));
+  it('账户自己的多签：与 SDK 组装的 Native、Spot、Perp 帧逐字节一致', async () => {
+    const p = prepareNativeLedgerRequestV3({ ...base, nativeAsset: pins.nativeAsset, control: { kind: 'ledger_transfer', assetId: pins.nativeAsset, recipient: B, amount: 123n } });
+    const proofs = await sign(p.signingDigest);
+    expect(assembleJointFrame(p, proofs)).toBe(assembleSignedNativeIntentV2(p, { kind: 'multisig', proofs }).canonicalFrame);
+    for (const from of ['spot', 'perp'] as const) {
+      const r = prepareReturn({ from, amount: '7', asset: pins.nativeAsset, evmChainId: Number(domain.evmChainId) }, domain, A, base.nonce);
+      const ps = await sign(r.signingDigest);
+      const want = from === 'spot' ? assembleSpotOwnerFrameV1(r as never, { kind: 'multisig', proofs: ps }) : assemblePerpLanePolicyV2(r as never, { kind: 'multisig', proofs: ps });
+      expect(assembleJointFrame(r, ps)).toBe(want.canonicalTransaction);
+    }
+  });
+  it('替子账户签名：SDK 能解出子账户、主账户和全部签名', async () => {
+    const sub = subAccountAddressV1(A, 3);
+    const p = prepareNativeLedgerRequestV3({ ...base, account: sub, subAccount: { master: A, index: 3 }, nativeAsset: pins.nativeAsset, control: { kind: 'ledger_transfer', assetId: pins.nativeAsset, recipient: B, amount: 1n } });
+    const proofs = await sign(p.signingDigest);
+    expect(inspectSignedNativeIntentV2(assembleJointFrame(p, proofs), 16384)).toMatchObject({ account: sub, signer: A, proof: { kind: 'multisig', proofs } });
   });
 });

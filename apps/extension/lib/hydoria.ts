@@ -1,6 +1,6 @@
 // Hydoria 公链接入：网络配置、待签意图的独立解码（后台与确认窗口共用）。
 // 编码、EIP-712 待签数据与 NUP7 组装用内置的 Hydoria SDK（vendor/hydoria-sdk，原样复制，不修改）。
-import { PROTOCOL_ADDRESSES, encodeApproveAgentV1, encodeSetSubAccountV1, isProtocolAddress, schemeKeyAddressV1, subAccountAddressV1, prepareSpotOwnerFrameV1, preparePerpLanePolicyV2, PERP_POLICY_AGENT, type SigningDomainV1, canonicalMultisigV1, decodeKeyProofV1, encodeMultisigV1, inspectNativeIntentV2, type InspectedNativeIntentV2 } from '../vendor/hydoria-sdk/index.js';
+import { encodeKeyProofV1, type KeyProofV1, PROTOCOL_ADDRESSES, encodeApproveAgentV1, encodeSetSubAccountV1, isProtocolAddress, schemeKeyAddressV1, subAccountAddressV1, prepareSpotOwnerFrameV1, preparePerpLanePolicyV2, PERP_POLICY_AGENT, type SigningDomainV1, canonicalMultisigV1, decodeKeyProofV1, encodeMultisigV1, inspectNativeIntentV2, type InspectedNativeIntentV2 } from '../vendor/hydoria-sdk/index.js';
 import { lazyTr, trKey } from '@/lib/i18n';
 
 /** HYDO 精度（crates/protocol/hydoria.rs：HYDO_DECIMALS = 18）。 */
@@ -116,6 +116,19 @@ export function subLink(account: string, signer: string): { master: string; inde
   throw new Error('HYDORIA_UNSUPPORTED_INTENT');
 }
 
+/**
+ * 多签主账户替子账户签名的帧。SDK 的组装函数只允许多签为自己签名，链上则认主账户的多签（intent_auth.rs verify_signer_v1），
+ * 所以这里按同一格式拼：NUP7 ‖ 意图长度 ‖ 意图 ‖ 2 ‖ 签名数 ‖ 成员签名；Spot、Perp 帧再加 30 字节头和结尾的 0。
+ * 签名须事先用 verifyMultisigProofsV1 核对过。格式与 SDK 逐字节一致，由单元测试保证。
+ */
+export function assembleJointFrame(prepared: { canonicalIntent: string; laneHeader?: string }, proofs: readonly KeyProofV1[]): string {
+  const u32 = (n: number) => n.toString(16).padStart(8, '0');
+  const intent = prepared.canonicalIntent;
+  const payload = u32(intent.length / 2) + intent + '02' + proofs.length.toString(16).padStart(2, '0') + proofs.map((p) => hex(encodeKeyProofV1(p))).join('');
+  const frame = '843f36b2b881ab3a0100' + hex(new TextEncoder().encode('NUP7')) + '0004' + u32(payload.length / 2) + payload;
+  return prepared.laneHeader === undefined ? frame : prepared.laneHeader + frame + '00';
+}
+
 export function prepareReturn(move: ReturnMove, domain: SigningDomainV1, account: string, nonce: bigint, subAccount?: { master: string; index: number }) {
   const transfer = { to: 'native' as const, asset: move.asset, amount: BigInt(move.amount) };
   if (move.from === 'spot') return prepareSpotOwnerFrameV1({ domain, account, nonce, subAccount, ops: [{ kind: 'transfer', ...transfer }] });
@@ -131,7 +144,7 @@ export type HydoriaManageOp =
   | { kind: 'revoke-all-agents' }
   | { kind: 'set-multisig'; revision: string; threshold: number; members: string[] };
 
-/** 操作对象：子账户序号，或多签账户地址；不给时是当前账户自己。 */
+/** 操作对象：当前账户的子账户序号，或别人建的多签账户的地址；不给时是当前账户自己。 */
 export type HydoriaTarget = number | string;
 
 /** 新成员同意加入多签时签的内容（AcceptPolicy）。 */

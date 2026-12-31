@@ -108,11 +108,10 @@ test('AI2 新建代理：打开管理页填好表单，私钥只在页面，不�
   await waitFor(() => gw.state.agents.get(M).get(0).revokedMs > 0n);
 });
 
-test('AI3 多签：成员不是用户亲手写的就拒绝；有子账户时不能改；参数不全被拒绝', async () => {
+test('AI3 多签：成员不是用户亲手写的就拒绝；参数不全被拒绝', async () => {
   // 工具参数写在用户消息里会被当作用户亲手写的，所以这里让模型换一个地址
   const err = async (args) => /ERROR: .*/.exec(await ask('createHydoriaManageIntent', args))?.[0] ?? '';
   assert.match(await err({ op: 'rename-sub-account', name: 'x' }), /AI_OUTPUT_INVALID/);
-  assert.match(await err({ op: 'set-multisig', threshold: 1, members: [ACC1] }), /HYDORIA_HAS_SUBS/);
   assert.match(await err({ op: 'sign-request', requestId: 'ab'.repeat(8) }), /HYDORIA_COSIGN_GONE/);
   // 换到没有子账户的账户 2
   await wallet.bringToFront();

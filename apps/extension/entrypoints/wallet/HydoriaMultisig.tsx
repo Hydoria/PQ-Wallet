@@ -8,7 +8,7 @@ import { Callout, CopyButton, Modal, short } from '@/ui/kit';
 import type { HydoriaMultisig } from './HydoriaView';
 
 interface Row {
-  id: string; kind: 'action' | 'policy'; account: string; summary: string; threshold: number; members: string[]; signed: string[];
+  signer: string; sub?: number; id: string; kind: 'action' | 'policy'; account: string; summary: string; threshold: number; members: string[]; signed: string[];
   expiresAt: number; canSign: boolean; ready: boolean; stale: boolean; submitted: boolean; error?: string; text: string;
 }
 
@@ -54,7 +54,7 @@ export function Requests({ x: { rows, err, busy, act }, onImport }: { x: ReturnT
             <div className="meta">
               <div className="title">{r.error ? describeError(new Error(r.error)) : r.summary}</div>
               {!r.error && <div className="sub">
-                {tr('多签')} <span className="mono">{short(r.account)}</span> · {r.stale ? <span className="err">{tr('已失效，请重新发起')}</span> : r.submitted ? tr('已提交') : r.ready ? tr('签名已够') : tr('还差 {n} 人签名', { n: Math.max(0, r.threshold - r.signed.length) })}
+                {tr('多签')} <span className="mono">{short(r.signer)}</span>{r.sub !== undefined && <> · {tr('子账户 {index}', { index: r.sub })}</>} · {r.stale ? <span className="err">{tr('已失效，请重新发起')}</span> : r.submitted ? tr('已提交') : r.ready ? tr('签名已够') : tr('还差 {n} 人签名', { n: Math.max(0, r.threshold - r.signed.length) })}
                 {open && <> · {tr('{t} 前有效', { t: new Date(r.expiresAt).toLocaleString(locale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) })}</>}
               </div>}
             </div>
@@ -96,9 +96,9 @@ export function TextDialog({ title, label, area, onClose, onSubmit }: { title: s
   );
 }
 
-export function Setup({ current, onClose, onSubmit }: { current?: HydoriaMultisig; onClose: () => void; onSubmit: (threshold: number, members: string[]) => Promise<void> }) {
+export function Setup({ own, current, onClose, onSubmit }: { own: string; current?: HydoriaMultisig; onClose: () => void; onSubmit: (threshold: number, members: string[]) => Promise<void> }) {
   const id = useId();
-  const [text, setText] = useState(current?.members.join('\n') ?? '');
+  const [text, setText] = useState(current?.members.join('\n') ?? own + '\n');
   const [threshold, setThreshold] = useState(current?.threshold ?? 2);
   const [ack, setAck] = useState(!!current);
   const [busy, setBusy] = useState(false);
@@ -110,10 +110,10 @@ export function Setup({ current, onClose, onSubmit }: { current?: HydoriaMultisi
       <textarea id={id + 'm'} rows={5} className="mono" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} autoFocus data-testid="ms-members" />
       <label htmlFor={id + 't'}>{tr('需要几人签名')}</label>
       <input id={id + 't'} type="number" min={1} max={Math.max(1, members.length)} value={threshold} onChange={(e) => setThreshold(Number(e.target.value))} data-testid="ms-threshold" />
-      <p className="hint">{tr('成员不能是这个账户自己。新成员先签名同意，人数达到门限后，才能提交更改。')}</p>
+      <p className="hint">{tr('可以包含自己的地址。新成员先签名同意，人数达到门限后，才能提交更改。')}</p>
       {!current && (
         <Callout kind="warn" title={tr('改为多签后不能变回单钥账户')}>
-          {tr('普通 EVM 交易会停用，已有代理仍然有效。同一地址在其他链上仍由原私钥控制。')}
+          {tr('子账户和代理照常使用，普通 EVM 交易会停用。同一地址在其他链上仍由原私钥控制。')}
           <label className="row" style={{ marginTop: 8 }}><input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} data-testid="ms-ack" style={{ width: 'auto' }} />{tr('我已了解')}</label>
         </Callout>
       )}

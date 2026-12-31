@@ -80,7 +80,7 @@ const proofOf = (hex: string): KeyProofV1 => {
   return { kind: proof.kind, publicKey: bytesToHex(b.subarray(1, split)), signature: bytesToHex(b.subarray(split)) };
 };
 
-interface Opened { r: CosignRequest; n: HydoriaNetwork; view: View; multisig: MultisigV1; signed: string[]; nonce: number; d?: DecodedIntent; prepared?: PreparedNativeIntentV2; move?: ReturnMove }
+interface Opened { signer: string; r: CosignRequest; n: HydoriaNetwork; view: View; multisig: MultisigV1; signed: string[]; nonce: number; d?: DecodedIntent; prepared?: PreparedNativeIntentV2; move?: ReturnMove }
 
 /** 重新解码并核对一份请求：链、账户、操作种类、摘要，以及每个签名都来自不同的成员。 */
 async function open(r: CosignRequest): Promise<Opened> {
@@ -88,7 +88,10 @@ async function open(r: CosignRequest): Promise<Opened> {
   if (!n) throw new Error('HYDORIA_UNKNOWN_NETWORK');
   const domain = await verifiedDomain(n);
   const view = await accountView(client(n), r.account);
-  if (view.frozen || view.sub || view.subAccounts.length) throw new Error('HYDORIA_COSIGN_BAD');
+  // 子账户没有密钥，由主账户的多签成员签名
+  const signer = view.sub?.master ?? r.account;
+  const owner = view.sub ? await accountView(client(n), signer) : view;
+  if (view.frozen || owner.frozen || view.sub && r.policy) throw new Error('HYDORIA_COSIGN_BAD');
   let multisig: MultisigV1;
   let digest: string;
   let extra: Pick<Opened, 'd' | 'prepared' | 'move'> = {};
@@ -100,14 +103,13 @@ async function open(r: CosignRequest): Promise<Opened> {
     digest = policyAcceptance(n, r.policy).signingDigest;
     nonce = r.policy.nonce;
   } else {
-    if (!view.multisig) throw new Error('HYDORIA_NOT_MULTISIG');
-    multisig = view.multisig;
+    if (!owner.multisig) throw new Error('HYDORIA_NOT_MULTISIG');
+    multisig = owner.multisig;
     const move = r.move && { from: r.move.from, amount: r.move.amount, asset: n.nativeAsset, evmChainId: n.evmChainId };
     const d = decodeIntent(r.intent!, move);
     const { op } = d;
-    if (d.account !== r.account || d.signer !== r.account || d.chainDomain !== n.chainDomain) throw new Error('HYDORIA_COSIGN_BAD');
-    if (isFundsOp(op) ? op.kind === 'domain-move' && op.to === 'evm' || 'asset' in op && op.asset !== n.nativeAsset
-      : op.kind === 'set-sub-account' || op.kind === 'approve-agent' || op.kind === 'set-multisig' && op.members.includes(r.account)) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
+    if (d.account !== r.account || d.signer !== signer || d.chainDomain !== n.chainDomain) throw new Error('HYDORIA_COSIGN_BAD');
+    if (isFundsOp(op) ? op.kind === 'domain-move' && op.to === 'evm' || 'asset' in op && op.asset !== n.nativeAsset : false) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
     const prepared = preparedFrom(d, r.intent!, domain);
     digest = prepared.signingDigest;
     nonce = d.nonce;
@@ -120,11 +122,11 @@ async function open(r: CosignRequest): Promise<Opened> {
     return who;
   });
   if (new Set(signed).size !== signed.length) throw new Error('HYDORIA_COSIGN_DUPLICATE');
-  return { r, n, view, multisig, signed, nonce: Number(nonce), ...extra };
+  return { signer, r, n, view, multisig, signed, nonce: Number(nonce), ...extra };
 }
 
 function checkPolicy(p: MultisigPolicy) {
-  const bad = !isEvmAddress(p.account) || !Array.isArray(p.members) || p.members.some((m) => !isEvmAddress(m) || m !== m.toLowerCase() || isProtocolAddress(m) || /^0x0{40}$/.test(m) || m === p.account);
+  const bad = !isEvmAddress(p.account) || !Array.isArray(p.members) || p.members.some((m) => !isEvmAddress(m) || m !== m.toLowerCase() || isProtocolAddress(m) || /^0x0{40}$/.test(m));
   if (bad) throw new Error('HYDORIA_BAD_MEMBERS');
   try {
     const m = canonicalMultisigV1({ threshold: p.threshold, members: p.members });
@@ -145,6 +147,8 @@ async function stale(x: Opened): Promise<boolean> {
 }
 
 export interface CosignRow {
+  /** 签名的多签账户；子账户的请求另给子账户序号 */
+  signer: string; sub?: number;
   id: string; kind: 'action' | 'policy'; account: string; summary: string; threshold: number; members: readonly string[]; signed: string[];
   expiresAt: number; canSign: boolean; ready: boolean; stale: boolean; submitted: boolean; error?: string; text: string;
 }
@@ -158,13 +162,14 @@ export async function cosigns(networkId?: string): Promise<CosignRow[]> {
   const rows = await Promise.all((await requests()).filter((r) => r.networkId === n.id).map(async (r): Promise<CosignRow | undefined> => {
     try {
       const x = await open(r);
-      const { value } = await client(n).read('native', nativeSignerNoncesKeyV1(r.account));
+      const { value } = await client(n).read('native', nativeSignerNoncesKeyV1(x.signer));
       if (Date.now() > x.nonce + TTL_MS || (value && decodeNativeSignerNoncesV1(value).includes(BigInt(x.nonce)))) {
         await removeRequest(r.id);
         return undefined;
       }
       const old = await stale(x);
       return {
+        signer: x.signer, sub: x.d?.sub?.index,
         id: r.id, kind: r.policy ? 'policy' : 'action', account: r.account, summary: r.policy ? policyText(r.policy) : operationText(x.d!.op),
         threshold: x.multisig.threshold, members: x.multisig.members, signed: x.signed, expiresAt: x.nonce + TTL_MS, stale: old,
         canSign: !old && x.multisig.members.some((m) => own.includes(m) && !x.signed.includes(m)),
@@ -173,7 +178,7 @@ export async function cosigns(networkId?: string): Promise<CosignRow[]> {
         submitted: !!x.d && sent.has(x.d.requestId), text: exportText(r),
       };
     } catch (e) {
-      return { id: r.id, kind: r.policy ? 'policy' : 'action', account: r.account, summary: '', threshold: 0, members: [], signed: [], expiresAt: 0, canSign: false, ready: false, stale: false, submitted: false, error: gatewayError(e).message, text: '' };
+      return { signer: r.account, id: r.id, kind: r.policy ? 'policy' : 'action', account: r.account, summary: '', threshold: 0, members: [], signed: [], expiresAt: 0, canSign: false, ready: false, stale: false, submitted: false, error: gatewayError(e).message, text: '' };
     }
   }));
   return rows.filter((x) => !!x);
@@ -218,20 +223,24 @@ export async function importRequest(networkId: string | undefined, text: unknown
     r.proofs = r.proofs.filter((_, i) => !have.has(x.signed[i]!));
   }
   await save(r, born);
-  if (!r.policy) await remember(n!.id, r.account);
+  if (!r.policy) await remember(n!.id, x.signer);
   return { id: r.id };
 }
+
+/** 某账户还在收集签名的操作：新建子账户、代理时避开它们占用的序号和槽位。 */
+export const pendingOps = async (networkId: string, account: string) => (await requests()).flatMap((r) => {
+  if (r.networkId !== networkId || r.account !== account || !r.intent || r.move) return [];
+  try { return [decodeIntent(r.intent).op]; } catch { return []; }
+});
 
 /** 发起多签操作：保存请求，并由本钱包的一个成员先签名。 */
 export async function startCosign(born: number, x: { n: HydoriaNetwork; prepared: PreparedNativeIntentV2; returnMove?: ReturnMove; source: RequestSource; note?: string; balanceBefore?: string }) {
   const { n, prepared, returnMove } = x;
-  const view = await accountView(client(n), prepared.account);
-  const acc = await walletMember(view);
+  const acc = await walletMember(await accountView(client(n), prepared.signer));
   if (!acc) throw new Error('HYDORIA_NOT_MEMBER');
   const r: CosignRequest = { id: prepared.signingDigest, networkId: n.id, chainDomain: n.chainDomain, account: prepared.account, intent: prepared.canonicalIntent, move: returnMove && { from: returnMove.from, amount: returnMove.amount }, proofs: [] };
   await open(r);
-  await save(r, born);
-  return createPlan(born, { ...x, acc, mode: 'cosign' });
+  return createPlan(born, { ...x, acc, mode: 'cosign' }); // 签名后才存入待签请求，拒绝就什么都不留
 }
 
 async function get(id: unknown) {
@@ -262,9 +271,8 @@ export async function proposePolicy(accountIndex: unknown, networkId: string | u
   if (typeof target === 'number') throw new Error('HYDORIA_BAD_SUB');
   const account = (target ?? acc.address).toLowerCase();
   const view = await accountView(c, account);
-  if (view.frozen || view.sub || !!view.multisig !== (target !== undefined)) throw new Error('HYDORIA_OWNER_REQUIRED');
-  if (view.subAccounts.length) throw new Error('HYDORIA_HAS_SUBS');
-  if (target !== undefined && !await walletMember(view)) throw new Error('HYDORIA_NOT_MEMBER');
+  if (view.frozen || view.sub || target !== undefined && !view.multisig) throw new Error('HYDORIA_OWNER_REQUIRED');
+  if (view.multisig && !await walletMember(view)) throw new Error('HYDORIA_NOT_MEMBER');
   const members = Array.isArray(input.members) ? input.members.map((m) => String(m).trim().toLowerCase()).sort() : [];
   const policy: MultisigPolicy = { account, nonce: (await freshNonce(c, account)).toString(), revision: view.multisigRevision.toString(), threshold: Number(input.threshold), members };
   checkPolicy(policy);
@@ -287,11 +295,7 @@ export function migrate(id: unknown) {
       { domain: await verifiedDomain(n), account: r.account, nonce: BigInt(r.policy.nonce), preconditions: { gas: { policyRevision: gas.revision, maximumUnits: MAX_NATIVE_UNITS } } },
       BigInt(r.policy.revision), multisig, pick(x), { keys: { account: { allowed: [1, 2, 3, 4] } } }); // 算法是否开放由链上规则决定
     const y = { n, prepared, source: SOURCE, balanceBefore: bal.amount.toString() };
-    if (view.multisig) {
-      const plan = await startCosign(born, y);
-      await removeRequest(id);
-      return plan;
-    }
+    if (view.multisig) return startCosign(born, y); // 签名后由 cosignPlan 用新请求换掉这份同意
     const acc = (await walletMembers([r.account]))[0];
     if (!acc) throw new Error('HYDORIA_OWNER_REQUIRED');
     return createPlan(born, { ...y, acc, mode: 'submit' });

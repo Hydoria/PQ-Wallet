@@ -28,6 +28,8 @@ const modes = lazyTr({
 interface Overview {
   maxGas?: string;
   mode: 'single' | keyof typeof modes;
+  /** 由多签成员联合签名 */
+  joint: boolean;
   network: HydoriaNetwork;
   address: string;
   height: number;
@@ -193,14 +195,14 @@ export interface HydoriaMultisig { address: string; threshold: number; members: 
 
 /** 主账户、子账户与多签账户切换。只有主账户时不显示。 */
 export function HydoriaAccountPicker({ subs, multisigs, own, value, onPick }: { own?: string; subs: HydoriaSub[]; multisigs: HydoriaMultisig[]; value?: HydoriaTarget; onPick: (target?: HydoriaTarget) => void }) {
-  const mine = multisigs.filter((m) => m.member);
+  const mine = multisigs.filter((m) => m.member && m.address !== own);
   if (!subs.length && !mine.length) return null;
   const chip = (target: HydoriaTarget | undefined, label: string, title?: string) => (
     <button key={target ?? 'main'} style={{ padding: '4px 12px' }} className={`chip ${value === target ? 'on' : ''}`} aria-pressed={value === target} data-sub={target ?? 'main'} title={title} onClick={() => onPick(target)}>{label}</button>
   );
   return (
     <div className="chips" role="group" aria-label={tr('操作账户')} data-testid="hydoria-picker" style={{ marginBottom: 14 }}>
-      {!mine.some((m) => m.address === own) && chip(undefined, tr('主账户'))}
+      {chip(undefined, tr('主账户'))}
       {subs.map((s) => chip(s.index, s.name || tr('子账户 {index}', { index: s.index }), s.address))}
       {mine.map((m) => chip(m.address, `${tr('多签')} ${short(m.address)}`, m.address))}
     </div>
@@ -253,6 +255,8 @@ export function HydoriaSend({ account, sub, address, net, preset, onDraft, onNav
   // 读取失败后不沿用旧数据
   const info = ov.error ? undefined : ov.data;
   const transfer = op === 'transfer';
+  // 子账户和多签账户不能发普通 EVM 交易
+  const evm = sub === undefined && !info?.joint;
   const id = useId();
   const token = transfer ? info?.tokens.find((t) => t.address === tokenAddr) : undefined;
   // 选中的代币已被移除时不能悄悄改成转 HYDO
@@ -318,7 +322,7 @@ export function HydoriaSend({ account, sub, address, net, preset, onDraft, onNav
               {info?.tokens.map((t) => <option key={t.address} value={t.address}>{t.symbol} · {short(t.address)}</option>)}
               {tokenGone && <option value={tokenAddr}>{short(tokenAddr)}</option>}
             </select>
-            {!tokenAddr && net?.evmNetworkId && sub === undefined && (
+            {!tokenAddr && net?.evmNetworkId && evm && (
               <>
                 <label id={id + 'src'}>{tr('转出位置')}</label>
                 <div className="pick" role="radiogroup" aria-labelledby={id + 'src'} onKeyDown={radioKeys}>
@@ -337,14 +341,14 @@ export function HydoriaSend({ account, sub, address, net, preset, onDraft, onNav
               <label htmlFor={id + 'from'}>{tr('从')}</label>
               <select id={id + 'from'} data-testid="hydoria-from" value={from} disabled={busy} onChange={(e) => pickSource(e.target.value as HydoriaDomain)}>
                 {(['native', 'spot', 'perp'] as const).map((d) => <option value={d} key={d}>{DOMAIN_SHORT[d]}</option>)}
-                {sub === undefined && (!net || net.evmNetworkId || from === 'evm') && <option value="evm" disabled={missingRpc}>EVM</option>}
+                {evm && (!net || net.evmNetworkId || from === 'evm') && <option value="evm" disabled={missingRpc}>EVM</option>}
               </select>
             </div>
             <Icon name="chevronRight" size={18} />
             <div>
               <label htmlFor={id + 'domain'}>{tr('到')}</label>
               <select id={id + 'domain'} data-testid="hydoria-domain" value={from === 'native' ? domain : 'native'} disabled={busy || from !== 'native'} onChange={(e) => { setDomain(e.target.value as SendPreset['domain']); edited(); }}>
-                {(from === 'native' ? (sub === undefined ? ['spot', 'perp', 'evm'] as const : ['spot', 'perp'] as const) : ['native'] as const).map((d) => <option value={d} key={d}>{DOMAIN_SHORT[d]}</option>)}
+                {(from === 'native' ? (evm ? ['spot', 'perp', 'evm'] as const : ['spot', 'perp'] as const) : ['native'] as const).map((d) => <option value={d} key={d}>{DOMAIN_SHORT[d]}</option>)}
               </select>
             </div>
           </div>
@@ -361,7 +365,7 @@ export function HydoriaSend({ account, sub, address, net, preset, onDraft, onNav
         <button className="primary large block" style={{ marginTop: 20 }} disabled={!net || missingRpc || tokenGone || busy || blocked || !amount.trim() || (transfer && !isAddr(to))} data-testid="hydoria-submit" onClick={submit}>{busy ? tr('正在准备…') : tr('在确认窗口核对')}</button>
         {source === 'native' && info && <p className="hint" style={{ textAlign: 'center' }} data-testid="native-gas">{info.maxGas ? tr('最高手续费') + ' ' + formatUnits(BigInt(info.maxGas), 18) + ' HYDO' : tr('Native Gas 策略不可用、已变化或超出钱包上限，请刷新后重试')}</p>}
         <ErrorText error={err} />
-        {sent && <Callout kind="ok" testid="hydoria-msg" title={tr('确认窗口已打开')} action={typeof sub === 'string' ? <button className="small" onClick={() => onNav('haccounts')}>{tr('查看待签请求')}</button> : <button className="small" onClick={() => onNav('hhistory')}>{tr('查看记录')}</button>}>{typeof sub === 'string' && tr('签名后还要把请求发给其他成员，凑够签名才能提交。')}</Callout>}
+        {sent && <Callout kind="ok" testid="hydoria-msg" title={tr('确认窗口已打开')} action={info?.joint ? <button className="small" onClick={() => onNav('haccounts')}>{tr('查看待签请求')}</button> : <button className="small" onClick={() => onNav('hhistory')}>{tr('查看记录')}</button>}>{info?.joint && tr('签名后还要把请求发给其他成员，凑够签名才能提交。')}</Callout>}
       </div>
     </div>
   );

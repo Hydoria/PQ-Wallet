@@ -60,13 +60,13 @@ async function open(phrase) {
   return w;
 }
 
-async function approve(page, check) {
+async function approve(page, check, to = ACC1) {
   await page.bringToFront();
   await page.waitForSelector(tid('risk-level'));
   if (check) await check(page);
   for (const cb of await page.$$('[data-testid^="ack-"]')) await cb.check();
   const tail = await page.$(tid('tail-input'));
-  if (tail) await tail.fill(ACC1.slice(-4));
+  if (tail) await tail.fill(to.slice(-4));
   await page.waitForSelector(`${tid('approve')}:not([disabled])`, { timeout: 15_000 });
   await page.click(tid('approve'));
   const pw = await page.waitForSelector(tid('confirm-password'), { timeout: 4_000 }).catch(() => null);
@@ -81,10 +81,10 @@ async function approve(page, check) {
 
 const send = (w, m) => w.page.evaluate((x) => chrome.runtime.sendMessage({ type: 'hydoriaCosign', ...x }), m);
 async function click(w, sel) { await w.page.bringToFront(); await w.page.click(sel); }
-async function sign(w, check) {
+async function sign(w, check, to) {
   await w.page.bringToFront();
   await w.page.waitForSelector(tid('cs-sign'));
-  await approve(await nextConfirm(w.ctx, () => w.page.click(tid('cs-sign')), w.page), check);
+  await approve(await nextConfirm(w.ctx, () => w.page.click(tid('cs-sign')), w.page), check, to);
   await w.page.bringToFront();
 }
 /** from 的最新请求文本 → to 用界面导入 */
@@ -214,8 +214,8 @@ test('M3 导入时拒绝重复成员、非成员、改动、错链和过期请�
   await refused(B, JSON.stringify({ ...good, chainDomain: 'ab'.repeat(32) }), /另一条链/);
   const policy = { account: M, nonce: String(Date.now() - 3 * 86_400_000), revision: '1', threshold: 1, members: [B.address] };
   await refused(B, JSON.stringify({ hydoriaCosign: 1, chainDomain: gw.pins.chainDomain, account: M, policy, proofs: [] }), /已过期/);
-  await refused(B, JSON.stringify({ hydoriaCosign: 1, chainDomain: gw.pins.chainDomain, account: M, policy: { ...policy, nonce: String(Date.now()), members: [M] }, proofs: [] }), /不能包含多签账户自己/);
-  assert.equal(await B.page.locator('[data-cs][data-kind="action"]').count(), 0);
+  await refused(B, JSON.stringify({ hydoriaCosign: 1, chainDomain: gw.pins.chainDomain, account: M, policy: { ...policy, nonce: String(Date.now()), members: [B.address, B.address] }, proofs: [] }), /1 到 16 个不同的地址/);
+  await waitFor(async () => (await B.page.locator('[data-cs]').count()) === 0);
   // 同一签名重复导入只算一个
   await importText(B, JSON.stringify({ ...good, proofs: [good.proofs[0], good.proofs[0]] }));
   await signedCount(B, 1);
@@ -253,7 +253,7 @@ test('M4 多签账户划到 Spot 再划回、撤销代理', async () => {
   gw.state.agents.set(M, new Map([[0, { name: 'bot', key: sdk.secp256k1SignerV1(new Uint8Array(32).fill(5)).key.key, approvedMs: 1n, expiresMs: BigInt(Date.now() + 86_400_000), revokedMs: 0n }]]));
   await joint(async () => {
     await O.page.click(tid('ha-agents'));
-    assert.equal(await O.page.locator(tid('agent-new')).count(), 0);
+    assert.equal(await O.page.locator(tid('agent-new')).count(), 1); // 多签账户也能新建代理
     await O.page.waitForSelector(tid('agent-revoke'));
     await approve(await nextConfirm(O.ctx, () => O.page.click(tid('agent-revoke')), O.page));
     await click(O, tid('ha-multisig'));
@@ -282,7 +282,113 @@ test('M5 修改成员：新成员同意，再由现任成员联合签名', async
   assert.equal(gw.state.multisigs.get(M).threshold, 1);
 });
 
-test('M6 弹窗不能发起多签操作，单钥路径不能动用多签账户；英文界面没有遗漏', async () => {
+test('M7 已有子账户和代理的账户改为多签（原钥匙也是成员），之后由成员联合管理子账户', async () => {
+  const key = sdk.secp256k1SignerV1(new Uint8Array(32).fill(6)).key.key;
+  const S0 = sdk.subAccountAddressV1(A, 0);
+  const S1 = sdk.subAccountAddressV1(A, 1);
+  gw.state.balances.set(`native:${A}`, 50n * E18);
+  gw.state.balances.set(`native:${S0}`, 10n * E18);
+  gw.state.balances.set(`spot:${S0}`, 4n * E18);
+  gw.state.subs.set(A, new Map([[0, 'grid']]));
+  gw.state.agents.set(A, new Map([[0, { name: 'old', key, approvedMs: 1n, expiresMs: BigInt(Date.now() + 86_400_000), revokedMs: 0n }]]));
+  // O 切到账户 2
+  await click(O, tid('account'));
+  await O.page.click('[data-acct="a:1"]');
+  await click(O, tid('tab-haccounts'));
+  assert.match(await O.page.innerText(tid('ha-main')), /单钥/);
+  await click(O, tid('ha-multisig'));
+  await click(O, tid('ms-setup'));
+  assert.equal((await O.page.inputValue(tid('ms-members'))).trim().toLowerCase(), A); // 预填自己的地址
+  await O.page.fill(tid('ms-members'), [A, B.address].join('\n'));
+  await O.page.fill(tid('ms-threshold'), '2');
+  await O.page.check(tid('ms-ack'));
+  await O.page.click(tid('ms-ok'));
+  await sign(O);
+  await signedCount(O, 1);
+  await pass(O, B);
+  await sign(B);
+  await signedCount(B, 2);
+  await pass(B, O);
+  await signedCount(O, 2);
+  await approve(await nextConfirm(O.ctx, () => O.page.click(tid('cs-submit')), O.page));
+  await waitFor(() => gw.state.multisigs.get(A)?.revision === 1);
+  await O.page.bringToFront();
+  await O.page.waitForSelector(`${tid('ha-main')} :text("2/2")`);
+  assert.equal(gw.state.agents.get(A).get(0).revokedMs, 0n); // 原代理不受影响
+  await Promise.all([O, B].map((w) => waitFor(async () => (await w.page.locator('[data-cs]').count()) === 0)));
+
+  const finish = async (check, to) => {
+    await click(O, tid('tab-haccounts'));
+    await click(O, tid('ha-multisig'));
+    await signedCount(O, 1);
+    await pass(O, B);
+    await sign(B, check, to);
+    await signedCount(B, 2);
+    await B.page.click(tid('cs-submit'));
+  };
+  const gone = () => Promise.all([O, B].map((w) => waitFor(async () => (await w.page.locator('[data-cs]').count()) === 0)));
+
+  // 新建子账户：一个签名不会生效；待签期间再建一个不会撞序号
+  await click(O, tid('ha-subs'));
+  await click(O, tid('sub-new'));
+  await O.page.fill(tid('sub-name'), 'mm');
+  await approve(await nextConfirm(O.ctx, () => O.page.click(tid('sub-submit')), O.page));
+  await O.page.bringToFront();
+  await O.page.waitForSelector('[data-cs]'); // 自动切到多签页
+  assert.equal(gw.state.subs.get(A).size, 1);
+  const second = await nextConfirm(O.ctx, () => O.page.evaluate(() => { chrome.runtime.sendMessage({ type: 'hydoriaManage', accountIndex: 1, op: { kind: 'set-sub-account', name: 'next' } }); }), O.page);
+  assert.match(await second.textContent(tid('hydoria-manage')), /子账户 2/);
+  await second.click(tid('reject'));
+  await waitFor(async () => JSON.stringify(await send(O, { action: 'list' })).split('"id"').length === 2); // 拒绝后不留空请求
+  await finish();
+  await waitFor(() => gw.state.subs.get(A).get(1) === 'mm');
+  await gone();
+
+  // 子账户转账：主账户的多签成员签名
+  await click(O, tid('tab-hsend'));
+  await O.page.click(`${tid('hydoria-picker')} [data-sub="0"]`);
+  await O.page.fill(tid('hydoria-to'), C.address);
+  await O.page.fill(tid('hydoria-amount'), '3');
+  await approve(await nextConfirm(O.ctx, () => O.page.click(tid('hydoria-submit')), O.page), async (p) => {
+    assert.match((await p.textContent(tid('hydoria-joint'))).toLowerCase(), new RegExp(A));
+    assert.match((await p.textContent(tid('hydoria-sub'))).toLowerCase(), new RegExp(S0));
+    if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/ms-sub-confirm.png` });
+  }, C.address);
+  const before = gw.balance('native', C.address);
+  await finish(async (p) => assert.match((await p.textContent(tid('hydoria-joint'))).toLowerCase(), new RegExp(A)), C.address);
+  await waitFor(() => gw.balance('native', C.address) === before + 3n * E18);
+  const { inspected } = gw.state.submissions.at(-1);
+  assert.deepEqual([inspected.account, inspected.signer, inspected.proof.proofs.length], [S0, A, 2]);
+  await gone();
+
+  // 子账户从 Spot 划回：走 Spot 帧
+  await click(O, tid('tab-hsend'));
+  await O.page.click(tid('hydoria-op-move'));
+  await O.page.selectOption(tid('hydoria-from'), 'spot');
+  await O.page.fill(tid('hydoria-amount'), '1');
+  await approve(await nextConfirm(O.ctx, () => O.page.click(tid('hydoria-submit')), O.page));
+  await finish();
+  await waitFor(() => gw.balance('spot', S0) === 3n * E18);
+  await gone();
+
+  // 给多签账户的子账户新建代理
+  await click(O, tid('ha-agents'));
+  await O.page.click(`${tid('hydoria-picker')} [data-sub="0"]`);
+  await click(O, tid('agent-new'));
+  await O.page.fill(tid('agent-name'), 'bot');
+  await O.page.click(tid('agent-generate'));
+  await O.page.check(tid('agent-saved'));
+  await approve(await nextConfirm(O.ctx, () => O.page.click(tid('agent-submit')), O.page));
+  await O.page.bringToFront();
+  await O.page.waitForSelector('[data-cs]');
+  await finish();
+  await waitFor(() => gw.state.agents.get(S0)?.size === 1);
+  await gone();
+  assert.equal(gw.balance('native', S1), 0n);
+  if (process.env.SHOTS) for (const t of ['subs', 'agents', 'multisig']) { await click(O, tid(`ha-${t}`)); await O.page.waitForTimeout(400); await O.page.screenshot({ path: `${process.env.SHOTS}/joint-${t}.png` }); }
+});
+
+test('M8 弹窗不能发起多签操作，英文界面没有遗漏', async () => {
   const popup = await O.ctx.newPage();
   await popup.goto(`chrome-extension://${O.extId}/popup.html`);
   for (const type of ['hydoriaCosign', 'hydoriaMultisigs']) {
@@ -290,13 +396,11 @@ test('M6 弹窗不能发起多签操作，单钥路径不能动用多签账户�
     assert.ok(r.error, JSON.stringify(r));
   }
   await popup.close();
-  const r = await O.page.evaluate((to) => chrome.runtime.sendMessage({ type: 'hydoriaPropose', accountIndex: 0, op: 'transfer', to, amount: '1' }), ACC1);
-  assert.match(JSON.stringify(r), /HYDORIA_OWNER_REQUIRED/);
   await O.page.evaluate(() => chrome.runtime.sendMessage({ type: 'setSettings', patch: { language: 'en' } }));
   await O.page.reload();
   await O.page.click(tid('tab-haccounts'));
   await O.page.click(tid('ha-multisig'));
-  await O.page.waitForSelector(`[data-ms="${M}"]`);
+  await O.page.waitForSelector(`[data-ms="${A}"]`);
   if (process.env.SHOTS) await O.page.screenshot({ path: `${process.env.SHOTS}/ms-en.png` });
   assert.doesNotMatch(await O.page.innerText(tid('hydoria-accounts')), /[一-鿿]/);
 });

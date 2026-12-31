@@ -117,7 +117,7 @@ export const TOOLS: ToolDef[] = [
     name: 'createHydoriaManageIntent',
     level: 'propose',
     description:
-      '发起一项 Hydoria 账户管理操作，只做管理，不转移资产。op：create-sub-account 开立子账户（给 name）；rename-sub-account 改名（给 subIndex、name）；new-agent 新建代理（给 name、days，可给 subIndex；会打开账户管理页，由用户在页面生成并保存私钥，你看不到私钥，也不要向用户索要）；revoke-agent 撤销一个代理（给 slot，可给 subIndex）；revoke-all-agents 撤销全部代理（可给 subIndex）；set-multisig 把主账户改为多签，或修改已是多签的主账户的成员（给 threshold、members 完整地址，地址必须是用户在对话里亲自写的；改为多签后不能变回单钥，先向用户说明）；sign-request 为一份多签待签请求签名（给 requestId）。需要签名的操作都由用户在可信确认窗口批准，你不能批准。多签请求的复制、导入和最后提交，请用户到钱包“账户管理”的多签标签页操作。',
+      '发起一项 Hydoria 账户管理操作，只做管理，不转移资产。op：create-sub-account 开立子账户（给 name）；rename-sub-account 改名（给 subIndex、name）；new-agent 新建代理（给 name、days，可给 subIndex；会打开账户管理页，由用户在页面生成并保存私钥，你看不到私钥，也不要向用户索要）；revoke-agent 撤销一个代理（给 slot，可给 subIndex）；revoke-all-agents 撤销全部代理（可给 subIndex）；set-multisig 把主账户改为多签（子账户和代理照常使用），或修改已是多签的主账户的成员（给 threshold、members 完整地址，地址必须是用户在对话里亲自写的；改为多签后不能变回单钥，先向用户说明）；sign-request 为一份多签待签请求签名（给 requestId）。需要签名的操作都由用户在可信确认窗口批准，你不能批准。主账户是多签时，这些操作会先成为待签请求，凑够成员签名才生效。多签请求的复制、导入和最后提交，请用户到钱包“账户管理”的多签标签页操作。',
     parameters: {
       type: 'object',
       properties: {

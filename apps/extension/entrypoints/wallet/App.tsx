@@ -220,9 +220,9 @@ export function App({ compact = false, initialDraft, agentDraft }: { compact?: b
   const multisigs = useAsync<HydoriaMultisig[]>(() => (st?.unlocked && !compact && chain === 'hydoria' && hydNet ? call('hydoriaMultisigs', { networkId: hydNet.id }) : Promise.resolve([])), [st?.unlocked, chain, hydNet?.id]);
   const target = hydSub?.of === hydKey ? hydSub.target : undefined;
   const curSub = subs.data?.find((x) => x.index === target);
-  // 账户自己已改为多签时，默认就按多签操作
+  // 账户自己已改为多签时仍按主账户操作，由后台改走联合签名；这里只找别人建的多签
   const ownAddress = st?.accounts.find((a) => a.index === account)?.address.toLowerCase();
-  const curMultisig = multisigs.data?.find((x) => x.address === (target ?? ownAddress) && x.member);
+  const curMultisig = multisigs.data?.find((x) => x.address === target && x.member);
   const hydTarget = curSub?.index ?? curMultisig?.address;
   const pickSub = (t?: HydoriaTarget) => setHydSub(t === undefined ? undefined : { of: hydKey, target: t });
   const [hydPreset, setHydPreset] = useState<Partial<HydoriaDraft>>();
@@ -390,6 +390,7 @@ export function App({ compact = false, initialDraft, agentDraft }: { compact?: b
   const allTabs: readonly NavItem[] = [...tabs, ...GLOBAL_TABS];
   const title = allTabs.find(([k]) => k === tab)?.[1] ?? '';
   const go = (t: string) => {
+    if (compact && t === 'haccounts') return openFull(t); // 弹窗里没有账户管理
     if (t !== 'hsend') setHydPreset(undefined);
     setTab(t as Tab);
   };
@@ -481,7 +482,7 @@ export function App({ compact = false, initialDraft, agentDraft }: { compact?: b
             <Callout title={tr('未连接网络')} action={<button className="small" data-testid="hydoria-configure" onClick={configureHydoria}>{tr('添加 Hydoria 网络')}</button>} />}
           {chain === 'hydoria' && hydNet && ['hassets', 'hsend', 'hreceive', 'hhistory'].includes(tab) && <HydoriaAccountPicker subs={subs.data ?? []} multisigs={multisigs.data ?? []} own={ownAddress} value={hydTarget} onPick={pickSub} />}
           {chain === 'hydoria' && hyd.data && tab === 'hassets' && <HydoriaAssets key={JSON.stringify([account, hydNet?.id, hydTarget])} address={hydAcc.address} account={account} sub={hydTarget} net={hydNet} onNav={(t, p) => { setHydPreset(p); go(t); }} />}
-          {chain === 'hydoria' && tab === 'hreceive' && <Receive account={hydAcc} state={st} hydoriaName={hydNet?.name ?? 'Hydoria'} sub={curSub ? 'sub' : curMultisig && 'multisig'} />}
+          {chain === 'hydoria' && tab === 'hreceive' && <Receive account={hydAcc} state={st} hydoriaName={hydNet?.name ?? 'Hydoria'} sub={curSub ? 'sub' : (curMultisig || multisigs.data?.some((x) => x.address === ownAddress)) ? 'multisig' : undefined} />}
           {chain === 'hydoria' && hyd.data && tab === 'hsend' && <HydoriaSend key={`${account}/${hydNet?.id}/${hydTarget}/${JSON.stringify(hydPreset)}`} account={account} sub={hydTarget} address={acc.address} net={hydNet} preset={sendPreset} onDraft={setDraft} onNav={go} />}
           {chain === 'hydoria' && hyd.data && tab === 'hhistory' && <HydoriaHistory key={JSON.stringify([account, hydNet?.id, hydTarget])} address={hydAcc.address} net={hydNet} state={st} />}
           {!compact && chain === 'hydoria' && tab === 'haccounts' && (hydNet
