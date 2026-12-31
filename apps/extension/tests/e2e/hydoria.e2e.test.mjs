@@ -344,6 +344,10 @@ test('H9 网络与开发页显示链身份并可切换到 EVM 域', async () => 
   await tab('hdev');
   await wallet.waitForSelector(tid('hydoria-network'));
   assert.equal((await wallet.textContent(tid('pin-chainDomain'))).trim(), gw.pins.chainDomain);
+  // 已有网络时添加表单收起，点开才显示
+  assert.equal(await wallet.locator(tid('hydoria-config')).count(), 0);
+  await wallet.click(tid('hydoria-add-toggle'));
+  await wallet.waitForSelector(tid('hydoria-config'));
   await pickNetwork(wallet, `eip155:${gw.pins.evmChainId}`);
   await wallet.waitForSelector(tid('tab-send'));
 });

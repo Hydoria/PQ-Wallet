@@ -226,7 +226,8 @@ export function App({ compact = false, initialDraft, agentDraft }: { compact?: b
   const hydTarget = curSub?.index ?? curMultisig?.address;
   const pickSub = (t?: HydoriaTarget) => setHydSub(t === undefined ? undefined : { of: hydKey, target: t });
   const [hydPreset, setHydPreset] = useState<Partial<HydoriaDraft>>();
-  const [tab, setTab] = useState<Tab>(() => (location.hash.slice(1) as Tab) || 'assets');
+  const [tab, setTab] = useState<Tab>(() => (location.hash.slice(1).split('?')[0] as Tab) || 'assets');
+  const [addingNet, setAddingNet] = useState(location.hash === '#hdev?add');
   const [draft, setDraft] = useState(initialDraft);
   const [resumeId, setResumeId] = useState<string>();
   const owner = st?.accounts.find(a => a.index === account)?.address;
@@ -328,8 +329,8 @@ export function App({ compact = false, initialDraft, agentDraft }: { compact?: b
   ];
   const netValue = chain === 'btc' && btc.data ? `btc:${btc.data.network}` : chain === 'hydoria' ? (hydNet ? `hyd:${hydNet.id}` : 'hyd:offline') : st.settings.networkId;
   const configureHydoria = () => {
-    if (!compact) return setTab('hdev');
-    if (!ownDraft || hydNet || tab !== 'hsend') return openFull('hdev');
+    if (!compact) { setAddingNet(true); return setTab('hdev'); }
+    if (!ownDraft || hydNet || tab !== 'hsend') return openFull('hdev?add');
     // 先在后台创建完整页，收到草稿后再激活，避免弹窗提前关闭。
     const channel = new BroadcastChannel(crypto.randomUUID());
     const timeout = setTimeout(() => channel.close(), 10000);
@@ -392,6 +393,7 @@ export function App({ compact = false, initialDraft, agentDraft }: { compact?: b
   const go = (t: string) => {
     if (compact && t === 'haccounts') return openFull(t); // 弹窗里没有账户管理
     if (t !== 'hsend') setHydPreset(undefined);
+    setAddingNet(false);
     setTab(t as Tab);
   };
   const openChat = () => chrome.tabs.create({ url: chrome.runtime.getURL('/chat.html') });
@@ -488,7 +490,7 @@ export function App({ compact = false, initialDraft, agentDraft }: { compact?: b
           {!compact && chain === 'hydoria' && tab === 'haccounts' && (hydNet
             ? <HydoriaAccounts key={hydKey} account={account} main={acc} address={hydAcc.address} label={hydAcc.label} sub={hydTarget} net={hydNet} subs={subs} multisigs={multisigs} onPick={pickSub} draft={agentDraft?.account === account ? agentDraft : undefined} />
             : hyd.data && <Callout title={tr('未连接网络')} action={<button className="small" onClick={configureHydoria}>{tr('添加 Hydoria 网络')}</button>} />)}
-          {chain === 'hydoria' && tab === 'hdev' && hyd.data && <HydoriaDev data={hyd.data} onChanged={() => { hyd.reload(); reload(); }} onAdded={(n) => {
+          {chain === 'hydoria' && tab === 'hdev' && hyd.data && <HydoriaDev data={hyd.data} adding={addingNet} setAdding={setAddingNet} onChanged={() => { hyd.reload(); reload(); }} onAdded={(n) => {
               if (ownDraft && !hydNet) {
                 setResumeId(n.id);
               } else setTab('hassets');
