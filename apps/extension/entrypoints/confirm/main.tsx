@@ -386,7 +386,7 @@ function HydoriaDetails({ v }: { v: View }) {
       )}
       {op.kind === 'set-sub-account' && (
         <>
-          <dt>{tr('子账户')}</dt>
+          <dt>{tr('子账户##one')}</dt>
           <dd data-testid="hydoria-manage">{p.hydoria.subName !== undefined && <>{sanitizeText(p.hydoria.subName, 32)} → </>}<b>{sanitizeText(op.name, 32)}</b> · {tr('子账户 {index}', { index: op.index })}</dd>
         </>
       )}

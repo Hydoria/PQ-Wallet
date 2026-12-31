@@ -411,4 +411,24 @@ test('M8 弹窗不能发起多签操作，英文界面没有遗漏', async () =>
   await O.page.waitForSelector(`[data-ms="${A}"]`);
   if (process.env.SHOTS) await O.page.screenshot({ path: `${process.env.SHOTS}/ms-en.png` });
   assert.doesNotMatch(await O.page.innerText(tid('hydoria-accounts')), /[一-鿿]/);
+  // 确认窗口：用户起的名字（账户、网络）除外，不能有中文
+  const own = (x) => x.replaceAll(/账户 \d+/g, '').replaceAll('模拟', '');
+  const manage = (accountIndex, op) => () => O.page.evaluate((m) => { chrome.runtime.sendMessage({ type: 'hydoriaManage', ...m }); }, { accountIndex, op });
+  const check = async (name, open) => {
+    const p = await nextConfirm(O.ctx, open, O.page);
+    await p.waitForSelector(tid('risk-level'));
+    const text = own(await p.innerText('body'));
+    if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/en-${name}.png`, fullPage: true });
+    await p.click(tid('reject'));
+    assert.doesNotMatch(text, /[一-鿿]/, name);
+  };
+  await check('create', manage(1, { kind: 'set-sub-account', name: 'en' }));
+  await check('rename', manage(1, { kind: 'set-sub-account', index: 0, name: 'en' }));
+  await check('revoke', manage(1, { kind: 'revoke-all-agents' }));
+  await click(O, tid('ha-agents'));
+  await click(O, tid('agent-new'));
+  await O.page.fill(tid('agent-name'), 'en');
+  await O.page.click(tid('agent-generate'));
+  await O.page.check(tid('agent-saved'));
+  await check('agent', () => O.page.click(tid('agent-submit')));
 });

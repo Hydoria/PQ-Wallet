@@ -204,7 +204,7 @@ export function HydoriaAccountPicker({ label, subs, multisigs, own, value, onPic
       <select id={id} value={value ?? 'main'} data-testid="hydoria-picker" onChange={(e) => onPick(e.target.value === 'main' ? undefined : e.target.value.startsWith('0x') ? e.target.value : Number(e.target.value))}>
         <optgroup label={tr('我的账户')}>
           <option value="main">{tr('主账户')}{own && ` · ${short(own)}`}</option>
-          {subs.map((s) => <option key={s.index} value={s.index}>{tr('子账户')} · {s.name || s.index} · {short(s.address)}</option>)}
+          {subs.map((s) => <option key={s.index} value={s.index}>{tr('子账户##one')} · {s.name || s.index} · {short(s.address)}</option>)}
         </optgroup>
         {mine.length > 0 && <optgroup label={tr('我参与的多签')}>
           {mine.map((m) => <option key={m.address} value={m.address}>{m.label ?? tr('多签账户')} · {short(m.address)}</option>)}

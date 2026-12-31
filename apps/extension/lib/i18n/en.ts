@@ -902,6 +902,7 @@ const GENERAL: Record<string, string> = {
   '代理有效期至': 'Agent valid until',
   '主账户': 'Main account',
   '子账户': 'Sub-accounts',
+  '子账户##one': 'Sub-account',
   '代理': 'Agent',
   '槽位 {slot}': 'Slot {slot}',
   '代理权限': 'What the agent can do',
