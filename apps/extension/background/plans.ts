@@ -13,6 +13,8 @@ import * as rpc from '../lib/rpc';
 import type { DappConnection, Execution, MessagePlan, Plan, RequestSource, Simulation, TxPlan } from '../lib/types';
 import { accounts, getNetwork } from './settings';
 import { signer } from './signer-host';
+import { simulateChanges } from './simulate';
+import { anyAccount, permitSpenders, txSpenders } from './spenders';
 import { submitExecution } from './executor';
 import { approveBtc } from './btc';
 import { approveSafe, validateSafePayment } from './safe';
@@ -76,6 +78,9 @@ export interface TxProposal {
   safeProposalId?: Hex;
   /** DApp 提供的 gas（仅作参考，钱包会重新估算并取较大值，最高 30M） */
   gasHint?: bigint;
+  /** 网站指定的 nonce：钱包不支持替换交易，与钱包算出的不同就拒绝，避免“加速”变成重复付款 */
+  nonceHint?: bigint;
+  siteFeeIgnored?: boolean;
 }
 
 export function proposeTx(p: TxProposal): Promise<{ planId: string; done: Promise<string> }> {
@@ -97,6 +102,10 @@ async function buildTx(p: TxProposal): Promise<{ planId: string; done: Promise<s
   const local = await activeNonces(acc.address, net.chainId);
   if (local.length) nonce = Math.max(nonce, Math.max(...local) + 1);
 
+  if (p.nonceHint !== undefined && p.nonceHint !== BigInt(nonce)) throw new Error('NONCE_UNSUPPORTED');
+
+  const simulating = p.to !== null && decodeCall(p.data).kind === 'unknown'
+    ? simulateChanges(net, { from: acc.address, to: p.to, value: p.value, data: p.data }) : undefined;
   let sim: Simulation = {
     status: 'ok',
     crossCheck: nonceR.crossCheck === 'inconsistent' || balR.crossCheck === 'inconsistent' ? 'inconsistent' : nonceR.crossCheck === 'single-source' || balR.crossCheck === 'single-source' ? 'single-source' : 'consistent',
@@ -110,6 +119,9 @@ async function buildTx(p: TxProposal): Promise<{ planId: string; done: Promise<s
     sim = { ...sim, status: e instanceof rpc.RpcError && e.code === 'RPC_ERROR' ? 'revert' : 'unavailable', detail: (e as Error).message };
     gas = p.gasHint ?? (p.data === '0x' ? 21000n : 500000n);
   }
+  const changes = sim.status === 'ok' ? await simulating : undefined;
+  if (changes) sim.changes = changes;
+  const spenderIsAccount = await anyAccount(net, p.to === null ? [] : txSpenders(p.data, changes));
   // 上限只防异常估算。EIP-8037（Glamsterdam）把状态创建 gas 单独计量、可超过 EIP-7825 的 1677 万单笔上限：
   // 部署 ML-DSA 适配器（公钥块写成合约代码）一笔就要 3000 万以上。
   if (gas > 150_000_000n) gas = 150_000_000n;
@@ -151,6 +163,8 @@ async function buildTx(p: TxProposal): Promise<{ planId: string; done: Promise<s
     unsignedTx,
     tokenHint: p.tokenHint,
     safeProposalId: p.safeProposalId,
+    siteFeeIgnored: p.siteFeeIgnored,
+    spenderIsAccount,
   };
   await stagePlan(plan, born);
   await audit(sourceKey(p.source), 'proposeTx', `${planId} to=${p.to}`);
@@ -207,6 +221,7 @@ async function buildMessage(p: MessageProposal): Promise<{ planId: string; done:
     status: 'awaiting',
     messageKind: p.messageKind,
     payload,
+    spenderIsAccount: p.messageKind === 'typedDataV4' ? await anyAccount(net, permitSpenders(p.payload)) : undefined,
   };
   await stagePlan(plan, born);
   await audit(sourceKey(p.source), 'proposeMessage', `${planId} ${p.messageKind}`);

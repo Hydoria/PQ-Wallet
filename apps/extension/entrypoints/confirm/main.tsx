@@ -11,7 +11,7 @@ import '../../ui/ui.css';
 import './confirm.css';
 
 document.title = tr('PQ Wallet · 可信确认');
-import { decodeCall, type DecodedCall, type VaultDeployCall } from '@/lib/abi';
+import { decodeCall, functionName, type DecodedCall, type VaultDeployCall } from '@/lib/abi';
 import { SAFE_DEPLOYMENTS } from '@/lib/safe-deployments.gen';
 import { assessAddress, type AddressContext } from '@/lib/address-safety';
 import { call, onEvent, WalletError } from '@/lib/client';
@@ -20,9 +20,10 @@ import { paymentHistory, reconcileOutcome } from '@/background/business-outcome'
 import type { SafeProposal } from '@/lib/types';
 import { STORES, getAll, kvGet } from '@/lib/db';
 import { hexToBytes } from '@/lib/hex';
-import { assessPersonal, assessTx, assessTypedData, confirmMode, maxLevel, type DecodedTx, type TypedDataInfo } from '@/lib/risk';
+import { assessPersonal, assessTx, assessTypedData, confirmMode, longMessage, LEVEL_ORDER, maxLevel, type DecodedTx, type TypedDataInfo } from '@/lib/risk';
+import type { SiteNetwork } from '@/lib/site-network';
 import { sanitizeText } from '@/lib/text-safety';
-import type { Account, Execution, HydoriaPlan, Network, Plan, Recipient, RiskFinding, RiskLevel, SafeOwnerPlan, Token, Vault } from '@/lib/types';
+import type { Account, Execution, HydoriaPlan, Network, Plan, Recipient, RiskFinding, RiskLevel, SafeOwnerPlan, SimChanges, Token, Vault } from '@/lib/types';
 import { formatUnits } from '@/lib/units';
 import { isCoreReturn, DOMAIN_LABEL, HYDO_DECIMALS, decodeIntent, type DecodedIntent, type HydoriaNetwork } from '@/lib/hydoria';
 import { nativeIntentTypedDataV2 } from '@/vendor/hydoria-sdk/index.js';
@@ -195,16 +196,9 @@ function SafeDetails({ v }: { v: View }) {
           <dd><Address value={p.tx.to} /></dd>
           <dt>{tr('附带原生币')}</dt>
           <dd className="mono">{formatUnits(BigInt(p.tx.value), 18)} {sym}</dd>
-          <dt>{tr('调用数据')}</dt>
-          <dd className="mono small">{p.tx.data.length > 200 ? p.tx.data.slice(0, 200) + '…' : p.tx.data}</dd>
         </>
       )}
-      <dt>{tr('操作类型')}</dt>
-      <dd className={p.tx.operation === 1 ? 'err' : ''}>{p.tx.operation === 1 ? tr('delegatecall（高危）') : 'call'}</dd>
-      <dt>Safe nonce</dt>
-      <dd className="mono">{p.tx.nonce}</dd>
-      <dt>safeTxHash</dt>
-      <dd className="mono small" data-testid="safe-tx-hash">{p.safeTxHash}</dd>
+      {p.tx.operation === 1 && <><dt>{tr('操作类型')}</dt><dd className="err">{tr('delegatecall（高危）')}</dd></>}
       <dt>{tr('说明')}</dt>
       <dd className="small muted">{tr('只签名，不上链。凑齐 {0} 个签名后执行。', { 0: v.safe.vault?.threshold ?? 2 })}</dd>
     </>
@@ -351,10 +345,6 @@ function HydoriaDetails({ v }: { v: View }) {
       <dd className="small">{d.gas ? tr('最高手续费') + ' · ' + formatUnits(maxGas, 18) + ' HYDO (' + d.gas.maximumUnits.toString() + ' gas)' : '0 HYDO'}</dd>
       <dt>{tr('最高支出')}</dt>
       <dd className="mono" data-testid="hydoria-total-debit">{formatUnits(BigInt(d.op.amount) + maxGas, HYDO_DECIMALS)} HYDO</dd>
-      <dt>{tr('签名方式')}</dt>
-      <dd className="small">{tr('EIP-712 Hydoria Action（账户 = 签名者，序号 {nonce}，账本版本 {1}）', { nonce: d.nonce, 1: d.expectedRevision ?? '—' })}</dd>
-      <dt>{tr('请求 ID')}</dt>
-      <dd className="mono small" data-testid="hydoria-request">{d.requestId}</dd>
       <dt>{tr('提交方式')}</dt>
       <dd className="small" data-testid="hydoria-mode">{p.hydoria.mode === 'sign' ? tr('只签名，已签请求交给网站，由网站提交') : <>{tr('钱包提交到')}{' '}<span className="mono">{sanitizeText(p.hydoria.gateway, 120)}</span></>}</dd>
     </>
@@ -449,6 +439,7 @@ async function buildViewBase(plan: Plan, accounts: Account[], networks: Network[
       decoded: tx,
       expectedChainId: network?.chainId ?? -1,
       toIsContract: null,
+      spenderIsAccount: plan.spenderIsAccount,
       simulation: plan.simulation,
       addressCtx: ctx,
       expiresAt: plan.expiresAt,
@@ -463,14 +454,16 @@ async function buildViewBase(plan: Plan, accounts: Account[], networks: Network[
     try {
       const info = JSON.parse(core.eip712_info(text)) as TypedDataInfo;
       const json = JSON.parse(text);
-      findings.push(...assessTypedData(info, json, network?.chainId ?? -1, ctx));
+      findings.push(...assessTypedData(info, json, network?.chainId ?? -1, ctx, plan.spenderIsAccount));
+      findings.push(...longMessage(typedText(json)));
       v.typed = { info, json };
     } catch (e) {
       findings.push({ code: 'UNDECODABLE', level: 'blocked', message: tr('结构化数据无法解析：{0}', { 0: describeError(e) }) });
     }
     if (now >= plan.expiresAt) findings.push({ code: 'PLAN_EXPIRED', level: 'blocked', message: tr('签名计划已过期') });
   } else {
-    const r = assessPersonal(plan.payload);
+    const { kind, origin } = plan.requestedBy;
+    const r = assessPersonal(plan.payload, kind === 'dapp' && origin ? { origin, from: plan.from, chainId: plan.chainId } : undefined);
     findings.push(...r.findings);
     v.personalText = r.text;
     if (now >= plan.expiresAt) findings.push({ code: 'PLAN_EXPIRED', level: 'blocked', message: tr('签名计划已过期') });
@@ -494,6 +487,30 @@ function Source({ plan }: { plan: Plan }) {
 function RecipientStatus({ addr, recipients }: { addr: string; recipients: Recipient[] }) {
   const r = recipients.find((x) => x.address.toLowerCase() === addr.toLowerCase());
   return r ? <span className="okc small">{tr('收款人记录：{0}', { 0: sanitizeText(r.label, 40) })}</span> : <span className="warnc small">{tr('不在收款人记录中')}</span>;
+}
+
+function SimulatedChanges({ c, sym }: { c: SimChanges; sym: string }) {
+  const signed = (v: string, decimals: number) => `${v.startsWith('-') ? '−' : '+'}${formatUnits(BigInt(v.replace('-', '')), decimals)}`;
+  const empty = c.native === '0' && !c.tokens.length && !c.nfts.length && !c.approvals.length;
+  return (
+    <>
+      <dt>{tr('预计资产变化')}</dt>
+      <dd data-testid="sim-changes">
+        {empty && <span className="muted small">{tr('模拟没有发现资产变化')}</span>}
+        {c.native !== '0' && <div className="mono">{signed(c.native, 18)} {sym}</div>}
+        {c.tokens.map((t) => (
+          <div key={t.token}>
+            <span className="mono">{t.decimals === undefined ? tr('{0}（最小单位，代币精度未知）', { 0: t.amount }) : `${signed(t.amount, t.decimals)} ${sanitizeText(t.symbol, 16)}`}</span>
+            {!t.known && <div className="small"><span className="warnc">{tr('未添加过的代币')}</span> <Address value={t.token} /></div>}
+          </div>
+        ))}
+        {c.nfts.slice(0, 20).map((n, i) => <div key={i} className="small">{n.out ? '−' : '+'}{n.amount} NFT #{sanitizeText(n.id, 24)} <Address value={n.token} /></div>)}
+        {c.nfts.length > 20 && <div className="small">{tr('另有 {0} 个 NFT', { 0: c.nfts.length - 20 })}</div>}
+        {c.approvals.map((a) => <div key={a.token + a.spender} className="small err">{tr('授权对象')} <Address value={a.spender} /> {tr('代币合约')} <Address value={a.token} /></div>)}
+        <div className="muted small">{tr('由节点模拟得出，不含手续费，仅供参考')}</div>
+      </dd>
+    </>
+  );
 }
 
 function TxDetails({ v }: { v: View }) {
@@ -592,8 +609,8 @@ function TxDetails({ v }: { v: View }) {
           <dd>{tx.to ? <Address value={tx.to} /> : tr('（新合约）')}</dd>
           <dt>{tr('附带原生币')}</dt>
           <dd className="mono">{formatUnits(BigInt(tx.value), 18)} {sym}</dd>
-          <dt>{tr('调用数据')}</dt>
-          <dd className="mono small">{tx.data.length > 200 ? tx.data.slice(0, 200) + '…' : tx.data}</dd>
+          {functionName(c.selector) && <><dt>{tr('函数名')}</dt><dd data-testid="function-name"><span className="mono">{functionName(c.selector)}</span> <span className="muted small">{tr('（按常见函数推测，合约可以冒用）')}</span></dd></>}
+          {v.plan.simulation?.changes && <SimulatedChanges c={v.plan.simulation.changes} sym={sym} />}
         </>
       )}
       {c.kind !== 'none' && c.kind !== 'unknown' && BigInt(tx.value) > 0n && (
@@ -603,22 +620,12 @@ function TxDetails({ v }: { v: View }) {
         </>
       )}
       <dt>{tr('最高手续费')}</dt>
-      <dd className="mono" data-testid="max-fee">{formatUnits(BigInt(tx.maxFeeWei), 18, sym === 'HYDO' ? 18 : 8)} {sym} <span className="muted small">{tr('（gas 上限 {gasLimit}，最高单价 {1} gwei）', { gasLimit: tx.gasLimit, 1: formatUnits(BigInt(tx.maxFeePerGas), 9, 3) })}</span></dd>
+      <dd className="mono" data-testid="max-fee">{formatUnits(BigInt(tx.maxFeeWei), 18, sym === 'HYDO' ? 18 : 8)} {sym}</dd>
       {sym === 'HYDO' && (c.kind === 'none' || coreReturn) && <>
         <dt>{tr('最高支出')}</dt>
         <dd className="mono" data-testid="hydoria-total-debit">{formatUnits(BigInt(tx.value) + BigInt(tx.maxFeeWei), 18)} HYDO</dd>
       </>}
-      <dt>Nonce</dt>
-      <dd className="mono">{tx.nonce}</dd>
-      <dt>{tr('模拟')}</dt>
-      <dd>
-        {v.plan.simulation?.status === 'ok' && <span className="okc">{tr('模拟通过')}</span>}
-        {v.plan.simulation?.status === 'revert' && <span className="err">{tr('模拟失败')}</span>}
-        {v.plan.simulation?.status === 'unavailable' && <span className="warnc">{tr('无法模拟')}</span>}
-        <span className="muted small">
-          {' '}{tr('（来自 RPC，')}{v.plan.simulation?.crossCheck === 'consistent' ? tr('多源一致') : v.plan.simulation?.crossCheck === 'inconsistent' ? tr('多源不一致') : tr('单一来源')}{tr('）')}
-        </span>
-      </dd>
+      {v.plan.kind === 'evm-tx' && v.plan.siteFeeIgnored && <><dt>{tr('网站建议的手续费')}</dt><dd className="small muted" data-testid="site-fee">{tr('未采用，按钱包的估算出价')}</dd></>}
     </>
   );
 }
@@ -658,13 +665,14 @@ function BtcDetails({ v }: { v: View }) {
       ))}
       <dt>{tr('手续费')}</dt>
       <dd className="mono" data-testid="max-fee">{formatUnits(BigInt(b.fee), 8)} BTC <span className="muted small">{tr('（约 {0} 聪/vB，{vsize} vB）', { 0: Math.round((Number(b.fee) / b.vsize) * 10) / 10, vsize: b.vsize })}</span></dd>
-      <dt>{tr('输入')}</dt>
-      <dd className="small">{tr('{length} 个，合计', { length: v.plan.btc.inputs.length })}{' '}<span className="mono">{formatUnits(BigInt(b.totalIn), 8)} BTC</span></dd>
-      <dt>{tr('交易 ID')}</dt>
-      <dd className="mono small">{b.txid}</dd>
     </>
   );
 }
+
+const typedText = (json: any) => JSON.stringify(json.message, null, 2) ?? '';
+
+/** 待签内容必须全部可见：不截断，只去掉不可见字符。 */
+const fullText = (s: string) => sanitizeText(s, s.length);
 
 function MessageDetails({ v }: { v: View }) {
   if (v.plan.kind !== 'evm-message') return null;
@@ -680,7 +688,7 @@ function MessageDetails({ v }: { v: View }) {
           {info.verifyingContract ? <><br />{tr('合约')}{' '}<Address value={info.verifyingContract} /></> : null}
         </dd>
         <dt>{tr('内容')}</dt>
-        <dd><pre className="mono small msg">{sanitizeText(JSON.stringify(json.message, null, 2), 4000)}</pre></dd>
+        <dd><pre className="mono small msg" tabIndex={0} data-testid="typed-message">{fullText(typedText(json))}</pre></dd>
       </>
     );
   }
@@ -689,9 +697,87 @@ function MessageDetails({ v }: { v: View }) {
       <dt>{tr('签名类型')}</dt>
       <dd>{tr('文本消息（personal_sign）')}</dd>
       <dt>{tr('内容')}</dt>
-      <dd><pre className="mono small msg" data-testid="message">{v.personalText !== null && v.personalText !== undefined ? sanitizeText(v.personalText, 4000) : v.plan.payload}</pre></dd>
+      <dd><pre className="mono small msg" tabIndex={0} data-testid="message">{v.personalText !== null && v.personalText !== undefined ? fullText(v.personalText) : v.plan.payload}</pre></dd>
     </>
   );
+}
+
+/** 技术信息：默认收起。影响是否应该确认的内容（收款人、金额、授权、警告）不放在这里。 */
+function TechDetails({ v }: { v: View }) {
+  const { plan: p, tx, btc: b } = v;
+  const d = v.hydoria?.decoded;
+  const data = p.kind === 'safe-owner' ? p.tx.data : tx?.data;
+  return (
+    <details className="tech" data-testid="tech">
+      <summary>{tr('详细信息')}</summary>
+      <dl className="details">
+        {tx && (
+          <>
+            <dt>Gas</dt>
+            <dd className="small">{tr('上限 {gasLimit}，最高单价 {1} gwei', { gasLimit: tx.gasLimit, 1: formatUnits(BigInt(tx.maxFeePerGas), 9, 3) })}</dd>
+            <dt>Nonce</dt>
+            <dd className="mono">{tx.nonce}</dd>
+            <dt>{tr('模拟')}</dt>
+            <dd>
+              {p.simulation?.status === 'ok' && <span className="okc">{tr('模拟通过')}</span>}
+              {p.simulation?.status === 'revert' && <span className="err">{tr('模拟失败')}</span>}
+              {p.simulation?.status === 'unavailable' && <span className="warnc">{tr('无法模拟')}</span>}
+              <span className="muted small">
+                {' '}{tr('（来自 RPC，')}{p.simulation?.crossCheck === 'consistent' ? tr('多源一致') : p.simulation?.crossCheck === 'inconsistent' ? tr('多源不一致') : tr('单一来源')}{tr('）')}
+              </span>
+            </dd>
+          </>
+        )}
+        {p.kind === 'safe-owner' && (
+          <>
+            <dt>{tr('操作类型')}</dt>
+            <dd>{p.tx.operation === 1 ? tr('delegatecall（高危）') : 'call'}</dd>
+            <dt>Safe nonce</dt>
+            <dd className="mono">{p.tx.nonce}</dd>
+            <dt>safeTxHash</dt>
+            <dd className="mono small" data-testid="safe-tx-hash">{p.safeTxHash}</dd>
+          </>
+        )}
+        {p.kind === 'hydoria-native' && d && (
+          <>
+            <dt>{tr('签名方式')}</dt>
+            <dd className="small">{tr('EIP-712 Hydoria Action（账户 = 签名者，序号 {nonce}，账本版本 {1}）', { nonce: d.nonce, 1: d.expectedRevision ?? '—' })}</dd>
+            <dt>{tr('请求 ID')}</dt>
+            <dd className="mono small" data-testid="hydoria-request">{d.requestId}</dd>
+          </>
+        )}
+        {p.kind === 'btc-tx' && b && (
+          <>
+            <dt>{tr('输入')}</dt>
+            <dd className="small">{tr('{length} 个，合计', { length: p.btc.inputs.length })}{' '}<span className="mono">{formatUnits(BigInt(b.totalIn), 8)} BTC</span></dd>
+            <dt>{tr('交易 ID')}</dt>
+            <dd className="mono small">{b.txid}</dd>
+          </>
+        )}
+        {data && data !== '0x' && <><dt>{tr('调用数据')}</dt><dd><pre className="mono small msg" tabIndex={0} data-testid="call-data">{data}</pre></dd></>}
+        <dt>{tr('有效期至')}</dt>
+        <dd>{new Date(p.expiresAt * 1000).toLocaleTimeString(locale())}</dd>
+        <dt title={tr('用于核对两台设备看到的是同一笔交易')}>{tr('交易指纹')}</dt>
+        <dd className="mono fp" data-testid="fingerprint">{v.fingerprint}</dd>
+      </dl>
+    </details>
+  );
+}
+
+/** 警告放在最上面（重的在前）；只作说明的放在内容后面。 */
+function Findings({ list, acks, onAck }: { list: RiskFinding[]; acks?: Record<string, boolean>; onAck?: (code: string, on: boolean) => void }) {
+  return list.map((f) => (
+    <div key={f.code} className={`finding f-${f.level}`} data-code={f.code}>
+      {acks && f.level !== 'blocked' ? (
+        <label className="ack">
+          <input type="checkbox" checked={!!acks[f.code]} onChange={(e) => onAck!(f.code, e.target.checked)} data-testid={`ack-${f.code}`} />
+          <span>{f.message}</span>
+        </label>
+      ) : (
+        <span>{f.message}</span>
+      )}
+    </div>
+  ));
 }
 
 type OnUnavailable = (error: unknown) => void;
@@ -758,11 +844,12 @@ function PlanConfirm({ planId, unavailable, onClosed, submitting }: {
     };
   }, [mode?.canApprove, mode?.cooldownMs]);
 
-  const needAck = useMemo(() => (v ? v.findings.filter((f) => f.level === 'high' || f.level === 'elevated') : []), [v]);
+  const warnings = useMemo(() => (v ? v.findings.filter((f) => f.level !== 'standard').sort((a, b) => LEVEL_ORDER.indexOf(b.level) - LEVEL_ORDER.indexOf(a.level)) : []), [v]);
+  const notes = useMemo(() => v?.findings.filter((f) => f.level === 'standard') ?? [], [v]);
   const firstTime = v?.findings.some((f) => f.code === 'FIRST_TIME_RECIPIENT' || f.code === 'ADDRESS_LOOKALIKE' || f.code === 'AI_WEB_ADDRESS');
   const recipientAddr = v?.recipientAddr ?? (v?.call?.kind === 'none' ? v.tx?.to : v?.call?.kind === 'erc20-transfer' ? v.call.to : undefined);
   const tailOk = !firstTime || !recipientAddr || tail.trim().toLowerCase() === recipientAddr.slice(-4).toLowerCase();
-  const acksOk = needAck.every((f) => acks[f.code]);
+  const acksOk = warnings.every((f) => acks[f.code]);
 
   if (err) return <div className="page"><h2>{tr('无法显示')}</h2><p className="err">{err}</p></div>;
   if (!v) return <div className="page"><p className="muted">{tr('正在解码待签数据…')}</p></div>;
@@ -844,6 +931,11 @@ function PlanConfirm({ planId, unavailable, onClosed, submitting }: {
         <h1>{v.plan.kind === 'evm-message' ? tr('确认签名') : v.plan.kind === 'safe-owner' ? tr('保险箱签名') : tr('确认交易')}</h1>
         <span className={`risk risk-${v.level}`} data-testid="risk-level">{LEVEL_TEXT[v.level]}</span>
       </header>
+      {warnings.length > 0 && (
+        <div className="findings top" data-testid="findings">
+          <Findings list={warnings} acks={mode?.canApprove ? acks : undefined} onAck={(code, on) => setAcks({ ...acks, [code]: on })} />
+        </div>
+      )}
       <dl className="details">
         <dt>{tr('请求来源')}</dt>
         <dd><Source plan={v.plan} /></dd>
@@ -858,28 +950,9 @@ function PlanConfirm({ planId, unavailable, onClosed, submitting }: {
         {v.plan.kind !== 'safe-owner' && <dt>{tr('发送账户')}</dt>}
         {v.plan.kind !== 'safe-owner' && <dd>{v.plan.kind === 'btc-tx' ? tr('账户 {0}（比特币）', { 0: v.plan.accountIndex + 1 }) : <Address value={v.plan.from} />}</dd>}
         {v.plan.kind === 'evm-tx' ? <TxDetails v={v} /> : v.plan.kind === 'btc-tx' ? <BtcDetails v={v} /> : v.plan.kind === 'safe-owner' ? <SafeDetails v={v} /> : v.plan.kind === 'hydoria-native' ? <HydoriaDetails v={v} /> : <MessageDetails v={v} />}
-        <dt>{tr('有效期至')}</dt>
-        <dd>{new Date(v.plan.expiresAt * 1000).toLocaleTimeString(locale())}</dd>
-        <dt title={tr('用于核对两台设备看到的是同一笔交易')}>{tr('交易指纹')}</dt>
-        <dd className="mono fp" data-testid="fingerprint">{v.fingerprint}</dd>
       </dl>
 
-      {v.findings.length > 0 && (
-        <div className="findings" data-testid="findings">
-          {v.findings.map((f) => (
-            <div key={f.code} className={`finding f-${f.level}`} data-code={f.code}>
-              {(f.level === 'high' || f.level === 'elevated') && mode?.canApprove ? (
-                <label className="ack">
-                  <input type="checkbox" checked={!!acks[f.code]} onChange={(e) => setAcks({ ...acks, [f.code]: e.target.checked })} data-testid={`ack-${f.code}`} />
-                  <span>{f.message}</span>
-                </label>
-              ) : (
-                <span>{f.message}</span>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+      {notes.length > 0 && <div className="findings" data-testid="notes"><Findings list={notes} /></div>}
 
       {firstTime && recipientAddr && mode?.canApprove && (
         <div className="card">
@@ -887,6 +960,8 @@ function PlanConfirm({ planId, unavailable, onClosed, submitting }: {
           <input value={tail} onChange={(e) => setTail(e.target.value)} maxLength={4} data-testid="tail-input" autoComplete="off" />
         </div>
       )}
+
+      <TechDetails v={v} />
 
       {v.plan.note && (
         <details className="note">
@@ -907,6 +982,9 @@ function PlanConfirm({ planId, unavailable, onClosed, submitting }: {
       {result && <p className="okc" data-testid="result">{result}</p>}
       {err && <p className="err" role="alert" data-testid="error">{err}</p>}
 
+      {!result && mode?.canApprove && (!acksOk || !tailOk) && (
+        <p className="todo small" role="status" data-testid="todo">{!acksOk ? tr('请先勾选上方的提示') : tr('请填写收款地址的最后 4 位')}</p>
+      )}
       <div className="row actions">
         {result ? <button className="primary" onClick={() => window.close()} data-testid="close">{tr('关闭')}</button> : <button onClick={doReject} disabled={busy} data-testid="reject">{tr('拒绝')}</button>}
         <span className="spacer" />
@@ -922,13 +1000,60 @@ function PlanConfirm({ planId, unavailable, onClosed, submitting }: {
   );
 }
 
+type SiteRequest = { origin: string } & (
+  | { kind: 'connect'; networkId: string; current?: string }
+  | { kind: 'addNetwork'; network: SiteNetwork; switches: boolean }
+  | { kind: 'watchAsset'; networkId: string; token: { address: string; symbol: string; decimals: number } }
+);
+
+/** 网站请求添加网络或代币。 */
+function SiteAdd({ info, site, network, ready, err, onApprove, onReject }: {
+  info: Exclude<SiteRequest, { kind: 'connect' }>; site: React.ReactNode; network?: Network; ready: boolean; err?: string; onApprove: () => void; onReject: () => void;
+}) {
+  return (
+    <div className="page">
+      <header className="confirm-head"><h1>{info.kind === 'addNetwork' ? tr('添加新网络') : tr('添加代币')}</h1></header>
+      <p>{tr('网站')}{' '}{site}{' '}{info.kind === 'addNetwork' ? tr('请求添加一个网络。') : tr('请求把一个代币加到资产列表。')}</p>
+      <dl className="details" style={{ marginTop: 10 }} data-testid="site-add">
+        {info.kind === 'addNetwork' ? (
+          <>
+            <dt>{tr('网络名称')}</dt><dd>{info.network.name}</dd>
+            <dt>{tr('链 ID')}</dt><dd className="mono">{info.network.chainId}</dd>
+            <dt>{tr('原生币')}</dt><dd>{info.network.nativeSymbol}</dd>
+            <dt>RPC</dt><dd className="mono small">{info.network.rpcUrl}</dd>
+            {info.network.explorerUrl && <><dt>{tr('区块浏览器')}</dt><dd className="mono small">{info.network.explorerUrl}</dd></>}
+          </>
+        ) : (
+          <>
+            <dt>{tr('网络')}</dt><dd>{network?.name ?? tr('未知')}</dd>
+            <dt>{tr('符号')}</dt><dd>{info.token.symbol}</dd>
+            <dt>{tr('合约地址')}</dt><dd><Address value={info.token.address} /></dd>
+          </>
+        )}
+      </dl>
+      <p className="warnc small">{info.kind === 'addNetwork'
+        ? tr('名称和 RPC 由网站提供。这个 RPC 会看到你的地址，也可能给出假的余额和模拟结果，只在信任该网站时添加。')
+        : tr('符号谁都能起，认代币只看合约地址')}</p>
+      {info.kind === 'addNetwork' && info.switches && <p className="muted small">{tr('添加后，该网站会切换到这个网络。')}</p>}
+      {err && <p className="err" role="alert" data-testid="error">{err}</p>}
+      <div className="row actions">
+        <button onClick={onReject} data-testid="reject">{tr('拒绝')}</button>
+        <span className="spacer" />
+        <button className="primary" disabled={!ready} data-testid="approve" onClick={(ev) => { if (ev.isTrusted) onApprove(); }}>{tr('添加')}</button>
+      </div>
+    </div>
+  );
+}
+
 function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavailable }) {
-  const [info, setInfo] = useState<{ origin: string }>();
+  const [info, setInfo] = useState<SiteRequest>();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [vaults, setVaults] = useState<Vault[]>([]);
   const [sel, setSel] = useState('a:0');
   const [ready, setReady] = useState(false);
   const [err, setErr] = useState<string>();
+  const [network, setNetwork] = useState<Network>();
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     (async () => {
       const r = await call('getPlan', { connect: id }).catch(unavailable);
@@ -938,19 +1063,44 @@ function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavai
       if (syncPrefs(st.settings)) return;
       setInfo(r.connect);
       setAccounts(st.accounts);
-      const net = st.networks.find((n: Network) => n.id === st.settings.networkId);
+      const target = r.connect.kind === 'addNetwork' ? undefined : r.connect.networkId;
+      const net = st.networks.find((n: Network) => n.id === target);
+      setNetwork(net);
+      if (r.connect.kind !== 'connect') return;
+      const { current } = r.connect;
+      const own = st.accounts.find((a: Account) => a.address.toLowerCase() === current?.toLowerCase());
+      if (own) setSel(`a:${own.index}`);
       const list = await call<{ vaults: Vault[] }>('safeList').catch(() => ({ vaults: [] as Vault[] }));
-      setVaults(list.vaults.filter((x) => x.chainId === net?.chainId));
+      const here = list.vaults.filter((x) => x.chainId === net?.chainId);
+      setVaults(here);
+      const vault = here.find((x) => x.address.toLowerCase() === current?.toLowerCase());
+      if (vault) setSel(`v:${vault.address}`);
       if (!st.unlocked) setErr(tr('钱包已锁定：连接只授权读取地址，无需解锁'));
     })().catch((e) => setErr(describeError(e)));
     const t = setTimeout(() => setReady(true), 1000);
     return () => clearTimeout(t);
   }, [id]);
   if (!info) return <div className="page"><p className="muted">{err ?? tr('加载中…')}</p></div>;
+  const site = <b className="mono" data-testid="connect-origin">{sanitizeText(info.origin, 120)}</b>;
+  const answer = async (payload: Record<string, unknown>) => {
+    setBusy(true);
+    setErr(undefined);
+    try {
+      await call('approve', { connect: id, ...payload });
+      window.close();
+    } catch (e) {
+      setErr(describeError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const refuse = async () => { await call('reject', { connect: id }).catch(() => {}); window.close(); };
+  if (info.kind !== 'connect') return <SiteAdd info={info} site={site} network={network} ready={ready && !busy} err={err} onApprove={() => answer({})} onReject={refuse} />;
   return (
     <div className="page">
       <header className="confirm-head"><h1>{tr('连接请求')}</h1></header>
-      <p>{tr('网站')}{' '}<b className="mono" data-testid="connect-origin">{sanitizeText(info.origin, 120)}</b>{' '}{tr('请求读取你的账户地址。')}</p>
+      <p>{tr('网站')}{' '}{site}{' '}{tr('请求读取你的账户地址。')}</p>
+      <p className="small" data-testid="connect-network">{tr('网络')}{' '}<b>{network?.name ?? tr('未知')}</b>{network?.testnet && <span className="badge test">{tr('测试网')}</span>}</p>
       <p className="muted small">{tr('网站只能读取地址，每笔交易仍需单独确认。')}</p>
       <label>{tr('选择向网站暴露的地址')}</label>
       <select value={sel} onChange={(e) => setSel(e.target.value)} data-testid="connect-account">
@@ -966,16 +1116,10 @@ function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavai
       {vaults.length > 0 && !sel.startsWith('v:') && <p className="muted small" data-testid="connect-vault-hint">{tr('也可选择 {length} 个保险箱。', { length: vaults.length })}</p>}
       {sel.startsWith('v:') && <p className="warnc small">{tr('网站发起的交易会转为待签提案，需 {0} 人签名。不支持消息签名。', { 0: vaults.find((x) => `v:${x.address}` === sel)?.threshold ?? 2 })}</p>}
       <div className="row actions">
-        <button onClick={async () => { await call('reject', { connect: id }).catch(() => {}); window.close(); }} data-testid="reject">{tr('拒绝')}</button>
+        <button onClick={refuse} data-testid="reject">{tr('拒绝')}</button>
         <span className="spacer" />
-        <button className="primary" disabled={!ready} data-testid="approve" onClick={async (ev) => {
-          if (!ev.isTrusted) return;
-          try {
-            await call('approve', sel.startsWith('v:') ? { connect: id, vault: sel.slice(2) } : { connect: id, accountIndex: Number(sel.slice(2)) });
-            window.close();
-          } catch (e) {
-            setErr(describeError(e));
-          }
+        <button className="primary" disabled={!ready || busy} data-testid="approve" onClick={(ev) => {
+          if (ev.isTrusted) void answer(sel.startsWith('v:') ? { vault: sel.slice(2) } : { accountIndex: Number(sel.slice(2)) });
         }}>{tr('连接')}</button>
       </div>
       {err && <p className="muted small">{err}</p>}

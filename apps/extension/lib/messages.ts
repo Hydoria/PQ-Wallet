@@ -45,7 +45,7 @@ export const ALLOWED: Record<CallerKind, ReadonlySet<string>> = {
   'wallet-ui': new Set([
     'state', 'createWallet', 'importWallet', 'confirmBackup', 'unlock', 'lock', 'registerAuthenticator', 'authenticatorOptions',
     'balances', 'maxTransfer', 'proposeTransfer', 'history', 'addToken', 'removeToken', 'setNetwork', 'addNetwork', 'removeNetwork',
-    'recipients', 'addRecipient', 'removeRecipient', 'connections', 'revokeConnection', 'switchConnection', 'settings', 'setSettings', 'setUiPrefs', 'addAccount', 'renameAccount',
+    'recipients', 'addRecipient', 'removeRecipient', 'connections', 'revokeConnection', 'switchConnection', 'switchConnectionNetwork', 'settings', 'setSettings', 'setUiPrefs', 'addAccount', 'renameAccount',
     'exportMnemonic', 'pqCredentials', 'createPqCredential', 'pqSuites', 'pqSelfTest', 'pqEntropyBits', 'exportBackup', 'importBackup', 'exportKeystore', 'importKeystore', 'aiConfig', 'setAiConfig', 'setUiContext',
     'audit', 'resetWallet', 'changePassword', 'btcOverview', 'btcReceive', 'btcConfig', 'setBtcConfig', 'btcFees', 'proposeBtc', 'btcExportPsbt', 'btcImportPsbt', 'btcBroadcast', 'btcReadSigned',
     'safeList', 'safeStatus', 'safeReviewReceipt', 'safeResumeBroadcast', 'reviewConflict', 'safeServiceSync', 'safeMemberExport', 'safeParseMember', 'safeRecoveryMember', 'safeLocalTestMember', 'safePrepare', 'safeDeploy', 'safePropose', 'safeSign',
@@ -69,6 +69,6 @@ export const ALLOWED: Record<CallerKind, ReadonlySet<string>> = {
   chat: new Set(['state', 'setUiPrefs', 'planOutcome', 'aiScope', 'chatSend', 'chatWebDecision', 'chatConsentDecision', 'chatList', 'chatGet', 'chatDelete', 'chatClearAll', 'pageList', 'pageGet', 'pageSave', 'pageDelete', 'pageAction', 'pageData', 'aiConfig']),
   confirm: new Set(['getPlan', 'approve', 'reject', 'unlock', 'state', 'authenticatorOptions', 'safeList', 'hydoriaNetworks']),
   offscreen: new Set([]),
-  dapp: new Set(['dapp']),
+  dapp: new Set(['dapp', 'dappState']),
   unknown: new Set([]),
 };

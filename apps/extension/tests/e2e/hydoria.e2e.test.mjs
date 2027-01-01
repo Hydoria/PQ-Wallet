@@ -348,7 +348,7 @@ test('H9 网络与开发页显示链身份并可切换到 EVM 域', async () => 
   await wallet.waitForSelector(tid('tab-send'));
 });
 
-test('H10 DApp：hydoria_signNativeIntent 解码显示后签名，已签帧通过网关核对；hydoria_sendNativeIntent 由钱包提交；盲签 Action 标为高危', async () => {
+test('H10 DApp：hydoria_signNativeIntent 解码显示后签名，已签帧通过网关核对；hydoria_sendNativeIntent 由钱包提交；盲签 Action 提示看不到内容', async () => {
   const d = await ctx.newPage();
   await d.goto(`${gw.url}/dapp.html`);
   await d.waitForFunction(() => !!window.ethereum);
@@ -403,13 +403,13 @@ test('H10 DApp：hydoria_signNativeIntent 解码显示后签名，已签帧通�
   const other = sdk.prepareNativeLedgerRequestV3({ domain, account: a1, nonce: sdk.nextNativeNonceV1(0n), ledgerRevision: 0n, fundsDomain: 'native', control: { kind: 'hydo_domain_transfer', to: 'spot', amount: 1n } });
   assert.equal((await req('hydoria_signNativeIntent', [other.canonicalIntent])).code, 4100);
 
-  // 通过 eth_signTypedData_v4 盲签 Action：高危提示
+  // 通过 eth_signTypedData_v4 盲签 Action：提示看不到内容，不标高危
   const td = JSON.stringify(sdk.nativeIntentTypedDataV2(intent({ kind: 'hydo_domain_transfer', to: 'spot', amount: 1n })));
   const blind = req('eth_signTypedData_v4', [ACC0, td]);
   c = await ctx.waitForEvent('page', { predicate: (p) => p.url().includes('/confirm.html?plan=') });
   await c.waitForSelector(tid('risk-level'));
   assert.ok(await c.$('[data-code="HYDORIA_BLIND_ACTION"]'));
-  assert.equal(await c.textContent(tid('risk-level')), '高危');
+  assert.equal(await c.textContent(tid('risk-level')), '升高');
   await c.click(tid('reject'));
   assert.equal((await blind).code, 4001);
 });

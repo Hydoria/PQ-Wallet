@@ -59,6 +59,18 @@ export interface Simulation {
   detail?: string;
   /** 交叉核对：多个 RPC 的余额与 nonce 是否一致 */
   crossCheck: 'consistent' | 'inconsistent' | 'single-source';
+  /** 合约调用的预计资产变化；节点不支持时没有 */
+  changes?: SimChanges;
+}
+
+/** 模拟得出的本账户资产变化（不含手续费）。来自节点和合约事件，只作参考。 */
+export interface SimChanges {
+  /** 原生币净变化，最小单位，转出为负 */
+  native: string;
+  /** known：用户自己添加过的代币；其余的符号和精度来自合约，不可信 */
+  tokens: { token: string; amount: string; symbol?: string; decimals?: number; known?: boolean }[];
+  nfts: { token: string; id: string; amount: string; out: boolean }[];
+  approvals: { token: string; spender: string }[];
 }
 
 export interface PlanBase {
@@ -79,6 +91,8 @@ export interface PlanBase {
   createdAt: number;
   status: 'awaiting' | 'approved' | 'rejected' | 'expired';
   simulation?: Simulation;
+  /** 授权对象里有普通账户（不是合约） */
+  spenderIsAccount?: boolean;
 }
 
 export interface TxPlan extends PlanBase {
@@ -87,6 +101,8 @@ export interface TxPlan extends PlanBase {
   unsignedTx: Hex;
   /** 资产元数据（代币转账时显示单位），来自用户已添加的代币表 */
   tokenHint?: { address: string; symbol: string; decimals: number };
+  /** 网站指定了手续费，但钱包按自己的估算出价：在确认窗口说明 */
+  siteFeeIgnored?: boolean;
 }
 
 export interface MessagePlan extends PlanBase {
