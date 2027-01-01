@@ -174,7 +174,7 @@ export default defineBackground(() => {
       case 'approve':
         try {
           if (typeof msg.connect === 'string') {
-            await dapp.answerConnect(msg.connect, true, msg.accountIndex, msg.vault);
+            await dapp.answerConnect(msg.connect, true, msg.accountIndex, msg.vault, msg.hydoriaDomain);
             return { ok: true };
           }
           return await plans.approve(msg.planId, msg.planDigest, msg.proof);
@@ -209,6 +209,7 @@ export default defineBackground(() => {
     handle(msg, caller).then(
       (result) => {
         if (AFFECTS_SITES.has(msg.type)) void dapp.notifySites();
+        if (['hydoriaSelect', 'hydoriaAddNetwork', 'hydoriaRemoveNetwork', 'safeForget', 'switchConnection', 'switchConnectionNetwork'].includes(msg.type)) changed();
         sendResponse({ result });
       },
       (err) => {

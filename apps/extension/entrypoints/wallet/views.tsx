@@ -384,7 +384,9 @@ const faviconOf = (origin: string) => origin.replace(/^https?:\/\//, '').slice(0
 export function Connections({ state }: { state: WalletState }) {
   const { data, reload } = useAsync<DappConnection[]>(() => call('connections'), []);
   useLive(reload);
-  const vaults = useAsync<{ vaults: { address: string; label: string; networkId: string; threshold: number; members: unknown[] }[] }>(() => call('safeList'), []).data?.vaults ?? [];
+  const safe = useAsync<{ vaults: { address: string; label: string; networkId: string; threshold: number; members: unknown[] }[] }>(() => call('safeList'), []);
+  useLive(safe.reload);
+  const vaults = safe.data?.vaults ?? [];
   const [err, setErr] = useState<unknown>();
   return (
     <>
@@ -392,15 +394,23 @@ export function Connections({ state }: { state: WalletState }) {
       {data && data.length === 0 && <div className="card"><Empty icon="link" title={tr('没有已连接的网站')} /></div>}
       {data && data.length > 0 && (
         <div className="list">
-          {data.map((c) => (
-            <div className="list-row connection-row" key={c.origin}>
+          {data.map((c) => {
+            const address = c.accounts[0] ?? '';
+            const here = vaults.filter(v => v.networkId === c.networkId);
+            const vault = here.find(v => v.address.toLowerCase() === address.toLowerCase());
+            const acc = state.accounts.find(a => a.address.toLowerCase() === address.toLowerCase());
+            const value = vault ? `v:${vault.address}` : acc ? `a:${acc.index}` : '';
+            return <div className="list-row connection-row" key={c.origin}>
               <span className="site-ic">{faviconOf(c.origin)}</span>
               <div className="meta">
                 <div className="title mono">{c.origin.replace(/^https:\/\//, '')}</div>
                 <div className="sub">{tr('{0} · {1} 连接', { 0: state.networks.find((n) => n.id === c.networkId)?.name ?? c.networkId, 1: fmtTime(c.connectedAt) })}</div>
+                {!value && !safe.loading && <div className="warnc small" data-testid="connection-unavailable">
+                  {tr('原授权地址在本机不可用，请重新选择。')}<br /><Address value={address} />
+                </div>}
               </div>
               <select
-                value={(() => { const a = c.accounts[0] ?? ''; const v = vaults.find((x) => x.address.toLowerCase() === a.toLowerCase()); if (v) return `v:${v.address}`; const acc = state.accounts.find((x) => x.address.toLowerCase() === a.toLowerCase()); return acc ? `a:${acc.index}` : ''; })()}
+                value={value}
                 onChange={async (e) => {
                   const x = e.target.value;
                   setErr(undefined);
@@ -413,12 +423,13 @@ export function Connections({ state }: { state: WalletState }) {
                 style={{ width: 'auto', maxWidth: 260 }}
                 data-testid="connection-address"
               >
+                {!value && <option disabled value="">{tr('请选择地址')}</option>}
                 <optgroup label={tr('普通账户')}>
                   {state.accounts.map((a) => <option key={a.index} value={`a:${a.index}`}>{a.label} · {short(a.address)}</option>)}
                 </optgroup>
-                {vaults.some((v) => v.networkId === c.networkId) && (
+                {here.length > 0 && (
                   <optgroup label={tr('抗量子保险箱')}>
-                    {vaults.filter((v) => v.networkId === c.networkId).map((v) => <option key={v.address} value={`v:${v.address}`}>{v.label} · {v.threshold}/{v.members.length}</option>)}
+                    {here.map((v) => <option key={v.address} value={`v:${v.address}`}>{v.label} · {v.threshold}/{v.members.length}</option>)}
                   </optgroup>
                 )}
               </select>
@@ -439,8 +450,8 @@ export function Connections({ state }: { state: WalletState }) {
                 {state.networks.filter((n) => !n.testnet || state.settings.showTestnets || n.id === c.networkId).map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
               </select>
               <button className="small" onClick={async () => { await call('revokeConnection', { origin: c.origin }); toast(tr('已断开')); reload(); }} data-testid="revoke">{tr('断开')}</button>
-            </div>
-          ))}
+            </div>;
+          })}
         </div>
       )}
     </>

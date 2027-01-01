@@ -600,6 +600,52 @@ test('DApp 首次连接默认选中当前保险箱：交易进入待签队列，
   assert.equal(sig, '4200', '保险箱地址不支持消息签名');
 });
 
+test('移除已连接的保险箱后仍显示原地址，重新授权须主动选址', async () => {
+  const d = await B.ctx.newPage();
+  await d.goto(server.url);
+  await d.waitForFunction(() => !!window.ethereum);
+  const request = () => d.evaluate(() => window.ethereum.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] }));
+  const connect = request();
+  const c = await B.nextConfirm();
+  await c.selectOption(tid('connect-account'), 'v:' + vaultAddr);
+  await c.click(tid('approve'));
+  await connect;
+  const backup = (await send(B, { type: 'safeExportVault', vault: vaultAddr })).result.text;
+  const pending = d.evaluate(() => window.ethereum.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] }).then(() => 0, e => e.code));
+  const open = await B.nextConfirm();
+  await open.waitForSelector(tid('approve') + ':enabled');
+  assert.equal(await open.inputValue(tid('connect-account')), 'v:' + vaultAddr);
+  try {
+    assert.ok((await send(B, { type: 'safeForget', vault: vaultAddr })).result.ok);
+    await open.waitForSelector(tid('connection-unavailable'), { timeout: 5000 });
+    assert.equal(await open.inputValue(tid('connect-account')), '');
+    assert.ok(await open.isDisabled(tid('approve')));
+    await open.click(tid('reject'));
+    assert.equal(await pending, 4001);
+    await B.wallet.bringToFront();
+    await B.wallet.reload();
+    await B.wallet.click(tid('tab-connections'));
+    assert.equal(await B.wallet.inputValue(tid('connection-address')), '');
+    assert.ok((await B.wallet.innerText(tid('connection-unavailable'))).includes(vaultAddr));
+    assert.deepEqual(await d.evaluate(() => window.ethereum.request({ method: 'eth_accounts' })), [vaultAddr]);
+    const again = request();
+    const w = await B.nextConfirm();
+    await w.bringToFront();
+    assert.equal(await w.inputValue(tid('connect-account')), '');
+    assert.ok((await w.innerText(tid('connection-unavailable'))).includes(vaultAddr));
+    assert.ok(await w.isDisabled(tid('approve')));
+    if (process.env.SHOTS) await w.screenshot({ path: process.env.SHOTS + '/missing-vault.png' });
+    await w.selectOption(tid('connect-account'), 'a:0');
+    await w.click(tid('approve'));
+    await again;
+    assert.deepEqual(await d.evaluate(() => window.ethereum.request({ method: 'eth_accounts' })), [(await send(B, { type: 'state' })).result.accounts[0].address]);
+  } finally {
+    await send(B, { type: 'revokeConnection', origin: server.url });
+    assert.ok((await send(B, { type: 'safeImport', text: backup })).result.mine);
+    await d.close();
+  }
+});
+
 test('作废卡住的提案：同序号空交易凑齐签名执行后，原提案再也不能执行，后续提案不再被卡住（审计 LK-05）', async () => {
   const list = async () => (await send(A, { type: 'safeList' })).result.proposals.filter((x) => x.vault.toLowerCase() === solo.address.toLowerCase());
   const p0 = await send(A, { type: 'safePropose', vault: solo.address, to: ACC1, value: '10000000000000000', data: '0x' });

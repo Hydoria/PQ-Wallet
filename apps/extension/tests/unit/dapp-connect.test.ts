@@ -216,6 +216,27 @@ describe('切换和添加网络', () => {
 });
 
 describe('授权与限制', () => {
+  it.each(['address', 'network'])('更换授权 %s 后不能再用旧窗口覆盖', async (field) => {
+    await connect();
+    const { id, result } = await open('wallet_requestPermissions', [{ eth_accounts: {} }]);
+    if (field === 'address') await dapp.switchConnection(origin, 1);
+    else await dapp.switchConnectionNetwork(origin, 'eip155:31338');
+    const changed = await conn();
+    await expect(result).rejects.toMatchObject({ code: 4100 });
+    await expect(dapp.answerConnect(id, true, 0)).rejects.toThrow('UNKNOWN_REQUEST');
+    expect(await conn()).toEqual(changed);
+  });
+
+  it('在写入授权前再次核对 Hydoria 网络，变更后必须按新网络确认', async () => {
+    const { dappNetworkInfo } = await import('../../background/hydoria');
+    vi.mocked(dappNetworkInfo).mockResolvedValue({ ...chain(1), kind: 'local', gateway: 'http://localhost', evmChainId: 1, chainDomain: 'new', protocolDomain: 'p', nativeAsset: 'a' });
+    const { id, result } = await open('eth_requestAccounts');
+    await expect(dapp.answerConnect(id, true, 0, undefined, 'old')).rejects.toThrow('HYDORIA_NETWORK_CHANGED');
+    expect(await conn()).toBeUndefined();
+    await dapp.answerConnect(id, true, 0, undefined, 'new');
+    await expect(result).resolves.toEqual([A]);
+  });
+
   it('重新选择账户会弹窗：批准后换账户，拒绝则保留原授权', async () => {
     await connect('eip155:31338');
     const first = await open('wallet_requestPermissions', [{ eth_accounts: {} }]);

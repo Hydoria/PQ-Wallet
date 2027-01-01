@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { onEvent } from '../lib/client';
 import { formatUnits } from '../lib/units';
 import { REFUSAL_TEXT } from '../lib/hydoria-text';
@@ -70,6 +70,7 @@ const errorMessages = (): Record<string, string> => ({
   INVALID_MNEMONIC: tr('助记词无效（请检查单词与顺序，只支持 12 或 24 词）'),
   LOCKED: tr('钱包已锁定，请先解锁'),
   LOCK_UNCONFIRMED: tr('无法确认钱包已锁定。请完全退出浏览器后重试。'),
+  HYDORIA_NETWORK_CHANGED: tr('Hydoria 网络已变更，请核对后重新确认。'),
   CONNECTION_CHANGED: tr('网站授权已变更，请重新发起请求。'),
   BAD_AUTH_RECORD: tr('认证器登记失败，请重新解锁后重试。'),
   WALLET_CHANGED: tr('钱包已重置，这次查询已作废，请重试'),
@@ -221,25 +222,31 @@ export function describeError(e: unknown): string {
   return m;
 }
 
-export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
-  const [data, setData] = useState<T | undefined>();
+export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], scope?: string) {
+  const [result, setResult] = useState<{ scope?: string; value: T }>();
+  const latest = useRef(0);
+  // 仅在同一范围内保留刷新前的数据，避免换账户或网络时显示旧地址。
+  const data = result?.scope === scope ? result?.value : undefined;
   const [error, setError] = useState<unknown>();
   const [loading, setLoading] = useState(true);
   const reload = useCallback(() => {
+    const request = ++latest.current;
     setLoading(true);
     fn().then(
       (d) => {
-        setData(d);
+        if (scope !== undefined && request !== latest.current) return;
+        setResult({ scope, value: d });
         setError(undefined);
         setLoading(false);
       },
       (e) => {
+        if (scope !== undefined && request !== latest.current) return;
         setError(e);
         setLoading(false);
       },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
+  }, [...deps, scope]);
   useEffect(reload, [reload]);
   return { data, error, loading, reload };
 }

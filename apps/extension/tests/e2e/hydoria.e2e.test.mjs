@@ -428,6 +428,43 @@ test('H10 DApp：hydoria_signNativeIntent 解码显示后签名，已签帧通�
   assert.equal((await blind).code, 4001);
 });
 
+test('跨窗口切换 Hydoria 网络后，完整页和连接确认与网站读取结果一致', async () => {
+  const other = await startHydoriaMock({ pins: { ...hydoriaPins(2), evmChainId: gw.pins.evmChainId + 1 } });
+  const popup = await ctx.newPage();
+  const d = await ctx.newPage();
+  try {
+    const config = other.config({ name: 'Second Hydoria', evmRpc: undefined });
+    const add = await wallet.evaluate(config => chrome.runtime.sendMessage({ type: 'hydoriaAddNetwork', config }), config);
+    assert.equal(add.error, undefined);
+    await wallet.reload();
+    await wallet.waitForSelector(`[data-value="hyd:hydoria:${other.pins.evmChainId}"]`);
+    await d.goto(other.url + '/dapp.html');
+    await d.waitForFunction(() => !!window.ethereum);
+    const win = ctx.waitForEvent('page', { predicate: p => p.url().includes('connect=') });
+    const pending = d.evaluate(() => window.ethereum.request({ method: 'eth_requestAccounts' }).catch(() => []));
+    const c = await win;
+    assert.match(await c.innerText(tid('connect-hydoria')), /Second Hydoria/);
+    await popup.goto(ext('popup.html'));
+    await popup.bringToFront();
+    await pickNetwork(popup, 'hyd:hydoria:' + gw.pins.evmChainId);
+    const selected = `[data-value="hyd:hydoria:${gw.pins.evmChainId}"]`;
+    await popup.waitForSelector(selected);
+    await tab('hreceive');
+    await wallet.waitForSelector(selected, { timeout: 5000 });
+    await c.bringToFront();
+    await c.locator(tid('connect-hydoria')).filter({ hasText: 'Test Hydoria' }).waitFor({ timeout: 5000 });
+    if (process.env.SHOTS) await c.screenshot({ path: process.env.SHOTS + '/network-refresh.png' });
+    await c.click(tid('approve'));
+    assert.deepEqual(await pending, [ACC0]);
+    assert.equal((await d.evaluate(() => window.ethereum.request({ method: 'hydoria_getNetwork' }))).chainDomain, gw.pins.chainDomain);
+  } finally {
+    await popup.close();
+    await d.close();
+    await wallet.evaluate(id => chrome.runtime.sendMessage({ type: 'hydoriaRemoveNetwork', id }), 'hydoria:' + other.pins.evmChainId);
+    other.stop();
+  }
+});
+
 const sub0 = sdk.subAccountAddressV1(a0, 0);
 const pick = (sub) => wallet.selectOption(tid('hydoria-picker'), String(sub));
 
@@ -758,7 +795,24 @@ test('H15 切换账户后收款地址与本地记录隔离，冻结账户不能�
   await wallet.reload();
   await tab('hhistory');
   await wallet.waitForSelector(tid('hydoria-history'));
-  await pickAccount(wallet, 'a:1');
+  await tab('hreceive');
+  await pick(0);
+  assert.equal((await wallet.textContent(tid('receive-address'))).toLowerCase(), sub0);
+  // 账户 2 查询失败时，不能继续使用账户 1 的子账户或收款地址。
+  const reads = gw.url + '/v3/state/native/read/**';
+  const offline = route => route.abort('failed');
+  await ctx.route(reads, offline);
+  try {
+    await pickAccount(wallet, 'a:1');
+    await tab('haccounts');
+    await wallet.click(tid('ha-subs'));
+    await wallet.waitForSelector(tid('hydoria-accounts') + ' [role="alert"]', { timeout: 6000 });
+    assert.equal(await wallet.locator('[data-sub-row]').count(), 0);
+    await tab('hreceive');
+    assert.equal(await wallet.locator(tid('hydoria-picker')).count(), 0);
+    assert.equal((await wallet.innerText(tid('receive-address'))).toLowerCase(), a1);
+    if (process.env.SHOTS) await wallet.screenshot({ path: process.env.SHOTS + '/offline-owner.png' });
+  } finally { await ctx.unroute(reads, offline); }
   await tab('hhistory');
   await wallet.getByText('还没有交易', { exact: true }).waitFor({timeout: 5000});
   assert.equal(await wallet.locator(tid('hydoria-history')).count(), 0);

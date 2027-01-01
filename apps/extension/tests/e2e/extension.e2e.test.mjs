@@ -238,7 +238,10 @@ test('X6 网站连接：首次跟随当前账户，重新授权保留网站选�
   await wallet.click('[data-acct="a:0"]');
   await wallet.waitForSelector('[data-testid="account"][data-value="a:0"]');
   await connect(true);
-  await d.close();
+  const opened = ctx.waitForEvent('page', { predicate: p => p.url().includes('connect=') });
+  const previous = d.evaluate(() => window.ethereum.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] }).then(() => 0, e => e.code));
+  const old = await opened;
+  await old.waitForSelector(tid('approve') + ':enabled');
   await tab('connections');
   await wallet.waitForSelector(tid('connection-address'));
   const original = wallet.viewportSize();
@@ -258,6 +261,13 @@ test('X6 网站连接：首次跟随当前账户，重新授权保留网站选�
   await wallet.setViewportSize(original);
   await wallet.selectOption(tid('connection-address'), 'a:0');
   await wallet.getByText('已更新该网站的授权地址', { exact: true }).waitFor();
+  await old.bringToFront();
+  await old.waitForSelector(tid('request-ended'), { timeout: 5000 });
+  assert.equal(await previous, 4100);
+  assert.deepEqual(await d.evaluate(() => window.ethereum.request({ method: 'eth_accounts' })), [ACC0]);
+  await old.close();
+  await d.close();
+  await wallet.bringToFront();
   await wallet.selectOption(tid('connection-network'), 'eip155:1');
   await wallet.getByText('已更新该网站的授权网络', { exact: true }).waitFor();
   await wallet.click(tid('revoke'));

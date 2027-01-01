@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { call, onEvent } from '@/lib/client';
 import type { Account, Network } from '@/lib/types';
-import { describeError, ErrorText, useAsync } from '@/ui/components';
+import { describeError, ErrorText, useAsync, useLive } from '@/ui/components';
 import { Icon, type IconName } from '@/ui/icons';
 import { Avatar, Callout, LogoMark, NetDot, Popover, Toasts, short, toast } from '@/ui/kit';
 import { Onboarding } from './Onboarding';
@@ -211,14 +211,15 @@ export function App({ compact = false, initialDraft, agentDraft }: { compact?: b
     const c = agentDraft ? 'hydoria' : localStorage.getItem(CHAIN_KEY);
     return c === 'btc' || c === 'hydoria' ? c : 'evm';
   });
-  const hyd = useAsync<HydoriaNetworksData | undefined>(() => (st?.unlocked ? call('hydoriaNetworks') : Promise.resolve(undefined)), [st?.unlocked]);
+  const hyd = useAsync<HydoriaNetworksData | undefined>(() => (st?.unlocked ? call('hydoriaNetworks') : Promise.resolve(undefined)), [], st?.unlocked ? 'unlocked' : 'locked');
+  useLive(hyd.reload);
   const hydNet = hyd.data?.networks.find((n) => n.id === hyd.data?.selected);
   // 选中的子账户或多签账户；换主账户或网络后回到主账户
   const [hydSub, setHydSub] = useState<{ of: string; target: HydoriaTarget }>();
-  const hydKey = `${account}/${hydNet?.id}`;
-  useEffect(() => { if (agentDraft?.sub !== undefined && agentDraft.account === account && hydNet) setHydSub({ of: hydKey, target: agentDraft.sub }); }, [agentDraft, account, hydNet?.id]);
-  const subs = useAsync<HydoriaSub[]>(() => (st?.unlocked && chain === 'hydoria' && hydNet ? call('hydoriaSubs', { accountIndex: account, networkId: hydNet.id }) : Promise.resolve([])), [st?.unlocked, chain, hydKey]);
-  const multisigs = useAsync<HydoriaMultisig[]>(() => (st?.unlocked && !compact && chain === 'hydoria' && hydNet ? call('hydoriaMultisigs', { networkId: hydNet.id }) : Promise.resolve([])), [st?.unlocked, chain, hydNet?.id]);
+  const hydKey = `${account}/${hydNet?.id}/${hydNet?.chainDomain}`;
+  useEffect(() => { if (agentDraft?.sub !== undefined && agentDraft.account === account && hydNet) setHydSub({ of: hydKey, target: agentDraft.sub }); }, [agentDraft, account, hydKey]);
+  const subs = useAsync<HydoriaSub[]>(() => (st?.unlocked && chain === 'hydoria' && hydNet ? call('hydoriaSubs', { accountIndex: account, networkId: hydNet.id }) : Promise.resolve([])), [st?.unlocked, chain], hydKey);
+  const multisigs = useAsync<HydoriaMultisig[]>(() => (st?.unlocked && !compact && chain === 'hydoria' && hydNet ? call('hydoriaMultisigs', { networkId: hydNet.id }) : Promise.resolve([])), [st?.unlocked, chain], hydNet?.chainDomain);
   const target = hydSub?.of === hydKey ? hydSub.target : undefined;
   const curSub = subs.data?.find((x) => x.index === target);
   // 账户自己已改为多签时仍按主账户操作，由后台改走联合签名；这里只找别人建的多签

@@ -47,6 +47,7 @@ interface SiteRequest {
   id: string;
   origin: string;
   detail: SiteRequestDetail;
+  previous?: DappConnection;
   resolve: (v: any) => void;
   reject: (e: Error) => void;
   windowId?: number;
@@ -123,7 +124,8 @@ async function changeGrant(origin: string, born: number, previous?: DappConnecti
       tx.onabort = () => reject(tx.error ?? new ProviderError(4100, 'Connection changed.'));
       read.onsuccess = () => {
         const current: DappConnection | undefined = read.result;
-        if (previous && (!current || previous.grantId !== current.grantId || previous.connectedAt !== current.connectedAt)) {
+        if (previous ? !current || previous.grantId !== current.grantId || previous.connectedAt !== current.connectedAt
+          : request && current) {
           return tx.abort();
         }
         if (next) {
@@ -147,6 +149,12 @@ async function changeGrant(origin: string, born: number, previous?: DappConnecti
     });
     for (const id of cancelled) cancelWaiter(id);
     if (request && next) request.resolve(next.accounts);
+    // 网站授权已从别处更新，旧的重新授权窗口随之失效。
+    for (const pending of connectRequests.values()) {
+      if (pending.origin !== origin || pending.detail.kind !== 'connect') continue;
+      connectRequests.delete(pending.id);
+      pending.reject(new ProviderError(4100, 'Connection changed.'));
+    }
   });
 }
 
@@ -224,7 +232,7 @@ export function getConnectRequest(id: unknown) {
   return { id: r.id, origin: r.origin, ...r.detail };
 }
 
-export async function answerConnect(id: unknown, approve: boolean, accountIndex: unknown, vault?: unknown): Promise<void> {
+export async function answerConnect(id: unknown, approve: boolean, accountIndex: unknown, vault?: unknown, hydoriaDomain: string | null = null): Promise<void> {
   const r = typeof id === 'string' ? connectRequests.get(id) : undefined;
   if (!r) throw new Error('UNKNOWN_REQUEST');
   checkWallet(r.born);
@@ -249,9 +257,11 @@ export async function answerConnect(id: unknown, approve: boolean, accountIndex:
       address = acc.address;
     }
     const c: DappConnection = { origin: r.origin, accounts: [address], networkId: net.id, connectedAt: Date.now() };
-    await changeGrant(r.origin, r.born, undefined, c, r);
+    if (((await dappNetworkInfo())?.chainDomain ?? null) !== hydoriaDomain) throw new Error('HYDORIA_NETWORK_CHANGED');
+    await changeGrant(r.origin, r.born, r.previous, c, r);
     await audit(`dapp:${r.origin}`, 'connect', address);
   } catch (error) {
+    if ((error as Error).message === 'HYDORIA_NETWORK_CHANGED') throw error;
     connectRequests.delete(r.id);
     r.reject(new ProviderError(4900, 'Disconnected'));
     throw error;
@@ -298,14 +308,14 @@ export function onConnectWindowRemoved(windowId: number) {
   }
 }
 
-async function ask<T>(origin: string, detail: SiteRequestDetail): Promise<T> {
+async function ask<T>(origin: string, detail: SiteRequestDetail, previous?: DappConnection): Promise<T> {
   const born = walletEpoch();
   if ([...connectRequests.values()].filter((r) => r.origin === origin).length >= MAX_CONNECT_PENDING) {
     throw new ProviderError(-32002, 'Request already pending.');
   }
   const id = crypto.randomUUID();
   const signal = walletSignal(born);
-  const p = new Promise<T>((resolve, reject) => connectRequests.set(id, { id, origin, detail, resolve, reject, born }));
+  const p = new Promise<T>((resolve, reject) => connectRequests.set(id, { id, origin, detail, previous, resolve, reject, born }));
   const cancel = () => {
     const request = connectRequests.get(id);
     connectRequests.delete(id);
@@ -326,7 +336,7 @@ async function ask<T>(origin: string, detail: SiteRequestDetail): Promise<T> {
 }
 
 const requestConnect = (origin: string, net: Network, conn?: DappConnection) =>
-  ask<string[]>(origin, { kind: 'connect', networkId: net.id, current: conn?.accounts[0] });
+  ask<string[]>(origin, { kind: 'connect', networkId: net.id, current: conn?.accounts[0] }, conn);
 
 /** EIP-2255 权限：带上已授权的账户。 */
 const permissions = (origin: string, list: string[]) => [

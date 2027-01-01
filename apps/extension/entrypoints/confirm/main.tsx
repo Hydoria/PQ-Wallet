@@ -27,7 +27,7 @@ import type { Account, Execution, HydoriaPlan, Network, Plan, Recipient, RiskFin
 import { formatUnits } from '@/lib/units';
 import { isCoreReturn, DOMAIN_LABEL, HYDO_DECIMALS, decodeIntent, isFundsOp, opAmount, type DecodedIntent, type HydoriaNetwork } from '@/lib/hydoria';
 import { nativeIntentTypedDataV2, preparePolicyAcceptanceV2 } from '@/vendor/hydoria-sdk/index.js';
-import { Address, describeError } from '@/ui/components';
+import { Address, describeError, useAsync, useLive } from '@/ui/components';
 import { assertWithDigest } from '@/ui/webauthn';
 import { locale, tr } from '@/lib/i18n';
 import { syncPrefs } from '@/ui/prefs';
@@ -1135,9 +1135,18 @@ function SiteAdd({ info, site, network, ready, err, onApprove, onReject }: {
 function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavailable }) {
   const [info, setInfo] = useState<SiteRequest>();
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [vaults, setVaults] = useState<Vault[]>([]);
-  const [sel, setSel] = useState('');
-  const [hydoria, setHydoria] = useState<HydoriaNetwork>();
+  const [choice, setChoice] = useState<string>();
+  const [preferred, setPreferred] = useState<{ account: string; vault?: string }>();
+  const options = useAsync(async () => {
+    if (info?.kind !== 'connect') return;
+    const [list, hyd] = await Promise.all([
+      call<{ vaults: Vault[] }>('safeList'),
+      call<{ networks: HydoriaNetwork[]; selected: string | null }>('hydoriaNetworks'),
+    ]);
+    return { vaults: list.vaults, hydoria: hyd.networks.find(n => n.id === hyd.selected) };
+  }, [], info?.kind);
+  useLive(options.reload);
+  const hydoria = options.data?.hydoria;
   const [ready, setReady] = useState(false);
   const [err, setErr] = useState<string>();
   const [network, setNetwork] = useState<Network>();
@@ -1155,34 +1164,26 @@ function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavai
       setNetwork(net);
       if (r.connect.kind !== 'connect') return setInfo(r.connect);
       const { current } = r.connect;
-      const own = st.accounts.find((a: Account) => current
-        ? a.address.toLowerCase() === current.toLowerCase()
-        : a.index === st.selectedAccount) ?? st.accounts[0];
-      const [list, hyd] = await Promise.all([
-        call<{ vaults: Vault[] }>('safeList').catch(() => ({ vaults: [] as Vault[] })),
-        call<{ networks: HydoriaNetwork[]; selected: string | null }>('hydoriaNetworks').catch(() => undefined),
-      ]);
-      setHydoria(hyd?.networks.find((n) => n.id === hyd.selected));
-      const here = list.vaults.filter((x) => x.chainId === net?.chainId);
-      setVaults(here);
-      const preferred = current ?? st.selectedVault;
-      const vault = here.find((x) => x.address.toLowerCase() === preferred?.toLowerCase());
-      setSel(vault ? `v:${vault.address}` : own ? `a:${own.index}` : '');
+      const own = current
+        ? st.accounts.find((a: Account) => a.address.toLowerCase() === current.toLowerCase())
+        : st.accounts.find((a: Account) => a.index === st.selectedAccount) ?? st.accounts[0];
+      setPreferred({ account: own ? `a:${own.index}` : '', vault: current ?? st.selectedVault });
       setInfo(r.connect);
       if (!st.unlocked) setErr(tr('钱包已锁定：连接只授权读取地址，无需解锁'));
     })().catch((e) => setErr(describeError(e)));
     const t = setTimeout(() => setReady(true), 1000);
     return () => clearTimeout(t);
   }, [id]);
-  if (!info) return <div className="page"><p className="muted">{err ?? tr('加载中…')}</p></div>;
+  if (!info || (info.kind === 'connect' && !options.data && !options.error)) return <div className="page"><p className="muted">{err ?? tr('加载中…')}</p></div>;
   const site = <b className="mono" data-testid="connect-origin">{sanitizeText(info.origin, 120)}</b>;
   const answer = async (payload: Record<string, unknown>) => {
     setBusy(true);
     setErr(undefined);
     try {
-      await call('approve', { connect: id, ...payload });
+      await call('approve', { connect: id, hydoriaDomain: hydoria?.chainDomain ?? null, ...payload });
       window.close();
     } catch (e) {
+      if (e instanceof Error && e.message === 'HYDORIA_NETWORK_CHANGED') options.reload();
       setErr(describeError(e));
     } finally {
       setBusy(false);
@@ -1190,6 +1191,10 @@ function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavai
   };
   const refuse = async () => { await call('reject', { connect: id }).catch(() => {}); window.close(); };
   if (info.kind !== 'connect') return <SiteAdd info={info} site={site} network={network} ready={ready && !busy} err={err} onApprove={() => answer({})} onReject={refuse} />;
+  const vaults = (options.data?.vaults ?? []).filter(v => v.chainId === network?.chainId);
+  const vault = vaults.find(v => v.address.toLowerCase() === preferred?.vault?.toLowerCase());
+  const selected = choice ?? (vault ? `v:${vault.address}` : preferred?.account ?? '');
+  const sel = selected.startsWith('v:') && !vaults.some(v => `v:${v.address}` === selected) ? '' : selected;
   return (
     <div className="page">
       <header className="confirm-head"><h1>{tr('连接请求')}</h1></header>
@@ -1197,8 +1202,13 @@ function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavai
       <p className="small" data-testid="connect-network">{tr('EVM 网络')}{' '}<b>{network?.name ?? tr('未知')}</b>{network?.testnet && <span className="badge test">{tr('测试网')}</span>}</p>
       {hydoria && <p className="small" data-testid="connect-hydoria">{tr('Hydoria 网络')}{' '}<b>{hydoria.name}</b>{hydoria.kind !== 'mainnet' && <span className="badge test">{hydoria.kind === 'local' ? tr('本地链') : tr('测试网')}</span>}</p>}
       <p className="muted small">{tr('网站可以读取所选地址和网络信息，签名和交易仍需单独确认。')}</p>
+      {!!options.error && <p role="alert" className="err small">{describeError(options.error)}</p>}
+      {!sel && info.current && <p className="warnc small" data-testid="connection-unavailable">
+        {tr('原授权地址在本机不可用，请重新选择。')}<br /><Address value={info.current} />
+      </p>}
       <label>{tr('选择向网站暴露的地址')}</label>
-      <select value={sel} onChange={(e) => setSel(e.target.value)} data-testid="connect-account">
+      <select value={sel} onChange={(e) => setChoice(e.target.value)} data-testid="connect-account">
+        {!sel && <option value="" disabled>{tr('请选择地址')}</option>}
         <optgroup label={tr('普通账户')}>
           {accounts.map((a) => <option key={a.index} value={`a:${a.index}`}>{a.label} · {a.address.slice(0, 8)}…{a.address.slice(-6)}</option>)}
         </optgroup>
@@ -1213,7 +1223,7 @@ function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavai
       <div className="row actions">
         <button onClick={refuse} data-testid="reject">{tr('拒绝')}</button>
         <span className="spacer" />
-        <button className="primary" disabled={!ready || busy || !sel} data-testid="approve" onClick={(ev) => {
+        <button className="primary" disabled={!ready || busy || !sel || !options.data || !!options.error} data-testid="approve" onClick={(ev) => {
           if (ev.isTrusted) void answer(sel.startsWith('v:') ? { vault: sel.slice(2) } : { accountIndex: Number(sel.slice(2)) });
         }}>{tr('连接')}</button>
       </div>
@@ -1248,7 +1258,7 @@ function App() {
   }, []);
   const [recovering, setRecovering] = useState(false);
   const unavailable = useCallback((error: unknown) => {
-    if (error instanceof Error && ['UNKNOWN_PLAN', 'UNKNOWN_REQUEST'].includes(error.message)) setEnded('unknown');
+    if (error instanceof Error && ['UNKNOWN_PLAN', 'UNKNOWN_REQUEST'].includes(error.message)) setEnded(error.message === 'UNKNOWN_REQUEST' ? 'ended' : 'unknown');
     else setRecovering(true);
   }, []);
   useEffect(() => {

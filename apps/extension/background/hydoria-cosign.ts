@@ -82,8 +82,8 @@ const proofOf = (hex: string): KeyProofV1 => {
 
 interface Opened { signer: string; r: CosignRequest; n: HydoriaNetwork; view: View; multisig: MultisigV1; signed: string[]; nonce: number; d?: DecodedIntent; prepared?: PreparedNativeIntentV2; move?: ReturnMove }
 
-/** 重新解码并核对一份请求：链、账户、操作种类、摘要，以及每个签名都来自不同的成员。 */
-async function open(r: CosignRequest): Promise<Opened> {
+/** 重新解码并核对链、账户、操作种类和摘要。待签请求另按现行成员核对签名。 */
+async function readRequest(r: CosignRequest): Promise<Omit<Opened, 'signed'>> {
   const n = (await networks()).find((x) => x.chainDomain === r.chainDomain);
   if (!n) throw new Error('HYDORIA_UNKNOWN_NETWORK');
   const domain = await verifiedDomain(n);
@@ -116,14 +116,21 @@ async function open(r: CosignRequest): Promise<Opened> {
     extra = { d, prepared, move };
   }
   if (digest !== r.id) throw new Error('HYDORIA_DIGEST_MISMATCH');
+  return { signer, r, n, view, multisig, nonce: Number(nonce), ...extra };
+}
+
+function verifySigners(x: Omit<Opened, 'signed'>): Opened {
+  const { r, multisig } = x;
   const signed = r.proofs.map((p) => {
-    const who = (() => { try { return keyProofSignerV1(proofOf(p), hexToBytes(digest)); } catch { throw new Error('HYDORIA_COSIGN_SIGNATURE'); } })();
+    const who = (() => { try { return keyProofSignerV1(proofOf(p), hexToBytes(r.id)); } catch { throw new Error('HYDORIA_COSIGN_SIGNATURE'); } })();
     if (!multisig.members.includes(who)) throw new Error('HYDORIA_NOT_MEMBER');
     return who;
   });
   if (new Set(signed).size !== signed.length) throw new Error('HYDORIA_COSIGN_DUPLICATE');
-  return { signer, r, n, view, multisig, signed, nonce: Number(nonce), ...extra };
+  return { ...x, signed };
 }
+
+const open = async (r: CosignRequest) => verifySigners(await readRequest(r));
 
 function checkPolicy(p: MultisigPolicy) {
   const bad = !isEvmAddress(p.account) || !Array.isArray(p.members) || p.members.some((m) => !isEvmAddress(m) || m !== m.toLowerCase() || isProtocolAddress(m) || /^0x0{40}$/.test(m));
@@ -163,14 +170,17 @@ export async function cosigns(networkId?: string): Promise<CosignRow[]> {
   const sent = new Set((await actions()).filter((a) => a.state !== 'refused').map((a) => a.requestId));
   const rows = await Promise.all((await requests()).filter((r) => r.networkId === n.id).map(async (r): Promise<CosignRow | undefined> => {
     try {
-      const x = await open(r);
-      const { value } = await client(n).read('native', nativeSignerNoncesKeyV1(x.signer));
+      // 已执行的变更可能移除了原签名人。先查序号，再按现行成员核对仍待签的请求。
+      const request = await readRequest(r);
+      const { nonce, signer } = request;
+      const { value } = await client(request.n).read('native', nativeSignerNoncesKeyV1(signer));
       const used = value ? decodeNativeSignerNoncesV1(value) : [];
       // 链上只留最近 100 个序号，满了以后更小的序号也不能再用（crates/protocol/nonce.rs）
-      if (Date.now() > x.nonce + TTL_MS || used.includes(BigInt(x.nonce)) || used.length >= 100 && used.every((u) => u >= BigInt(x.nonce))) {
+      if (Date.now() > nonce + TTL_MS || used.includes(BigInt(nonce)) || used.length >= 100 && used.every((u) => u >= BigInt(nonce))) {
         await removeRequest(r.id);
         return undefined;
       }
+      const x = verifySigners(request);
       const old = await stale(x);
       const op = x.d?.op;
       // 新名单用于展示，签名进度与提交资格仍取本阶段的规则。

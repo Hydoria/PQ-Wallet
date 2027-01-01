@@ -316,6 +316,13 @@ test('M5 修改成员：新成员同意，再由现任成员联合签名', async
   await C.page.click(tid('cs-submit'));
   await waitFor(() => gw.state.multisigs.get(M).revision === 2);
   assert.equal(gw.state.multisigs.get(M).threshold, 1);
+  // C 签过这笔操作，生效后已不是成员。重新加载也不应留下“不是成员”的错误行。
+  await C.page.reload();
+  await click(C, tid('tab-haccounts'));
+  await click(C, tid('ha-multisig'));
+  assert.deepEqual((await send(C, { action: 'list' })).result, []);
+  await C.page.waitForSelector('[data-cs]', { state: 'detached', timeout: 5000 });
+  if (process.env.SHOTS) await C.page.screenshot({ path: process.env.SHOTS + '/removed-member.png' });
 });
 
 test('M7 已有子账户和代理的账户改为多签（原钥匙也是成员），之后由成员联合管理子账户', async () => {
