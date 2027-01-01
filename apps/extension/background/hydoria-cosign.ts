@@ -7,7 +7,7 @@ import { KV, STORES, kvGet, update } from '../lib/db';
 import { decodeIntent, isFundsOp, type CosignRequest, type DecodedIntent, type HydoriaNetwork, type HydoriaTarget, type MultisigPolicy, type ReturnMove } from '../lib/hydoria';
 import type { Account, RequestSource } from '../lib/types';
 import { walletEpoch } from '../lib/wallet-epoch';
-import { MAX_INTENT_HEX, MAX_NATIVE_UNITS, accountView, actions, bytesToHex, checkBudget, createPlan, createPolicyPlan, freshNonce, gasPolicy, gatewayError, hexToBytes, networkFor, networks, operationText, ownerContext, policyAcceptance, policyText, preparedFrom, signedAction, submitAction, client, verifiedDomain } from './hydoria';
+import { MAX_INTENT_HEX, MAX_NATIVE_UNITS, accountView, actions, bytesToHex, checkBudget, createPlan, createPolicyPlan, freshNonce, gasPolicy, gatewayError, hexToBytes, networkFor, networks, operationText, ownerContext, policyAcceptance, policyText, preparedFrom, revocationTarget, signedAction, submitAction, client, verifiedDomain } from './hydoria';
 import { withPendingSlot } from './plans';
 import { accounts } from './settings';
 
@@ -150,6 +150,8 @@ export interface CosignRow {
   /** 签名的多签账户；子账户的请求另给子账户序号 */
   signer: string; sub?: number;
   id: string; kind: 'action' | 'policy'; account: string; summary: string; threshold: number; members: readonly string[]; signed: string[];
+  proposed?: MultisigV1;
+  revokedAgent?: Awaited<ReturnType<typeof revocationTarget>>;
   expiresAt: number; canSign: boolean; ready: boolean; stale: boolean; submitted: boolean; error?: string; text: string;
 }
 
@@ -170,7 +172,12 @@ export async function cosigns(networkId?: string): Promise<CosignRow[]> {
         return undefined;
       }
       const old = await stale(x);
+      const op = x.d?.op;
+      // 新名单用于展示，签名进度与提交资格仍取本阶段的规则。
+      const proposal = r.policy ?? (op?.kind === 'set-multisig' ? op : undefined);
       return {
+        proposed: proposal && { threshold: proposal.threshold, members: proposal.members },
+        revokedAgent: !old && op?.kind === 'revoke-agent' ? await revocationTarget(x.n, r.account, op.slot) : undefined,
         signer: x.signer, sub: x.d?.sub?.index,
         id: r.id, kind: r.policy ? 'policy' : 'action', account: r.account, summary: r.policy ? policyText(r.policy) : operationText(x.d!.op),
         threshold: x.multisig.threshold, members: x.multisig.members, signed: x.signed, expiresAt: x.nonce + TTL_MS, stale: old,

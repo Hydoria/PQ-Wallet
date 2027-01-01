@@ -26,6 +26,7 @@ export interface WalletState {
   backupConfirmed: boolean;
   accounts: Account[];
   selectedAccount?: number;
+  selectedVault?: string | null;
   settings: { networkId: string; idleMinutes: number; aiNarrative: boolean; showTestnets: boolean; safeServiceSync: boolean; language: 'auto' | 'zh' | 'en'; theme: 'system' | 'light' | 'dark' };
   networks: Network[];
 }
@@ -283,12 +284,23 @@ export function App({ compact = false, initialDraft, agentDraft }: { compact?: b
     if (isGlobal) setTab(tabs[0]![0] as Tab);
   };
   useEffect(() => onEvent(() => reload()), [reload]);
-  // 把当前选择上报给后台：AI 助手按它回答“我在哪个网络/账户”
+  // 弹窗和完整页各自保留选择，重新聚焦时同步给网站连接和 AI 助手。
   const ctxVault = vaultMode === 'vault' ? vault : null;
   const rememberSelection = () => call('setUiContext', { context: { chain, accountIndex: account, vault: ctxVault } });
   useEffect(() => {
-    if (st?.unlocked) rememberSelection().catch(() => {});
+    if (st?.unlocked && !document.hidden) void rememberSelection().catch(() => {});
   }, [st?.unlocked, chain, account, ctxVault, st?.settings.networkId, btc.data?.network]);
+  useEffect(() => {
+    if (!st?.unlocked) return;
+    // 返回已打开的页面时，也可能只有页面里的控件收到焦点。
+    const sync = (event: FocusEvent) => {
+      if (event.target === window || st.selectedAccount !== account || st.selectedVault !== ctxVault) {
+        void rememberSelection().catch(() => {});
+      }
+    };
+    window.addEventListener('focus', sync, true);
+    return () => window.removeEventListener('focus', sync, true);
+  }, [st?.unlocked, st?.selectedAccount, st?.selectedVault, chain, account, ctxVault]);
   useEffect(() => {
     location.hash = tab;
     document.querySelector('.content')?.scrollTo?.(0, 0);

@@ -1165,7 +1165,8 @@ function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavai
       setHydoria(hyd?.networks.find((n) => n.id === hyd.selected));
       const here = list.vaults.filter((x) => x.chainId === net?.chainId);
       setVaults(here);
-      const vault = here.find((x) => x.address.toLowerCase() === current?.toLowerCase());
+      const preferred = current ?? st.selectedVault;
+      const vault = here.find((x) => x.address.toLowerCase() === preferred?.toLowerCase());
       setSel(vault ? `v:${vault.address}` : own ? `a:${own.index}` : '');
       setInfo(r.connect);
       if (!st.unlocked) setErr(tr('钱包已锁定：连接只授权读取地址，无需解锁'));

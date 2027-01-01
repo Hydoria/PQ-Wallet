@@ -242,13 +242,15 @@ test('M3 导入时拒绝重复成员、非成员、改动、错链和过期请�
 });
 
 test('M4 多签账户划到 Spot 再划回、撤销代理', async () => {
-  const joint = async (start) => {
+  const joint = async (start, check) => {
     await start();
     await click(O, tid('tab-haccounts'));
     await signedCount(O, 1);
+    if (check) await check(O);
     await pass(O, B);
     await sign(B);
     await signedCount(B, 2);
+    if (check) await check(B);
     await B.page.click(tid('cs-submit'));
   };
   const move = (from, amount) => joint(async () => {
@@ -266,7 +268,8 @@ test('M4 多签账户划到 Spot 再划回、撤销代理', async () => {
   await move('spot', '1');
   await waitFor(() => gw.balance('spot', M) === 2n * E18);
   await gone();
-  gw.state.agents.set(M, new Map([[0, { name: 'bot', key: sdk.secp256k1SignerV1(new Uint8Array(32).fill(5)).key.key, approvedMs: 1n, expiresMs: BigInt(Date.now() + 86_400_000), revokedMs: 0n }]]));
+  const bot = sdk.secp256k1SignerV1(new Uint8Array(32).fill(5));
+  gw.state.agents.set(M, new Map([[0, { name: 'bot', key: bot.key.key, approvedMs: 1n, expiresMs: BigInt(Date.now() + 86_400_000), revokedMs: 0n }]]));
   await joint(async () => {
     await O.page.click(tid('ha-agents'));
     assert.equal(await O.page.locator(tid('agent-new')).count(), 1); // 多签账户也能新建代理
@@ -275,6 +278,10 @@ test('M4 多签账户划到 Spot 再划回、撤销代理', async () => {
       assert.match(await p.innerText(tid('hydoria-manage')), /bot.*槽位 0.*\s0x[0-9a-f]{40}/i);
     });
     await click(O, tid('ha-multisig'));
+  }, async w => {
+    assert.match(await w.page.innerText('[data-cs]'), /撤销代理（槽位 0）/);
+    assert.equal((await w.page.innerText(tid('cs-agent'))).toLowerCase(), 'bot · ' + bot.address.toLowerCase());
+    if (w === B && process.env.SHOTS) await w.page.screenshot({ path: process.env.SHOTS + '/revoke-ready.png', animations: 'disabled' });
   });
   await waitFor(() => gw.state.agents.get(M).get(0).revokedMs > 0n);
   await gone();
@@ -292,9 +299,20 @@ test('M5 修改成员：新成员同意，再由现任成员联合签名', async
   await O.page.bringToFront();
   await O.page.waitForSelector('[data-kind="action"][data-signed="1"]');
   assert.equal(await O.page.locator(tid('cs-submit')).count(), 0); // 旧门限 2
+  const checkProposal = async (w, signed) => {
+    const row = w.page.locator('[data-kind="action"]');
+    assert.equal(await row.locator('.ic-circle').innerText(), signed + '/2');
+    const details = row.locator(tid('cs-members'));
+    assert.match(await details.locator('summary').innerText(), /拟议多签 1\/2/);
+    await details.locator('summary').click();
+    assert.deepEqual(await details.locator('.mono').allInnerTexts(), [A, B.address].sort());
+  };
+  await checkProposal(O, 1);
   await pass(O, C);
   await sign(C, async (p) => assert.ok(await p.locator('[data-testid^="ack-"]').count())); // C 被移出，提示本钱包不再是成员
   await signedCount(C, 2);
+  await checkProposal(C, 2);
+  if (process.env.SHOTS) await C.page.screenshot({ path: process.env.SHOTS + '/members-ready.png', animations: 'disabled' });
   await C.page.click(tid('cs-submit'));
   await waitFor(() => gw.state.multisigs.get(M).revision === 2);
   assert.equal(gw.state.multisigs.get(M).threshold, 1);

@@ -2,6 +2,7 @@
 import { replaceWallet, walletEpoch, walletContext, invalidateSession, lockTicket, checkTicket, confirmSession, observeSession } from '../lib/wallet-epoch';
 import { KV, STORES, audit, openDb, kvGet, kvSet } from '../lib/db';
 import type { Account } from '../lib/types';
+import type { UiContext } from './ai';
 import { accounts, getSettings } from './settings';
 import { signer, signerStatus, hasOffscreen } from './signer-host';
 import { tr } from '@/lib/i18n';
@@ -15,13 +16,15 @@ export async function walletState() {
   const ticket = lockTicket();
   const exists = await hasWallet();
   const st = exists ? await signerStatus() : { unlocked: false, hasAuthenticator: false };
+  const ui = await kvGet<UiContext>(KV.uiContext);
   return {
     exists,
     unlocked: exists && observeSession(st.unlocked, ticket, st.sessionId),
     hasAuthenticator: !!(await kvGet<string>(KV.authenticator)),
     backupConfirmed: !!(await kvGet<boolean>(KV.backupConfirmed)),
     accounts: await accounts(),
-    selectedAccount: (await kvGet<{ accountIndex: number }>(KV.uiContext))?.accountIndex,
+    selectedAccount: ui?.accountIndex,
+    selectedVault: ui?.chain === 'evm' ? ui.vault : null,
   };
 }
 

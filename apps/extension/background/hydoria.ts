@@ -487,6 +487,14 @@ export function proposeManage(x: { accountIndex: number; networkId?: string; sub
   });
 }
 
+/** 确认窗口和待签列表都按操作账户（可能是子账户）及槽位读取撤销对象。 */
+export async function revocationTarget(n: HydoriaNetwork, account: string, slot: number) {
+  const { value } = await client(n).read('native', nativeAgentSlotKeyV1(account, slot)).catch((e) => { throw gatewayError(e); });
+  const row = value && decodeNativeAgentSlotV1(value);
+  if (!row || row.account !== account || row.slot !== slot || !row.agent) throw new Error('HYDORIA_ACCOUNT_VIEW');
+  return { name: row.agent.name, address: schemeKeyAddressV1(row.agent.key) };
+}
+
 /** 链上名称最长 32 字节 UTF-8。 */
 function checkName(name: unknown): string {
   const s = String(name ?? '').trim();
@@ -516,14 +524,7 @@ export async function createPlan(born: number, x: { returnMove?: ReturnMove; n: 
     const { index } = decoded.op;
     if ((await accountView(client(n), account)).subAccounts.includes(index)) subName = (await accountView(client(n), subAccountAddressV1(account, index))).sub?.name;
   }
-  let revokedAgent: HydoriaPlan['hydoria']['revokedAgent'];
-  if (decoded.op.kind === 'revoke-agent') {
-    const { slot } = decoded.op;
-    const { value } = await client(n).read('native', nativeAgentSlotKeyV1(account, slot)).catch((e) => { throw gatewayError(e); });
-    const row = value && decodeNativeAgentSlotV1(value);
-    if (!row || row.account !== account || row.slot !== slot || !row.agent) throw new Error('HYDORIA_ACCOUNT_VIEW');
-    revokedAgent = { name: row.agent.name, address: schemeKeyAddressV1(row.agent.key) };
-  }
+  const revokedAgent = decoded.op.kind === 'revoke-agent' ? await revocationTarget(n, account, decoded.op.slot) : undefined;
   return stage(born, { ...x, subName, revokedAgent, gasPrice, typed: JSON.stringify(nativeIntentTypedDataV2(prepared)), canonicalIntent: prepared.canonicalIntent, requestId: prepared.requestId, signingDigest: prepared.signingDigest });
 }
 

@@ -201,6 +201,18 @@ test('X6 网站连接：首次跟随当前账户，重新授权保留网站选�
   await wallet.click(tid('account'));
   await wallet.click(tid('menu-add-account'));
   await wallet.waitForSelector('[data-testid="account"][data-value="a:1"]');
+  // 弹窗切到账户 1，返回完整页后直接查看账户 2 的收款页。
+  const popup = await ctx.newPage();
+  await popup.goto(ext('popup.html'));
+  await popup.click(tid('account'));
+  await popup.click('[data-acct="a:0"]');
+  const selected = (page, index) => page.waitForFunction(async i =>
+    (await chrome.runtime.sendMessage({ type: 'state' })).result.selectedAccount === i, index, { timeout: 5000 });
+  await selected(popup, 0);
+  await popup.close();
+  await tab('receive');
+  assert.equal(await wallet.getAttribute(tid('account'), 'data-value'), 'a:1');
+  await selected(wallet, 1);
   const d = await ctx.newPage();
   await d.goto(server.url + '/dapp.html');
   await d.waitForFunction(() => !!window.ethereum);

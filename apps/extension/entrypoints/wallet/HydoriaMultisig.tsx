@@ -2,16 +2,13 @@
 import { useId, useState, type ReactNode } from 'react';
 import { call } from '@/lib/client';
 import { locale, tr } from '@/lib/i18n';
-import { ErrorText, describeError, useAsync, useLive } from '@/ui/components';
+import { Address, ErrorText, describeError, useAsync, useLive } from '@/ui/components';
+import { sanitizeText } from '@/lib/text-safety';
 import { Icon } from '@/ui/icons';
 import { formatBalance } from '@/lib/units';
 import { Callout, CopyButton, Modal, short, toast } from '@/ui/kit';
 import type { HydoriaMultisig } from './HydoriaView';
-
-interface Row {
-  signer: string; sub?: number; id: string; kind: 'action' | 'policy'; account: string; summary: string; threshold: number; members: string[]; signed: string[];
-  expiresAt: number; canSign: boolean; ready: boolean; stale: boolean; submitted: boolean; error?: string; text: string;
-}
+import type { CosignRow } from '@/background/hydoria-cosign';
 
 export const cosign = (networkId: string, action: string, x: object = {}) => call<any>('hydoriaCosign', { action, networkId, ...x });
 
@@ -19,7 +16,7 @@ export const cosign = (networkId: string, action: string, x: object = {}) => cal
 export function useRequests(networkId: string, onChange: () => void) {
   const [err, setErr] = useState<unknown>();
   const [busy, setBusy] = useState(false);
-  const rows = useAsync<Row[]>(() => cosign(networkId, 'list'), [networkId]);
+  const rows = useAsync<CosignRow[]>(() => cosign(networkId, 'list'), [networkId]);
   useLive(rows.reload, 10000);
   const done = () => { rows.reload(); onChange(); };
   const act = async (action: string, id: string) => {
@@ -55,10 +52,13 @@ export function Requests({ x: { rows, err, busy, act }, onImport }: { x: ReturnT
             <span className={`ic-circle ${r.error || r.stale ? 'bad' : r.ready || r.submitted ? 'ok' : 'accent'}`}>{r.error ? <Icon name="alert" size={17} /> : <b className="small">{r.signed.length}/{r.threshold}</b>}</span>
             <div className="meta">
               <div className="title">{r.error ? describeError(new Error(r.error)) : r.summary}</div>
-              {!r.error && r.kind === 'policy' && <details className="small" data-testid="cs-members">
-                <summary>{tr('拟议多签 {m}/{n}', { m: r.threshold, n: r.members.length })} · {r.members.map((a) => short(a)).join(', ')}</summary>
-                {r.members.map((a) => <div key={a} className="mono">{a}</div>)}
+              {r.proposed && <details className="small" data-testid="cs-members">
+                <summary>{tr('拟议多签 {m}/{n}', { m: r.proposed.threshold, n: r.proposed.members.length })} · {r.proposed.members.map((a) => short(a)).join(', ')}</summary>
+                {r.proposed.members.map((a) => <div key={a} className="mono">{a}</div>)}
               </details>}
+              {r.revokedAgent && <div className="small" data-testid="cs-agent">
+                {sanitizeText(r.revokedAgent.name, 32)} · <Address value={r.revokedAgent.address} />
+              </div>}
               {!r.error && <div className="sub">
                 {tr('多签')} <span className="mono">{short(r.signer)}</span>{r.sub !== undefined && <> · {tr('子账户 {index}', { index: r.sub })}</>} · {r.stale ? <span className="err">{tr('已失效，请重新发起')}</span> : r.submitted ? tr('已提交') : remaining > 0 ? tr('还差 {n} 人签名', { n: remaining }) : r.ready ? tr('签名已够') : tr('签名已齐，请复制请求交给当前控制者')}
                 {open && <> · {tr('{t} 前有效', { t: new Date(r.expiresAt).toLocaleString(locale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) })}</>}

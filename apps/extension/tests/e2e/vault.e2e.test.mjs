@@ -564,7 +564,10 @@ test('ERC-20 代币（6 位小数，模仿 USDT）：保险箱显示代币余额
   assert.equal(evidence.amount, '25500000');
 });
 
-test('DApp 可选择保险箱地址：交易进入待签队列，消息签名被拒绝', async () => {
+test('DApp 首次连接默认选中当前保险箱：交易进入待签队列，消息签名被拒绝', async () => {
+  await A.wallet.bringToFront();
+  await pickAccount(A.wallet, `v:${vaultAddr}`);
+  await waitFor(async () => (await send(A, { type: 'state' })).result.selectedVault === vaultAddr, '选中同链保险箱', 5000);
   const d = await A.ctx.newPage();
   await d.goto(server.url);
   await d.waitForFunction(() => !!window.ethereum);
@@ -573,13 +576,20 @@ test('DApp 可选择保险箱地址：交易进入待签队列，消息签名被
   const c = await wait;
   await c.bringToFront();
   await c.waitForSelector(tid('connect-account'), { timeout: 15_000 });
-  await c.selectOption(tid('connect-account'), { value: `v:${vaultAddr}` }).catch(async () => {
-    const vals = await c.$$eval(`${tid('connect-account')} option`, (os) => os.map((o) => o.value));
-    await c.selectOption(tid('connect-account'), vals.find((v) => v.toLowerCase().includes(vaultAddr.toLowerCase().slice(2))));
-  });
+  assert.equal(await c.inputValue(tid('connect-account')), `v:${vaultAddr}`);
   await c.click(tid('approve'));
   const accounts = await acc;
   assert.equal(accounts[0].toLowerCase(), vaultAddr.toLowerCase());
+  // 钱包切换到另一个保险箱，重新授权仍沿用原地址。
+  await A.wallet.bringToFront();
+  await pickAccount(A.wallet, `v:${solo.address}`);
+  await waitFor(async () => (await send(A, { type: 'state' })).result.selectedVault === solo.address, '切回原保险箱', 5000);
+  const again = d.evaluate(() => window.ethereum.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] }));
+  const reconnect = await A.nextConfirm();
+  await reconnect.bringToFront();
+  assert.equal(await reconnect.inputValue(tid('connect-account')), `v:${vaultAddr}`);
+  await reconnect.click(tid('approve'));
+  await again;
   const before = (await proposals(A)).length;
   const sendWait = A.nextConfirm();
   const tx = d.evaluate((a) => window.ethereum.request({ method: 'eth_sendTransaction', params: [{ from: a, to: '0x70997970C51812dc3A010C7d01b50e0d17dc79C8', value: '0x16345785d8a0000' }] }).then(() => 'ok', (e) => `${e.code}:${e.message}`), accounts[0]);
