@@ -308,6 +308,43 @@ button.list-row:hover:not(:disabled) { background: var(--surface-2); }
 .domain-note { display: flex; flex-wrap: wrap; column-gap: 10px; }
 .list-row .domain-note > span { white-space: normal; overflow-wrap: anywhere; }
 .domain-note b { font-weight: 550; color: var(--text-2); }
+/* 账户管理：每块一张卡，标题与操作在卡内 */
+.panels { display: grid; gap: 16px; }
+.tabs button .badge { margin-left: 2px; }
+.panel > header { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; padding: 16px; }
+.panel > header .meta { flex: 1; min-width: 220px; }
+.panel > header h3 { margin: 0; font-size: 15px; }
+.panel > header .desc { margin-top: 2px; color: var(--muted); font-size: 12.5px; }
+.panel > header > .row { margin-left: auto; }
+.panel > .err { margin: 0; padding: 0 16px 14px; }
+.panel .list-row, .panel-note { border-top: 1px solid var(--line); border-bottom: none; }
+.panel .list-row { flex-wrap: wrap; padding: 12px 16px; }
+.panel .list-row > .meta { min-width: 200px; }
+.panel .list-row > .row { margin-left: auto; }
+.panel .list-row .title { overflow-wrap: anywhere; }
+.panel .list-row .sub .icon-btn, .panel .desc .icon-btn { padding: 3px; }
+.panel .list-row.off > :not(.badge) { opacity: .55; }
+.panel .list-row.slim { padding: 8px 16px; flex-wrap: nowrap; }
+.panel .list-row.slim > .meta { min-width: 0; font-size: 12.5px; }
+.panel-note { padding: 14px 16px; color: var(--muted); font-size: 13px; }
+.panel-note.warnc { color: var(--warn); }
+/* 网络与开发：参数一行一个，名称在左，完整的值在右 */
+.facts { margin: 0; padding: 8px 16px; border-top: 1px solid var(--line); }
+.fact { display: flex; align-items: center; gap: 12px; min-height: 32px; font-size: 13px; }
+.fact dt { flex: 0 0 120px; color: var(--muted); }
+.fact dd { flex: 1; min-width: 0; margin: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.net-form { display: grid; gap: 12px; padding: 16px; border-top: 1px solid var(--line); }
+.net-form textarea { margin: 0; font-size: 12.5px; resize: vertical; }
+.net-form p { margin: 0; }
+.net-form .primary { margin-left: auto; }
+.dev-guide > summary { display: flex; align-items: center; justify-content: space-between; padding: 16px; font-size: 15px; font-weight: 650; cursor: pointer; list-style: none; }
+.dev-guide > summary::-webkit-details-marker { display: none; }
+.dev-guide[open] > summary svg { transform: rotate(180deg); }
+.dev-guide section { padding: 14px 16px; border-top: 1px solid var(--line); font-size: 13px; }
+.dev-guide h4 { margin: 0 0 4px; font-size: 13px; }
+.dev-guide p { margin: 0; color: var(--text-2); }
+.dev-guide .facts { margin-top: 8px; padding: 0; border: none; }
+@media (max-width: 640px) { .fact { flex-wrap: wrap; gap: 0 12px; padding: 5px 0; } .fact dt { flex-basis: 100%; } }
 /* 两个选项平分整行：发送 / 划转 */
 .segmented.full { display: flex; margin-bottom: 12px; }
 .segmented.full button { flex: 1; }
@@ -477,6 +514,9 @@ input.amount-input { font-size: 22px; font-weight: 650; padding: 12px 70px 12px 
 .field-note.ok { color: var(--ok); }
 .field-note.warn { color: var(--warn); }
 .field-note.bad { color: var(--danger); }
+.acct-picker { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.acct-picker label { margin: 0; flex: none; }
+.acct-picker select { flex: 0 1 360px; min-width: 0; text-overflow: ellipsis; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .chip { padding: 4px 10px 4px 4px; border-radius: 999px; font-size: 12.5px; font-weight: 550; background: var(--surface-2); border: 1px solid var(--line); gap: 6px; }
 .chip.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }

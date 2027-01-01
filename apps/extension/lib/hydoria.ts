@@ -1,6 +1,6 @@
 // Hydoria 公链接入：网络配置、待签意图的独立解码（后台与确认窗口共用）。
 // 编码、EIP-712 待签数据与 NUP7 组装用内置的 Hydoria SDK（vendor/hydoria-sdk，原样复制，不修改）。
-import { PROTOCOL_ADDRESSES, isProtocolAddress, prepareSpotOwnerFrameV1, preparePerpLanePolicyV2, PERP_POLICY_AGENT, type SigningDomainV1, inspectNativeIntentV2, type InspectedNativeIntentV2 } from '../vendor/hydoria-sdk/index.js';
+import { encodeKeyProofV1, type KeyProofV1, PROTOCOL_ADDRESSES, encodeApproveAgentV1, encodeSetSubAccountV1, isProtocolAddress, schemeKeyAddressV1, subAccountAddressV1, prepareSpotOwnerFrameV1, preparePerpLanePolicyV2, PERP_POLICY_AGENT, type SigningDomainV1, canonicalMultisigV1, decodeKeyProofV1, encodeMultisigV1, inspectNativeIntentV2, type InspectedNativeIntentV2 } from '../vendor/hydoria-sdk/index.js';
 import { lazyTr, trKey } from '@/lib/i18n';
 
 /** HYDO 精度（crates/protocol/hydoria.rs：HYDO_DECIMALS = 18）。 */
@@ -107,24 +107,79 @@ export function parseHydoriaNetwork(input: unknown, override: { gateway?: string
 /** 钱包能识别并显示的原生操作。识别不了的一律不签。 */
 export interface ReturnMove { from: 'spot' | 'perp'; amount: string; asset: string; evmChainId: number }
 
-export function prepareReturn(move: ReturnMove, domain: SigningDomainV1, account: string, nonce: bigint) {
-  const transfer = { to: 'native' as const, asset: move.asset, amount: BigInt(move.amount) };
-  if (move.from === 'spot') return prepareSpotOwnerFrameV1({ domain, account, nonce, ops: [{ kind: 'transfer', ...transfer }] });
-  if (move.from !== 'perp') throw new Error('HYDORIA_BAD_DOMAIN');
-  return preparePerpLanePolicyV2({ domain, action: { account, nonce, agent: PERP_POLICY_AGENT, ...transfer } });
+export const MAX_SUBS = 32;
+
+/** 子账户链接：signer 是主账户，account 是它按序号推导出的子账户。同一账户返回 undefined，两者无关则抛错。 */
+export function subLink(account: string, signer: string): { master: string; index: number } | undefined {
+  if (account === signer) return undefined;
+  for (let index = 0; index < MAX_SUBS; index++) if (subAccountAddressV1(signer, index) === account) return { master: signer, index };
+  throw new Error('HYDORIA_UNSUPPORTED_INTENT');
 }
 
-export type HydoriaOp =
+/**
+ * 多签主账户替子账户签名的帧。SDK 的组装函数只允许多签为自己签名，链上则认主账户的多签（intent_auth.rs verify_signer_v1），
+ * 所以这里按同一格式拼：NUP7 ‖ 意图长度 ‖ 意图 ‖ 2 ‖ 签名数 ‖ 成员签名；Spot、Perp 帧再加 30 字节头和结尾的 0。
+ * 签名须事先用 verifyMultisigProofsV1 核对过。格式与 SDK 逐字节一致，由单元测试保证。
+ */
+export function assembleJointFrame(prepared: { canonicalIntent: string; laneHeader?: string }, proofs: readonly KeyProofV1[]): string {
+  const u32 = (n: number) => n.toString(16).padStart(8, '0');
+  const intent = prepared.canonicalIntent;
+  const payload = u32(intent.length / 2) + intent + '02' + proofs.length.toString(16).padStart(2, '0') + proofs.map((p) => hex(encodeKeyProofV1(p))).join('');
+  const frame = '843f36b2b881ab3a0100' + hex(new TextEncoder().encode('NUP7')) + '0004' + u32(payload.length / 2) + payload;
+  return prepared.laneHeader === undefined ? frame : prepared.laneHeader + frame + '00';
+}
+
+export function prepareReturn(move: ReturnMove, domain: SigningDomainV1, account: string, nonce: bigint, subAccount?: { master: string; index: number }) {
+  const transfer = { to: 'native' as const, asset: move.asset, amount: BigInt(move.amount) };
+  if (move.from === 'spot') return prepareSpotOwnerFrameV1({ domain, account, nonce, subAccount, ops: [{ kind: 'transfer', ...transfer }] });
+  if (move.from !== 'perp') throw new Error('HYDORIA_BAD_DOMAIN');
+  return preparePerpLanePolicyV2({ domain, subAccount, action: { account, nonce, agent: PERP_POLICY_AGENT, ...transfer } });
+}
+
+/** 账户管理：开立或改名子账户、授权和撤销代理。不转移资产，只付 Gas。 */
+export type HydoriaManageOp =
+  | { kind: 'set-sub-account'; index: number; name: string }
+  | { kind: 'approve-agent'; slot: number; name: string; agent: string; expiresMs: string }
+  | { kind: 'revoke-agent'; slot: number }
+  | { kind: 'revoke-all-agents' }
+  | { kind: 'set-multisig'; revision: string; threshold: number; members: string[] };
+
+/** 操作对象：当前账户的子账户序号，或别人建的多签账户的地址；不给时是当前账户自己。 */
+export type HydoriaTarget = number | string;
+
+/** 新成员同意加入多签时签的内容（AcceptPolicy）。 */
+export interface MultisigPolicy { account: string; nonce: string; revision: string; threshold: number; members: string[] }
+
+/** 待联合签名的请求。id 是待签摘要；action 签的是原生意图，policy 签的是成员同意。 */
+export interface CosignRequest {
+  id: string;
+  networkId: string;
+  chainDomain: string;
+  account: string;
+  intent?: string;
+  move?: { from: 'spot' | 'perp'; amount: string };
+  policy?: MultisigPolicy;
+  /** 成员签名（SDK 编码的 KeyProof，十六进制），已核对过签名与成员身份 */
+  proofs: string[];
+}
+
+export type HydoriaFundsOp =
   | { kind: 'return'; from: 'spot' | 'perp'; to: 'native'; amount: string; asset: string }
   | { kind: 'ledger-transfer'; asset: string; recipient: string; amount: string }
   | { kind: 'domain-move'; to: 'spot' | 'perp'; amount: string }
   | { kind: 'domain-move'; to: 'evm'; destination: string; amount: string };
 
+export type HydoriaOp = HydoriaFundsOp | HydoriaManageOp;
+export const isFundsOp = (op: HydoriaOp): op is HydoriaFundsOp => 'amount' in op;
+export const opAmount = (op: HydoriaOp) => (isFundsOp(op) ? BigInt(op.amount) : 0n);
+
 export interface DecodedIntent {
   requestId: string;
   chainDomain: string;
   account: string;
+  /** 子账户的请求由主账户签名，此时与 account 不同 */
   signer: string;
+  sub?: { master: string; index: number };
   nonce: string;
   module: number;
   action: number;
@@ -138,14 +193,52 @@ const bytes = (h: string) => new Uint8Array((h.match(/../g) ?? []).map((x) => pa
 const be = (b: Uint8Array) => b.reduce((a, x) => (a << 8n) | BigInt(x), 0n);
 const ascii = (b: Uint8Array) => String.fromCharCode(...b);
 
-/** 解码钱包支持的 Ledger 控制（GLT4、HDT3、HDT4）。不在白名单内的意图抛错。 */
+/** 账户管理控制（SUB1、AGA1、AGR1、全部撤销）。重新编码后必须与原文逐字节一致。 */
+function decodeManage(kind: number, version: number, p: Uint8Array, sub: boolean): HydoriaManageOp | undefined {
+  const tag = ascii(p.subarray(0, 4));
+  const text = (b: Uint8Array) => new TextDecoder('utf-8', { fatal: true }).decode(b.subarray(0, b.indexOf(0) < 0 ? b.length : b.indexOf(0)));
+  const same = (b: Uint8Array) => {
+    if (hex(b) !== hex(p)) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
+  };
+  // 只签带新成员同意签名的 MSG2。MSG1 不证明新成员持有私钥，填错地址会永久锁死账户，钱包不支持。
+  // MSG2 ‖ 签名数 ‖ 修订 u64 ‖ 门限 ‖ 成员数 ‖ 成员 20×n ‖ 同意签名
+  if (kind === 4 && version === 2 && tag === 'MSG2' && !sub && p.length > 15) {
+    const end = 15 + 20 * p[14]!;
+    const members = Array.from({ length: p[14]! }, (_, i) => '0x' + hex(p.subarray(15 + 20 * i, 35 + 20 * i)));
+    const multisig = canonicalMultisigV1({ threshold: p[13]!, members });
+    if (hex(encodeMultisigV1(multisig)) !== hex(p.subarray(13, end)) || p[4]! < multisig.threshold || p[4]! > members.length) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
+    let at = end;
+    for (let i = 0; i < p[4]!; i++) at = decodeKeyProofV1(p, at).next;
+    if (at !== p.length) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
+    return { kind: 'set-multisig', revision: be(p.subarray(5, 13)).toString(), threshold: multisig.threshold, members };
+  }
+  if (version !== 1) return undefined;
+  if (kind === 14 && tag === 'SUB1' && p.length === 4 + 1 + 32 && !sub) {
+    const op = { kind: 'set-sub-account' as const, index: p[4]!, name: text(p.subarray(5)) };
+    same(encodeSetSubAccountV1(op.index, op.name));
+    return op;
+  }
+  // 只认钱包自己生成的 secp256k1 代理密钥：AGA1 ‖ 槽位 ‖ 名称 ‖ 算法 1 ‖ 公钥 33 ‖ 到期 ‖ 算法 1 ‖ 签名 64
+  if (kind === 1 && tag === 'AGA1' && p.length === 4 + 1 + 32 + 34 + 8 + 65 && p[37] === 1) {
+    const key = { scheme: 'secp256k1' as const, key: hex(p.subarray(38, 71)) };
+    const slot = p[4]!, name = text(p.subarray(5, 37)), expiresMs = be(p.subarray(71, 79));
+    same(encodeApproveAgentV1({ slot, name, key, expiresMs }, hex(p.subarray(80))));
+    return { kind: 'approve-agent', slot, name, agent: schemeKeyAddressV1(key), expiresMs: expiresMs.toString() };
+  }
+  if (kind === 2 && tag === 'AGR1' && p.length === 5) return { kind: 'revoke-agent', slot: p[4]! };
+  if (kind === 3 && p.length === 0) return { kind: 'revoke-all-agents' };
+  return undefined;
+}
+
+/** 解码钱包支持的 Ledger 控制（GLT4、HDT3、HDT4）与账户管理控制。不在白名单内的意图抛错。 */
 export function decodeIntent(canonicalIntent: string, move?: ReturnMove): DecodedIntent {
   const i: InspectedNativeIntentV2 = inspectNativeIntentV2(canonicalIntent, MAX_INTENT_BYTES);
+  const link = subLink(i.account, i.signer);
   // Only the exact single, self-directed owner frame is allowed. No extra legs or payments.
   if (move) {
-    const rebuilt = prepareReturn(move, { chainDomain: i.chainDomain, evmChainId: BigInt(move.evmChainId) }, i.account, i.nonce);
-    if (rebuilt.canonicalIntent !== canonicalIntent || i.account !== i.signer) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
-    return { requestId: i.requestId, chainDomain: i.chainDomain, account: i.account, signer: i.signer,
+    const rebuilt = prepareReturn(move, { chainDomain: i.chainDomain, evmChainId: BigInt(move.evmChainId) }, i.account, i.nonce, link);
+    if (rebuilt.canonicalIntent !== canonicalIntent) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
+    return { requestId: i.requestId, chainDomain: i.chainDomain, account: i.account, signer: i.signer, sub: link,
       nonce: i.nonce.toString(), module: i.module, action: i.action,
       op: { kind: 'return', from: move.from, to: 'native', asset: move.asset, amount: BigInt(move.amount).toString() } };
   }
@@ -154,20 +247,23 @@ export function decodeIntent(canonicalIntent: string, move?: ReturnMove): Decode
   const p = bytes(b.payload);
   const tag = ascii(p.subarray(0, 4));
   let op: HydoriaOp;
-  if (b.controlKind === 6 && tag === 'GLT4' && p.length === 4 + 32 + 20 + 16 + 1 && p[p.length - 1] === 3) {
+  const manage = decodeManage(b.controlKind, b.controlVersion, p, !!link);
+  if (manage) op = manage;
+  else if (b.controlKind === 6 && tag === 'GLT4' && p.length === 4 + 32 + 20 + 16 + 1 && p[p.length - 1] === 3) {
     op = { kind: 'ledger-transfer', asset: hex(p.subarray(4, 36)), recipient: '0x' + hex(p.subarray(36, 56)), amount: be(p.subarray(56, 72)).toString() };
   } else if (b.controlKind === 9 && tag === 'HDT3' && p.length === 4 + 2 + 16 && p[4] === 3 && (p[5] === 1 || p[5] === 2)) {
     op = { kind: 'domain-move', to: p[5] === 1 ? 'spot' : 'perp', amount: be(p.subarray(6, 22)).toString() };
-  } else if (b.controlKind === 9 && tag === 'HDT4' && p.length === 4 + 20 + 16) {
+  } else if (b.controlKind === 9 && tag === 'HDT4' && !link && p.length === 4 + 20 + 16) {
     op = { kind: 'domain-move', to: 'evm', destination: '0x' + hex(p.subarray(4, 24)), amount: be(p.subarray(24, 40)).toString() };
   } else throw new Error('HYDORIA_UNSUPPORTED_INTENT');
-  const recipient = op.kind === 'ledger-transfer' ? op.recipient : op.to === 'evm' ? op.destination : undefined;
+  const recipient = op.kind === 'ledger-transfer' ? op.recipient : op.kind === 'domain-move' && op.to === 'evm' ? op.destination : undefined;
   if (recipient && (/^0x0{40}$/.test(recipient) || isProtocolAddress(recipient))) throw new Error('BAD_ADDRESS');
   return {
     requestId: i.requestId,
     chainDomain: i.chainDomain,
     account: i.account,
     signer: i.signer,
+    sub: link,
     nonce: i.nonce.toString(),
     module: i.module,
     action: i.action,

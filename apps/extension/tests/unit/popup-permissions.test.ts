@@ -6,7 +6,7 @@ const POPUP = [
   'state', 'unlock', 'lock', 'setUiContext',
   'balances', 'maxTransfer', 'proposeTransfer', 'history', 'recipients', 'addToken', 'removeToken', 'setNetwork',
   'btcConfig', 'setBtcConfig', 'btcOverview', 'btcReceive', 'btcFees', 'proposeBtc',
-  'hydoriaNetworks', 'hydoriaSelect', 'hydoriaOverview', 'hydoriaPropose', 'hydoriaHistory',
+  'hydoriaNetworks', 'hydoriaSelect', 'hydoriaOverview', 'hydoriaPropose', 'hydoriaHistory', 'hydoriaSubs',
   'safeList', 'safeStatus',
   // 底栏 AI 页签
   'aiConfig', 'aiScope', 'chatList', 'chatGet', 'chatSend', 'chatWebDecision', 'chatConsentDecision', 'planOutcome',
@@ -28,7 +28,7 @@ describe('弹窗权限', () => {
       'btcExportPsbt', 'btcImportPsbt', 'btcBroadcast', 'btcReadSigned',
       'safePrepare', 'safeDeploy', 'safePropose', 'safeSign', 'safeExecute', 'safeManage', 'safeImport', 'safeExport', 'safeForget', 'safeReject',
       'safeExportVault', 'safeBackupDone', 'safeMemberExport', 'safeRecoveryMember',
-      'hydoriaAddNetwork', 'hydoriaRemoveNetwork',
+      'hydoriaAddNetwork', 'hydoriaRemoveNetwork', 'hydoriaAgents', 'hydoriaManage', 'hydoriaMultisigs', 'hydoriaCosign',
       'chatDelete', 'chatClearAll', 'pageSave', 'pageList', 'pageGet', 'pageDelete', 'pageAction', 'pageData',
     ];
     for (const t of never) expect(ALLOWED.popup.has(t), t).toBe(false);

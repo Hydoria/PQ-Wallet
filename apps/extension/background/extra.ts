@@ -3,6 +3,7 @@ import type { Caller } from '../lib/messages';
 import * as ai from './ai';
 import * as btc from './btc';
 import * as hydoria from './hydoria';
+import * as cosign from './hydoria-cosign';
 import * as pages from './pages';
 import * as plans from './plans';
 import * as pq from './pq-backup';
@@ -42,9 +43,33 @@ export async function routeExtra(type: string, msg: any, caller: Caller): Promis
     case 'hydoriaProbe':
       return hydoria.probeGateway(msg.gateway);
     case 'hydoriaOverview':
-      return hydoria.overview(Number(msg.accountIndex) || 0, msg.networkId);
+      return hydoria.overview(Number(msg.accountIndex) || 0, msg.networkId, msg.sub);
+    case 'hydoriaSubs':
+      return hydoria.subAccounts(Number(msg.accountIndex) || 0, msg.networkId);
+    case 'hydoriaAgents':
+      return hydoria.agents(Number(msg.accountIndex) || 0, msg.networkId, msg.sub);
+    case 'hydoriaManage': {
+      const { planId } = await hydoria.proposeManage({ accountIndex: Number(msg.accountIndex) || 0, networkId: msg.networkId, sub: msg.sub, op: msg.op ?? {} });
+      return { planId };
+    }
+    // 多签：账户列表、待签请求。签名仍走确认窗口。
+    case 'hydoriaMultisigs':
+      return cosign.multisigs(msg.networkId);
+    case 'hydoriaCosign':
+      switch (msg.action) {
+        case 'list': return cosign.cosigns(msg.networkId);
+        case 'add': return cosign.addMultisig(msg.networkId, msg.address).then(() => ({ ok: true }));
+        case 'forget': return cosign.removeMultisig(msg.networkId, msg.address).then(() => ({ ok: true }));
+        case 'policy': return cosign.proposePolicy(msg.accountIndex, msg.networkId, msg.sub, { threshold: msg.threshold, members: msg.members });
+        case 'import': return cosign.importRequest(msg.networkId, msg.text);
+        case 'sign': return cosign.signRequest(msg.id).then(({ planId }) => ({ planId }));
+        case 'migrate': return cosign.migrate(msg.id).then(({ planId }) => ({ planId }));
+        case 'submit': return cosign.submitRequest(msg.id);
+        case 'remove': return cosign.removeRequest(msg.id).then(() => ({ ok: true }));
+        default: throw new Error('UNKNOWN_MESSAGE');
+      }
     case 'hydoriaPropose': {
-      const { planId } = await hydoria.proposeHydoria({ accountIndex: Number(msg.accountIndex) || 0, op: msg.op, fromDomain: msg.fromDomain, networkId: msg.networkId, to: msg.to, domain: msg.domain, amount: msg.amount, note: msg.note, source: { kind: 'wallet-ui', origin: 'extension' } });
+      const { planId } = await hydoria.proposeHydoria({ accountIndex: Number(msg.accountIndex) || 0, sub: msg.sub, op: msg.op, fromDomain: msg.fromDomain, networkId: msg.networkId, to: msg.to, domain: msg.domain, amount: msg.amount, note: msg.note, source: { kind: 'wallet-ui', origin: 'extension' } });
       return { planId };
     }
     case 'hydoriaHistory':

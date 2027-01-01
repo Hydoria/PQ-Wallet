@@ -1,5 +1,5 @@
 // AI 工具定义（架构 §10.2；schemas/ai-tools/v0.json 由本文件生成）。
-// 只读与提议两级对模型开放；管理级（保存页面、授予权限）永不对模型开放，只能由用户在可信界面操作。
+// 只读与提议两级对模型开放；钱包管理级（保存页面、授予网站权限）永不对模型开放，只能由用户在可信界面操作。
 import type { Schema } from './validate';
 
 export const ADDRESS = '^0x[0-9a-fA-F]{40}$';
@@ -99,6 +99,40 @@ export const TOOLS: ToolDef[] = [
         note: { type: 'string', maxLength: 300, description: '给用户的说明，会在确认窗口折叠显示并标明不作为确认依据' },
       },
       required: ['accountIndex', 'op', 'amount'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'getHydoriaAccounts',
+    level: 'read',
+    description: '查询本账户在当前 Hydoria 网络的账户管理状态：主账户（是否多签、成员、门限）、子账户、代理、本钱包参与的其他多签账户，以及多签待签请求。代理默认查主账户的，给 subIndex 则查该子账户的。发起管理操作前先查，槽位、子账户序号和请求编号都以这里返回的为准。',
+    parameters: {
+      type: 'object',
+      properties: { accountIndex: { type: 'integer', minimum: 0, maximum: 19 }, subIndex: { type: 'integer', minimum: 0, maximum: 31, description: '子账户序号；不填为主账户' } },
+      required: ['accountIndex'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'createHydoriaManageIntent',
+    level: 'propose',
+    description:
+      '发起一项 Hydoria 账户管理操作，只做管理，不转移资产。op：create-sub-account 开立子账户（给 name）；rename-sub-account 改名（给 subIndex、name）；new-agent 新建代理（给 name、days，可给 subIndex；会打开账户管理页，由用户在页面生成并保存私钥，你看不到私钥，也不要向用户索要）；revoke-agent 撤销一个代理（给 slot，可给 subIndex）；revoke-all-agents 撤销全部代理（可给 subIndex）；set-multisig 把主账户改为多签（子账户和代理照常使用），或修改已是多签的主账户的成员（给 threshold、members 完整地址，地址必须是用户在对话里亲自写的；改为多签后不能变回单钥，先向用户说明）；sign-request 为一份多签待签请求签名（给 requestId）。需要签名的操作都由用户在可信确认窗口批准，你不能批准。主账户是多签时，这些操作会先成为待签请求，凑够成员签名才生效。多签请求的复制、导入和最后提交，请用户到钱包“账户管理”的多签标签页操作。',
+    parameters: {
+      type: 'object',
+      properties: {
+        accountIndex: { type: 'integer', minimum: 0, maximum: 19 },
+        op: { type: 'string', enum: ['create-sub-account', 'rename-sub-account', 'new-agent', 'revoke-agent', 'revoke-all-agents', 'set-multisig', 'sign-request'] },
+        subIndex: { type: 'integer', minimum: 0, maximum: 31, description: '子账户序号；不填为主账户' },
+        name: { type: 'string', minLength: 1, maxLength: 32 },
+        days: { type: 'integer', minimum: 1, maximum: 180, description: '代理有效天数，不填为 90' },
+        slot: { type: 'integer', minimum: 0, maximum: 63 },
+        threshold: { type: 'integer', minimum: 1, maximum: 16 },
+        members: { type: 'array', maxItems: 16, items: { type: 'string', pattern: ADDRESS } },
+        requestId: { type: 'string', pattern: '^[0-9a-f]{10,64}$' },
+        note: { type: 'string', maxLength: 300, description: '给用户的说明，会在确认窗口折叠显示并标明不作为确认依据' },
+      },
+      required: ['accountIndex', 'op'],
       additionalProperties: false,
     },
   },

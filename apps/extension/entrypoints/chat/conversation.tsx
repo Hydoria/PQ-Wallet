@@ -114,7 +114,7 @@ const TOOL_LABEL: Record<string, string> = {
   fetchUrl: tr('访问网页'),
   listApprovals: tr('查询授权'), simulateTransfer: tr('转账前模拟'), getTransaction: tr('查询单笔交易'), getTokenInfo: tr('核对代币'), checkAddress: tr('核对地址'), getFullAddresses: tr('完整地址'), listAllWallets: tr('全部钱包'),
   listAccounts: tr('查询账户'), getBalances: tr('查询余额'), getHistory: tr('查询记录'), listRecipients: tr('查询收款人'),
-  createTransferIntent: tr('创建转账意图'), createRevokeApprovalIntent: tr('创建撤销授权意图'), getHydoriaBalances: tr('查询 Hydoria 余额'), createHydoriaIntent: tr('创建 Hydoria 意图'), draftPage: tr('生成页面草稿'),
+  createTransferIntent: tr('创建转账意图'), createRevokeApprovalIntent: tr('创建撤销授权意图'), getHydoriaBalances: tr('查询 Hydoria 余额'), createHydoriaIntent: tr('创建 Hydoria 意图'), getHydoriaAccounts: tr('查询账户管理'), createHydoriaManageIntent: tr('发起账户管理操作'), draftPage: tr('生成页面草稿'),
   getBtcBalance: tr('查询比特币余额'), createBtcTransferIntent: tr('创建比特币转账意图'), getVaultStatus: tr('查询保险箱状态'), createVaultPaymentProposal: tr('发起保险箱付款提案'),
 };
 

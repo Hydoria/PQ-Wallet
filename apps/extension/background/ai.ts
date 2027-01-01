@@ -459,7 +459,7 @@ function toolSpecs(provider: AiConfig['provider'], names: ReadonlySet<string>) {
 function toolBlock(m: Extract<ChatMsg, { role: 'tool' }>): string {
   if (m.name === 'fetchUrl' && m.web) return untrustedBlock(`web:${m.web.req.host}`, m.result, MAX_TEXT + 1000, MAX_TEXT);
   // 授权一览一条就有两个完整合约地址、全部钱包概况账户多时，默认长度会从中间截断
-  if (m.name === 'listApprovals' || m.name === 'getFullAddresses' || m.name === 'listAllWallets') return untrustedBlock(`tool:${m.name}`, m.result, 7000);
+  if (m.name === 'listApprovals' || m.name === 'getFullAddresses' || m.name === 'listAllWallets' || m.name === 'getHydoriaAccounts') return untrustedBlock(`tool:${m.name}`, m.result, 7000);
   return untrustedBlock(`tool:${m.name}`, m.result);
 }
 
@@ -601,6 +601,11 @@ function addressTypedByUser(conv: Conversation, args: unknown): boolean {
   return conv.messages.some((m) => m.role === 'user' && m.text.toLowerCase().includes(needle));
 }
 
+function membersTypedByUser(conv: Conversation, args: unknown): boolean {
+  const members = (args as Record<string, unknown> | null)?.members;
+  return !Array.isArray(members) || members.every((to) => addressTypedByUser(conv, { to }));
+}
+
 function noteWebHost(conv: Conversation, host: string) {
   conv.webHosts = [...new Set([...(conv.webHosts ?? []), host])].slice(-12);
 }
@@ -668,6 +673,8 @@ async function runRounds(conv: Conversation, cfg: AiConfig, scope: AiScope, ctx:
         // 读过网页的对话：来源里带上读过的网站，确认窗口据此提示；收款地址不是用户亲手写的另外标出
         const web = conv.webHosts?.length ? { web: conv.webHosts, webUnverifiedTo: !addressTypedByUser(conv, tc.args) || undefined } : {};
         const source = { kind: 'chat' as const, origin: 'chat', chatSession: currentSessionId(), ...web };
+        // 多签成员写错会丢失账户控制权：只接受用户本人在对话里写过的完整地址
+        if (tc.name === 'createHydoriaManageIntent' && !membersTypedByUser(conv, tc.args)) throw new ToolError('MEMBERS_NOT_FROM_USER');
         const r = await runTool(tc.name, tc.args, source, allowed, scope, undefined, ctx);
         ctx.check();
         let page: unknown;

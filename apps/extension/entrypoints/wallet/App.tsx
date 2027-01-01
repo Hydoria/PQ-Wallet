@@ -9,7 +9,9 @@ import { Assets, Audit, Connections, History, Receive, Recipients, Send } from '
 import { SettingsView } from './SettingsView';
 import { PqView } from './PqView';
 import { BTC_NETS, BtcAccountAddress, BtcAssets, BtcSend, type BtcConfig } from './BtcView';
-import { HydoriaAssets, HydoriaDev, HydoriaHistory, HydoriaSend, type HydoriaNetworksData, type HydoriaDraft, type SendPreset } from './HydoriaView';
+import type { HydoriaTarget } from '@/lib/hydoria';
+import { HydoriaAccounts, type AgentDraft } from './HydoriaAccounts';
+import { HydoriaAccountPicker, HydoriaAssets, HydoriaDev, HydoriaHistory, HydoriaSend, type HydoriaNetworksData, type HydoriaMultisig, type HydoriaSub, type HydoriaDraft, type SendPreset } from './HydoriaView';
 import { VaultCompact, VaultHome, VaultMembers, VaultPending, VaultSend, VaultSetup, type SafeListData } from './SafeView';
 import { tr } from '@/lib/i18n';
 import { syncPrefs } from '@/ui/prefs';
@@ -49,6 +51,7 @@ const CHAIN_TABS = {
     ['hsend', tr('发送'), 'send'],
     ['hreceive', tr('收款'), 'receive'],
     ['hhistory', tr('交易记录'), 'activity'],
+    ['haccounts', tr('账户管理'), 'user'],
     ['hdev', tr('网络与开发'), 'code'],
   ],
 } as const satisfies Record<string, readonly NavItem[]>;
@@ -193,9 +196,9 @@ function NetworkSwitcher({ options, value, onPick }: { options: NetOption[]; val
   );
 }
 
-export function App({ compact = false, initialDraft }: { compact?: boolean; initialDraft?: HydoriaDraft } = {}) {
+export function App({ compact = false, initialDraft, agentDraft }: { compact?: boolean; initialDraft?: HydoriaDraft; agentDraft?: AgentDraft } = {}) {
   const { data: st, error, reload } = useAsync<WalletState>(() => call('state'), []);
-  const [selection, setAccount] = useState(initialDraft?.account);
+  const [selection, setAccount] = useState(initialDraft?.account ?? agentDraft?.account);
   const account = st?.accounts.find(a => a.index === (selection ?? st.selectedAccount))?.index ?? 0;
   useEffect(() => {
     if (st && !st.exists) setAccount(undefined);
@@ -204,13 +207,27 @@ export function App({ compact = false, initialDraft }: { compact?: boolean; init
   useEffect(() => { syncPrefs(st?.settings); }, [st?.settings.language, st?.settings.theme]);
   const btc = useAsync<BtcConfig>(() => call('btcConfig'), [st?.unlocked]);
   const [chain, setChainState] = useState<Chain>(() => {
-    const c = localStorage.getItem(CHAIN_KEY);
+    const c = agentDraft ? 'hydoria' : localStorage.getItem(CHAIN_KEY);
     return c === 'btc' || c === 'hydoria' ? c : 'evm';
   });
   const hyd = useAsync<HydoriaNetworksData | undefined>(() => (st?.unlocked ? call('hydoriaNetworks') : Promise.resolve(undefined)), [st?.unlocked]);
   const hydNet = hyd.data?.networks.find((n) => n.id === hyd.data?.selected);
-  const [hydPreset, setHydPreset] = useState<Partial<SendPreset>>();
-  const [tab, setTab] = useState<Tab>(() => (location.hash.slice(1) as Tab) || 'assets');
+  // 选中的子账户或多签账户；换主账户或网络后回到主账户
+  const [hydSub, setHydSub] = useState<{ of: string; target: HydoriaTarget }>();
+  const hydKey = `${account}/${hydNet?.id}`;
+  useEffect(() => { if (agentDraft?.sub !== undefined && agentDraft.account === account && hydNet) setHydSub({ of: hydKey, target: agentDraft.sub }); }, [agentDraft, account, hydNet?.id]);
+  const subs = useAsync<HydoriaSub[]>(() => (st?.unlocked && chain === 'hydoria' && hydNet ? call('hydoriaSubs', { accountIndex: account, networkId: hydNet.id }) : Promise.resolve([])), [st?.unlocked, chain, hydKey]);
+  const multisigs = useAsync<HydoriaMultisig[]>(() => (st?.unlocked && !compact && chain === 'hydoria' && hydNet ? call('hydoriaMultisigs', { networkId: hydNet.id }) : Promise.resolve([])), [st?.unlocked, chain, hydNet?.id]);
+  const target = hydSub?.of === hydKey ? hydSub.target : undefined;
+  const curSub = subs.data?.find((x) => x.index === target);
+  // 账户自己已改为多签时仍按主账户操作，由后台改走联合签名；这里只找别人建的多签
+  const ownAddress = st?.accounts.find((a) => a.index === account)?.address.toLowerCase();
+  const curMultisig = multisigs.data?.find((x) => x.address === target && x.member);
+  const hydTarget = curSub?.index ?? curMultisig?.address;
+  const pickSub = (t?: HydoriaTarget) => setHydSub(t === undefined ? undefined : { of: hydKey, target: t });
+  const [hydPreset, setHydPreset] = useState<Partial<HydoriaDraft>>();
+  const [tab, setTab] = useState<Tab>(() => (location.hash.slice(1).split('?')[0] as Tab) || 'assets');
+  const [addingNet, setAddingNet] = useState(location.hash === '#hdev?add');
   const [draft, setDraft] = useState(initialDraft);
   const [resumeId, setResumeId] = useState<string>();
   const owner = st?.accounts.find(a => a.index === account)?.address;
@@ -312,8 +329,8 @@ export function App({ compact = false, initialDraft }: { compact?: boolean; init
   ];
   const netValue = chain === 'btc' && btc.data ? `btc:${btc.data.network}` : chain === 'hydoria' ? (hydNet ? `hyd:${hydNet.id}` : 'hyd:offline') : st.settings.networkId;
   const configureHydoria = () => {
-    if (!compact) return setTab('hdev');
-    if (!ownDraft || hydNet || tab !== 'hsend') return openFull('hdev');
+    if (!compact) { setAddingNet(true); return setTab('hdev'); }
+    if (!ownDraft || hydNet || tab !== 'hsend') return openFull('hdev?add');
     // 先在后台创建完整页，收到草稿后再激活，避免弹窗提前关闭。
     const channel = new BroadcastChannel(crypto.randomUUID());
     const timeout = setTimeout(() => channel.close(), 10000);
@@ -369,11 +386,14 @@ export function App({ compact = false, initialDraft }: { compact?: boolean; init
     leaveGlobal();
   };
   const acc = st.accounts.find((a) => a.index === account) ?? st.accounts[0]!;
+  const hydAcc = curSub ? { address: curSub.address, label: curSub.name || tr('子账户 {index}', { index: curSub.index }) } : curMultisig ? { address: curMultisig.address, label: curMultisig.label ?? tr('多签账户') } : acc;
   const curVault = vaultMode === 'vault' ? netVaults.find((x) => x.address === vault) : undefined;
   const allTabs: readonly NavItem[] = [...tabs, ...GLOBAL_TABS];
   const title = allTabs.find(([k]) => k === tab)?.[1] ?? '';
   const go = (t: string) => {
+    if (compact && t === 'haccounts') return openFull(t); // 弹窗里没有账户管理
     if (t !== 'hsend') setHydPreset(undefined);
+    setAddingNet(false);
     setTab(t as Tab);
   };
   const openChat = () => chrome.tabs.create({ url: chrome.runtime.getURL('/chat.html') });
@@ -462,11 +482,15 @@ export function App({ compact = false, initialDraft }: { compact?: boolean; init
           {chain === 'btc' && tab === 'send' && btc.data && <BtcSend key={`${account}/${btc.data.network}/${btc.data.esploraUrl}`} account={account} config={btc.data} compact={compact} />}
           {chain === 'hydoria' && !hydNet && hyd.data && ['hassets', 'hsend', 'hhistory'].includes(tab) &&
             <Callout title={tr('未连接网络')} action={<button className="small" data-testid="hydoria-configure" onClick={configureHydoria}>{tr('添加 Hydoria 网络')}</button>} />}
-          {chain === 'hydoria' && hyd.data && tab === 'hassets' && <HydoriaAssets key={JSON.stringify([account, hydNet?.id])} address={acc.address} account={account} net={hydNet} onNav={(t, p) => { setHydPreset(p); go(t); }} />}
-          {chain === 'hydoria' && tab === 'hreceive' && <Receive account={acc} state={st} hydoriaName={hydNet?.name ?? 'Hydoria'} />}
-          {chain === 'hydoria' && hyd.data && tab === 'hsend' && <HydoriaSend key={`${account}/${hydNet?.id}/${JSON.stringify(hydPreset)}`} account={account} address={acc.address} net={hydNet} preset={sendPreset} onDraft={setDraft} onNav={go} />}
-          {chain === 'hydoria' && hyd.data && tab === 'hhistory' && <HydoriaHistory key={JSON.stringify([account, hydNet?.id])} address={acc.address} net={hydNet} state={st} />}
-          {chain === 'hydoria' && tab === 'hdev' && hyd.data && <HydoriaDev data={hyd.data} onChanged={() => { hyd.reload(); reload(); }} onAdded={(n) => {
+          {chain === 'hydoria' && hydNet && ['hassets', 'hsend', 'hreceive', 'hhistory'].includes(tab) && <HydoriaAccountPicker label={tr('操作账户')} subs={subs.data ?? []} multisigs={multisigs.data ?? []} own={ownAddress} value={hydTarget} onPick={pickSub} />}
+          {chain === 'hydoria' && hyd.data && tab === 'hassets' && <HydoriaAssets key={JSON.stringify([account, hydNet?.id, hydTarget])} address={hydAcc.address} account={account} sub={hydTarget} net={hydNet} onNav={(t, p) => { setHydPreset(p); go(t); }} />}
+          {chain === 'hydoria' && tab === 'hreceive' && <Receive account={hydAcc} state={st} hydoriaName={hydNet?.name ?? 'Hydoria'} sub={curSub ? 'sub' : (curMultisig || multisigs.data?.some((x) => x.address === ownAddress)) ? 'multisig' : undefined} />}
+          {chain === 'hydoria' && hyd.data && tab === 'hsend' && <HydoriaSend key={`${account}/${hydNet?.id}/${hydTarget}/${JSON.stringify(hydPreset)}`} account={account} sub={hydTarget} address={acc.address} net={hydNet} preset={sendPreset} onDraft={setDraft} onNav={go} />}
+          {chain === 'hydoria' && hyd.data && tab === 'hhistory' && <HydoriaHistory key={JSON.stringify([account, hydNet?.id, hydTarget])} address={hydAcc.address} net={hydNet} state={st} />}
+          {!compact && chain === 'hydoria' && tab === 'haccounts' && (hydNet
+            ? <HydoriaAccounts key={hydKey} account={account} main={acc} address={hydAcc.address} label={hydAcc.label} sub={hydTarget} net={hydNet} subs={subs} multisigs={multisigs} onPick={pickSub} draft={agentDraft?.account === account ? agentDraft : undefined} />
+            : hyd.data && <Callout title={tr('未连接网络')} action={<button className="small" onClick={configureHydoria}>{tr('添加 Hydoria 网络')}</button>} />)}
+          {chain === 'hydoria' && tab === 'hdev' && hyd.data && <HydoriaDev data={hyd.data} adding={addingNet} setAdding={setAddingNet} onChanged={() => { hyd.reload(); reload(); }} onAdded={(n) => {
               if (ownDraft && !hydNet) {
                 setResumeId(n.id);
               } else setTab('hassets');

@@ -18,22 +18,25 @@ import {
   nativeLedgerRevisionKeyV1,
   nativeSignerNoncesKeyV1,
   nextNativeNonceV1,
-  prepareNativeLedgerRequestV3,
-  walletProofFromSignatureV1,
-  type PreparedNativeIntentV2,
+  prepareNativeLedgerRequestV3, prepareNativeAccountControlV1,
+  nativeAccountViewKeyV1, decodeNativeAccountViewV1, nativeAgentSlotKeyV1, decodeNativeAgentSlotV1, nativeAgentLiveV1,
+  NATIVE_INTENT_RULES_KEY_V2, decodeNativeIntentRulesV2, subAccountAddressV1, schemeKeyAddressV1,
+  walletProofFromSignatureV1, encodeKeyProofV1, preparePolicyAcceptanceV2,
+  type NativeProofV1, type PreparedNativeIntentV2,
   type SigningDomainV1,
 } from '../vendor/hydoria-sdk/index.js';
 import { isEvmAddress } from '../lib/address-safety';
 import { loadCore } from '../lib/core';
 import { KV, STORES, audit, kvGet, kvSet, put, update } from '../lib/db';
 import { utf8ToHex, type Hex } from '../lib/hex';
-import { CORE_TRANSFER, coreTransferData, DOMAIN_LABEL, HYDO_DECIMALS, REFUSAL_TEXT, decodeIntent, prepareReturn, type ReturnMove, parseHydoriaNetwork, type HydoriaNetwork } from '../lib/hydoria';
+import { assembleJointFrame, CORE_TRANSFER, coreTransferData, DOMAIN_LABEL, HYDO_DECIMALS, MAX_SUBS, REFUSAL_TEXT, decodeIntent, isFundsOp, opAmount, prepareReturn, subLink, type CosignRequest, type HydoriaTarget, type MultisigPolicy, type ReturnMove, parseHydoriaNetwork, type HydoriaNetwork } from '../lib/hydoria';
 import { rpcCall, RpcError, ethCall, getChainId } from '../lib/rpc';
 import type { HydoriaAction, HydoriaPlan, RequestSource } from '../lib/types';
 import { formatUnits, parseUnits } from '../lib/units';
 import { addNetwork, networkById, tokenBalances } from './assets';
 import { proposeTx, PLAN_TTL_SEC, POLICY_VERSION, nowSec, stagePlan, openConfirm, sourceKey, withPendingSlot } from './plans';
 import { accounts } from './settings';
+import { checkMember, pendingOps, startCosign, walletMember } from './hydoria-cosign';
 import { signer } from './signer-host';
 import { tr } from '@/lib/i18n';
 
@@ -57,12 +60,12 @@ export async function select(id: unknown): Promise<void> {
   await kvSet(KV.hydoriaSelected, id, born);
 }
 
-function client(n: HydoriaNetwork) {
+export function client(n: HydoriaNetwork) {
   return new LaneGatewayClientV3({ baseUrl: n.gateway });
 }
 
 /** 核对网关的链身份与网络配置一致；返回签名域。 */
-async function verifiedDomain(n: HydoriaNetwork, signal?: AbortSignal): Promise<SigningDomainV1> {
+export async function verifiedDomain(n: HydoriaNetwork, signal?: AbortSignal): Promise<SigningDomainV1> {
   const c = client(n);
   let d: { chainDomain: string; protocolDomain: string };
   let sd: SigningDomainV1;
@@ -76,7 +79,7 @@ async function verifiedDomain(n: HydoriaNetwork, signal?: AbortSignal): Promise<
   return sd;
 }
 
-function gatewayError(e: unknown): Error {
+export function gatewayError(e: unknown): Error {
   if (e instanceof LaneGatewayErrorV3) return new Error(`HYDORIA_GATEWAY:${e.code}`);
   const m = (e as Error)?.message ?? String(e);
   if ((e as Error)?.name === 'TimeoutError' || /Failed to fetch|NetworkError|fetch failed/i.test(m)) return new Error('HYDORIA_UNREACHABLE');
@@ -134,8 +137,8 @@ export async function probeGateway(gateway: unknown): Promise<{ chainDomain: str
 // ---------------------------------------------------------------------------
 
 // Same upper bound as the Portal transfer fixture. The signed limit caps the charge.
-const MAX_NATIVE_UNITS = 200_000n;
-async function gasPolicy(c: LaneGatewayClientV3) {
+export const MAX_NATIVE_UNITS = 200_000n;
+export async function gasPolicy(c: LaneGatewayClientV3) {
   const { value, height } = await c.read('native', NATIVE_GAS_POLICY_KEY_V1);
   if (!value) throw new Error('HYDORIA_GAS_POLICY');
   const policy = decodeNativeGasPolicyV1(value);
@@ -144,12 +147,12 @@ async function gasPolicy(c: LaneGatewayClientV3) {
   return policy;
 }
 
-async function checkBudget(n: HydoriaNetwork, d: ReturnType<typeof decodeIntent>, balance?: string) {
+export async function checkBudget(n: HydoriaNetwork, d: ReturnType<typeof decodeIntent>, balance?: string) {
   if (d.op.kind === 'return') return undefined;
   const policy = await gasPolicy(client(n));
   if (!d.gas || d.gas.policyRevision !== policy.revision || d.gas.maximumUnits > MAX_NATIVE_UNITS)
     throw new Error('HYDORIA_GAS_POLICY');
-  if (balance === undefined || BigInt(balance) < BigInt(d.op.amount) + policy.pricePerUnit * d.gas.maximumUnits)
+  if (balance === undefined || BigInt(balance) < opAmount(d.op) + policy.pricePerUnit * d.gas.maximumUnits)
     throw new Error('HYDORIA_INSUFFICIENT_FUNDS');
   return policy.pricePerUnit.toString();
 }
@@ -160,11 +163,30 @@ async function accountMode(c: LaneGatewayClientV3, address: string) {
   return mode.frozen ? 'frozen' : mode.master ? 'sub' : mode.multisig ? 'multisig' : 'single';
 }
 
-async function requireOwner(n: HydoriaNetwork, address: string) {
-  if (await accountMode(client(n), address) !== 'single') throw new Error('HYDORIA_OWNER_REQUIRED');
+/** 主账户必须是未冻结的单钥账户；操作子账户时，还要链上确认它已开立且未冻结。 */
+async function requireOwner(n: HydoriaNetwork, address: string, sub?: string) {
+  const c = client(n);
+  const modes = await Promise.all([accountMode(c, address), sub ? accountMode(c, sub) : 'sub']);
+  if (modes[0] !== 'single' || modes[1] !== 'sub') throw new Error('HYDORIA_OWNER_REQUIRED');
 }
 
+/** 界面传来的操作对象 → 地址：子账户序号或多签地址。未传时操作主账户自己。 */
+function subAddress(master: string, sub: unknown): string | undefined {
+  if (sub === undefined || sub === null) return undefined;
+  if (typeof sub === 'string') {
+    if (!isEvmAddress(sub)) throw new Error('BAD_ADDRESS');
+    return sub.toLowerCase();
+  }
+  if (!Number.isInteger(sub) || Number(sub) < 0 || Number(sub) >= MAX_SUBS) throw new Error('HYDORIA_BAD_SUB');
+  return subAccountAddressV1(master.toLowerCase(), Number(sub));
+}
+
+/** 是否要多签成员联合签名：操作别人建的多签，或当前主账户自己已改为多签（它的子账户也一样）。 */
+const isJoint = async (c: LaneGatewayClientV3, signer: string, sub: unknown) => typeof sub === 'string' || !!(await accountView(c, signer)).multisig;
+
 export interface HydoriaOverview {
+  /** 这个账户的操作由多签成员联合签名 */
+  joint: boolean;
   maxGas?: string;
   mode: Awaited<ReturnType<typeof accountMode>> | 'unknown';
   network: HydoriaNetwork;
@@ -185,21 +207,31 @@ export async function networkFor(id?: string): Promise<HydoriaNetwork | undefine
   return n;
 }
 
-export async function overview(accountIndex: unknown, networkId?: string): Promise<HydoriaOverview> {
+export async function overview(accountIndex: unknown, networkId?: string, sub?: unknown): Promise<HydoriaOverview> {
   const n = await networkFor(networkId);
   if (!n) throw new Error('HYDORIA_NO_NETWORK');
   const acc = (await accounts()).find((a) => a.index === Number(accountIndex ?? 0));
   if (!acc) throw new Error('UNKNOWN_ACCOUNT');
+  const address = subAddress(acc.address, sub) ?? acc.address;
   await verifiedDomain(n);
   const c = client(n);
   const head = await c.head().catch((e) => { throw gatewayError(e); });
-  const mode = await accountMode(c, acc.address).catch(() => 'unknown' as const);
+  let joint = false;
+  const mode = await accountMode(c, address).then(async (m) => {
+    // 子账户能不能操作取决于主账户；都正常时按可操作处理
+    const owner = typeof sub === 'string' ? address : acc.address;
+    const o = address === owner ? m : m === 'sub' ? await accountMode(c, owner) : m === 'frozen' ? m : 'unknown' as const;
+    if (o !== 'multisig') return typeof sub === 'string' && o === 'single' ? 'unknown' as const : o;
+    joint = true;
+    // 多签账户：本钱包有成员密钥就能发起请求
+    return await walletMember(await accountView(c, owner)) ? 'single' : o;
+  }).catch(() => 'unknown' as const);
   const balances: HydoriaOverview['balances'] = { native: null, spot: null, perp: null, evm: null };
   const errors: Record<string, string> = {};
   await Promise.all(
     (['native', 'spot', 'perp'] as const).map(async (d) => {
       try {
-        balances[d] = (await c.balance(d, acc.address.toLowerCase(), n.nativeAsset)).amount.toString();
+        balances[d] = (await c.balance(d, address.toLowerCase(), n.nativeAsset)).amount.toString();
       } catch (e) {
         errors[d] = gatewayError(e).message;
       }
@@ -208,16 +240,16 @@ export async function overview(accountIndex: unknown, networkId?: string): Promi
   if (n.evmRpc) {
     try {
       if (BigInt(await rpcCall<string>(n.evmRpc, 'eth_chainId')) !== BigInt(n.evmChainId)) throw new Error('HYDORIA_CHAIN_ID_MISMATCH');
-      balances.evm = BigInt(await rpcCall<string>(n.evmRpc, 'eth_getBalance', [acc.address, 'latest'])).toString();
+      balances.evm = BigInt(await rpcCall<string>(n.evmRpc, 'eth_getBalance', [address, 'latest'])).toString();
     } catch (e) {
       const m = String((e as Error)?.message ?? e);
       errors.evm = /node role/i.test(m) ? tr('这个 EVM RPC 是验证者节点，不提供余额查询；请在网络配置里换成 follower 节点的 RPC') : m;
     }
   }
-  const tokens = !n.evmNetworkId ? [] : await networkById(n.evmNetworkId).then((net) => tokenBalances(net, acc.address))
+  const tokens = !n.evmNetworkId || address !== acc.address ? [] : await networkById(n.evmNetworkId).then((net) => tokenBalances(net, acc.address))
     .then((list) => list.map(({ address, symbol, decimals, balance }) => ({ address, symbol, decimals, balance }))).catch(() => []);
   const maxGas = await gasPolicy(c).then(p => (p.pricePerUnit * MAX_NATIVE_UNITS).toString()).catch(() => undefined);
-  return { maxGas, mode, network: n, address: acc.address, height: head.height, timeMs: head.timeMs, balances, errors, tokens };
+  return { maxGas, mode, joint, network: n, address, height: head.height, timeMs: head.timeMs, balances, errors, tokens };
 }
 
 // ---------------------------------------------------------------------------
@@ -237,9 +269,11 @@ export interface HydoriaProposal {
   note?: string;
   /** 不给时用当前选中的网络 */
   networkId?: string;
+  /** 操作子账户（主账户签名）或多签账户（发起联合签名） */
+  sub?: HydoriaTarget;
 }
 
-async function freshNonce(c: LaneGatewayClientV3, signerAddr: string): Promise<bigint> {
+export async function freshNonce(c: LaneGatewayClientV3, signerAddr: string): Promise<bigint> {
   const r = await c.read('native', nativeSignerNoncesKeyV1(signerAddr));
   const used = r.value ? decodeNativeSignerNoncesV1(r.value) : [];
   const last = used.reduce((m, x) => (x > m ? x : m), 0n);
@@ -247,6 +281,8 @@ async function freshNonce(c: LaneGatewayClientV3, signerAddr: string): Promise<b
 }
 
 export function proposeHydoria(p: HydoriaProposal): Promise<{ planId: string; done: Promise<string> }> {
+  // 子账户没有私钥，不能发普通 EVM 交易
+  if (p.sub !== undefined && (p.fromDomain === 'evm' || p.domain === 'evm')) return Promise.reject(new Error('HYDORIA_BAD_DOMAIN'));
   if (p.fromDomain === 'evm') return evmReturn(p);
   return withPendingSlot(p.source, () => buildPlan(p));
 }
@@ -295,21 +331,25 @@ async function buildPlan(p: HydoriaProposal): Promise<{ planId: string; done: Pr
   if (amount <= 0n) throw new Error('AMOUNT_ZERO');
   const domain = await verifiedDomain(n);
   const c = client(n);
-  const account = acc.address.toLowerCase();
+  const owner = acc.address.toLowerCase();
+  const account = subAddress(owner, p.sub) ?? owner;
+  const signerAddr = typeof p.sub === 'string' ? account : owner;
+  const joint = await isJoint(c, signerAddr, p.sub);
+  const subAccount = subLink(account, signerAddr);
   if (p.fromDomain !== undefined && p.fromDomain !== 'native') {
     if (p.op !== 'move' || (p.fromDomain !== 'spot' && p.fromDomain !== 'perp') || p.domain || p.to) throw new Error('HYDORIA_BAD_DOMAIN');
-    const [nonce, bal] = await Promise.all([freshNonce(c, account), c.balance(p.fromDomain, account, n.nativeAsset)]);
+    const [nonce, bal] = await Promise.all([freshNonce(c, signerAddr), c.balance(p.fromDomain, account, n.nativeAsset)]);
     if (bal.amount < amount) throw new Error('INSUFFICIENT_BALANCE');
     const returnMove = { from: p.fromDomain, amount: amount.toString(), asset: n.nativeAsset, evmChainId: n.evmChainId };
-    return createPlan(born, { n, acc, prepared: prepareReturn(returnMove, domain, account, nonce), returnMove,
-      source: p.source, mode: 'submit', balanceBefore: bal.amount.toString() });
+    const x = { n, prepared: prepareReturn(returnMove, domain, account, nonce, subAccount), returnMove, source: p.source, balanceBefore: bal.amount.toString() };
+    return joint ? startCosign(born, x) : createPlan(born, { ...x, acc, mode: 'submit' });
   }
   let prepared: PreparedNativeIntentV2;
   let balanceBefore: string | undefined;
   try {
     const [rev, nonce, bal, policy] = await Promise.all([
       c.read('native', nativeLedgerRevisionKeyV1(account, 'native')),
-      freshNonce(c, account),
+      freshNonce(c, signerAddr),
       c.balance('native', account, n.nativeAsset),
       gasPolicy(c),
     ]);
@@ -317,7 +357,7 @@ async function buildPlan(p: HydoriaProposal): Promise<{ planId: string; done: Pr
     balanceBefore = bal.amount.toString();
     if (bal.amount < amount) throw new Error('HYDORIA_INSUFFICIENT_FUNDS');
     const ledgerRevision = rev.value ? decodeNativeLedgerRevisionV1(rev.value) : 0n;
-    const base = { domain, account, nonce, ledgerRevision, preconditions, fundsDomain: 'native' as const };
+    const base = { domain, account, subAccount, nonce, ledgerRevision, preconditions, fundsDomain: 'native' as const };
     if (p.op === 'transfer') {
       if (!isEvmAddress(p.to)) throw new Error('BAD_ADDRESS');
       const recipient = String(p.to).toLowerCase();
@@ -335,26 +375,164 @@ async function buildPlan(p: HydoriaProposal): Promise<{ planId: string; done: Pr
     throw e instanceof LaneGatewayErrorV3 || /fetch/i.test(String((e as Error)?.message)) ? gatewayError(e) : e;
   }
 
+  if (joint) return startCosign(born, { n, prepared, source: p.source, note: p.note, balanceBefore });
   return createPlan(born, { n, acc, prepared, source: p.source, note: p.note, mode: 'submit', balanceBefore });
+}
+
+// ---------------------------------------------------------------------------
+// 账户管理：子账户与代理
+// ---------------------------------------------------------------------------
+
+/** 代理槽位关闭后要等 3 天才能再用（节点 AGENT_RETENTION_MS_V1）；多留 10 分钟避开链上时间误差。 */
+const SLOT_REST_MS = 3n * 86_400_000n + 600_000n;
+
+export interface HydoriaSub { index: number; name: string; address: string }
+export interface HydoriaAgent { slot: number; name: string; address: string | null; approvedMs: number; expiresMs: number; state: 'live' | 'expired' | 'revoked' }
+
+export async function ownerContext(accountIndex: unknown, networkId?: string) {
+  const n = await networkFor(networkId);
+  if (!n) throw new Error('HYDORIA_NO_NETWORK');
+  const acc = (await accounts()).find((a) => a.index === Number(accountIndex));
+  if (!acc) throw new Error('UNKNOWN_ACCOUNT');
+  return { n, acc, c: client(n), domain: await verifiedDomain(n) };
+}
+
+export async function accountView(c: LaneGatewayClientV3, address: string) {
+  const { value } = await c.read('native', nativeAccountViewKeyV1(address)).catch((e) => { throw gatewayError(e); });
+  if (!value) throw new Error('HYDORIA_ACCOUNT_VIEW');
+  return decodeNativeAccountViewV1(value);
+}
+
+/** 主账户在链上开立的子账户。 */
+export async function subAccounts(accountIndex: unknown, networkId?: string): Promise<HydoriaSub[]> {
+  const { acc, c } = await ownerContext(accountIndex, networkId);
+  const master = acc.address.toLowerCase();
+  const view = await accountView(c, master);
+  return Promise.all(view.subAccounts.map(async (index) => {
+    const address = subAccountAddressV1(master, index);
+    const { sub } = await accountView(c, address);
+    if (sub?.master !== master || sub.index !== index) throw new Error('HYDORIA_ACCOUNT_VIEW');
+    return { index, name: sub.name, address };
+  }));
+}
+
+/** 账户（或它的子账户）的代理，以及下一个可用槽位。 */
+export async function agents(accountIndex: unknown, networkId?: string, sub?: unknown): Promise<{ agents: HydoriaAgent[]; freeSlot: number | null }> {
+  const { n, acc, c } = await ownerContext(accountIndex, networkId);
+  const account = subAddress(acc.address, sub) ?? acc.address.toLowerCase();
+  const [view, rules, head] = await Promise.all([accountView(c, account), c.read('native', NATIVE_INTENT_RULES_KEY_V2), c.head()]).catch((e) => { throw gatewayError(e); });
+  if (!rules.value) throw new Error('HYDORIA_ACCOUNT_VIEW');
+  const max = decodeNativeIntentRulesV2(rules.value).maximumAgents;
+  const now = BigInt(head.timeMs);
+  const found: HydoriaAgent[] = [];
+  let freeSlot: number | null = null;
+  const waiting = (await pendingOps(n.id, account)).flatMap((o) => o.kind === 'approve-agent' ? [o.slot] : []);
+  // agents 计数包含已关闭的槽位，读满这个数就不必再读
+  for (let from = 0; from < max && (found.length < view.agents || freeSlot === null); from += 8) {
+    const slots = Array.from({ length: Math.min(8, max - from) }, (_, i) => from + i);
+    const rows = await Promise.all(slots.map((slot) => c.read('native', nativeAgentSlotKeyV1(account, slot)))).catch((e) => { throw gatewayError(e); });
+    rows.forEach(({ value }, i) => {
+      const slot = slots[i]!;
+      const row = value ? decodeNativeAgentSlotV1(value) : null;
+      if (!row || row.account !== account || row.slot !== slot) throw new Error('HYDORIA_ACCOUNT_VIEW');
+      const a = row.agent;
+      if (!a) {
+        if (!waiting.includes(slot)) freeSlot ??= slot;
+        return;
+      }
+      const closed = a.revokedMs || a.expiresMs;
+      const live = nativeAgentLiveV1(a, now);
+      if (!live && !waiting.includes(slot) && now >= closed + SLOT_REST_MS) freeSlot ??= slot;
+      found.push({ slot, name: a.name, address: schemeKeyAddressV1(a.key), approvedMs: Number(a.approvedMs), expiresMs: Number(a.expiresMs), state: live ? 'live' : a.revokedMs ? 'revoked' : 'expired' });
+    });
+  }
+  return { agents: found, freeSlot };
+}
+
+export type HydoriaManage =
+  | { kind: 'set-sub-account'; index?: number; name: string }
+  | { kind: 'approve-agent'; slot: number; name: string; key: string; expiresMs: string; possession: string }
+  | { kind: 'revoke-agent'; slot: number }
+  | { kind: 'revoke-all-agents' };
+
+/** 账户管理操作 → 可信确认窗口。由完整钱包页面（lib/messages.ts）或 AI 工具（tools.ts）发起。 */
+export function proposeManage(x: { accountIndex: number; networkId?: string; sub?: unknown; op: HydoriaManage; source?: RequestSource; note?: string }): Promise<{ planId: string; done: Promise<string> }> {
+  const born = walletEpoch();
+  const source: RequestSource = x.source ?? { kind: 'wallet-ui', origin: 'extension' };
+  return withPendingSlot(source, async () => {
+    const { n, acc, c, domain } = await ownerContext(x.accountIndex, x.networkId);
+    const owner = acc.address.toLowerCase();
+    const account = subAddress(owner, x.sub) ?? owner;
+    const signerAddr = typeof x.sub === 'string' ? account : owner;
+    const joint = await isJoint(c, signerAddr, x.sub);
+    const op = x.op;
+    let control: Parameters<typeof prepareNativeAccountControlV1>[1];
+    if (op.kind === 'set-sub-account') {
+      const used = (await accountView(c, signerAddr)).subAccounts;
+      const waiting = (await pendingOps(n.id, account)).flatMap((o) => o.kind === 'set-sub-account' ? [o.index] : []);
+      const index = op.index ?? Array.from({ length: MAX_SUBS }, (_, i) => i).find((i) => !used.includes(i) && !waiting.includes(i));
+      if (index === undefined) throw new Error('HYDORIA_SUBS_FULL');
+      if (op.index !== undefined && !used.includes(op.index)) throw new Error('HYDORIA_BAD_SUB');
+      control = { kind: 'set_sub_account', index, name: checkName(op.name) };
+    } else if (op.kind === 'approve-agent') {
+      control = { kind: 'approve_agent', approval: { slot: op.slot, name: checkName(op.name), key: { scheme: 'secp256k1', key: op.key }, expiresMs: BigInt(op.expiresMs) }, possession: op.possession };
+    } else if (op.kind === 'revoke-agent') control = { kind: 'revoke_agent', slot: op.slot };
+    else if (op.kind === 'revoke-all-agents') control = { kind: 'revoke_all_agents' };
+    else throw new Error('HYDORIA_UNSUPPORTED_INTENT');
+    const [nonce, bal, policy] = await Promise.all([freshNonce(c, signerAddr), c.balance('native', account, n.nativeAsset), gasPolicy(c)]).catch((e) => { throw gatewayError(e); });
+    const prepared = prepareNativeAccountControlV1({ domain, account, subAccount: subLink(account, signerAddr), nonce,
+      preconditions: { gas: { policyRevision: policy.revision, maximumUnits: MAX_NATIVE_UNITS } } }, control);
+    const y = { n, prepared, source, note: x.note, balanceBefore: bal.amount.toString() };
+    return joint ? startCosign(born, y) : createPlan(born, { ...y, acc, mode: 'submit' });
+  });
+}
+
+/** 链上名称最长 32 字节 UTF-8。 */
+function checkName(name: unknown): string {
+  const s = String(name ?? '').trim();
+  if (!s || new TextEncoder().encode(s).length > 32 || /[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/.test(s)) throw new Error('HYDORIA_BAD_NAME');
+  return s;
 }
 
 /**
  * 由已准备好的意图生成确认计划。独立核对：钱包自己的 EIP-712 实现算出的摘要必须等于 SDK 的 signingDigest；
  * 解码结果必须是白名单内的操作、账户与签名者一致。
  */
-async function createPlan(born: number, x: { returnMove?: ReturnMove; n: HydoriaNetwork; acc: { index: number; address: string }; prepared: PreparedNativeIntentV2; source: RequestSource; note?: string; mode: 'submit' | 'sign'; balanceBefore?: string }): Promise<{ planId: string; done: Promise<string> }> {
+export async function createPlan(born: number, x: { returnMove?: ReturnMove; n: HydoriaNetwork; acc: { index: number; address: string }; prepared: PreparedNativeIntentV2; source: RequestSource; note?: string; mode: 'submit' | 'sign' | 'cosign'; balanceBefore?: string }): Promise<{ planId: string; done: Promise<string> }> {
   checkWallet(born);
   const { n, acc, prepared, balanceBefore } = x;
-  await requireOwner(n, acc.address);
-  const account = acc.address.toLowerCase();
-  const core = await loadCore();
-  const typed = JSON.stringify(nativeIntentTypedDataV2(prepared));
-  const info = JSON.parse(core.eip712_info(typed));
-  if (String(info.signingHash).replace(/^0x/, '') !== prepared.signingDigest) throw new Error('HYDORIA_DIGEST_MISMATCH');
+  const owner = acc.address.toLowerCase();
+  const { account } = prepared;
+  const cosign = x.mode === 'cosign';
+  if (cosign) checkMember(await accountView(client(n), prepared.signer), owner);
+  else await requireOwner(n, owner, account === owner ? undefined : account);
   const decoded = decodeIntent(prepared.canonicalIntent, x.returnMove);
   const gasPrice = await checkBudget(n, decoded, balanceBefore);
-  if (decoded.account !== account || decoded.signer !== account || decoded.requestId !== prepared.requestId) throw new Error('HYDORIA_DIGEST_MISMATCH');
+  if (decoded.account !== account || decoded.signer !== (cosign ? prepared.signer : owner) || decoded.requestId !== prepared.requestId) throw new Error('HYDORIA_DIGEST_MISMATCH');
   if (decoded.chainDomain !== n.chainDomain) throw new Error('HYDORIA_PIN_MISMATCH');
+  // 改名和开立在链上是同一种操作，确认窗口要分清
+  let subName: string | undefined;
+  if (decoded.op.kind === 'set-sub-account') {
+    const { index } = decoded.op;
+    if ((await accountView(client(n), account)).subAccounts.includes(index)) subName = (await accountView(client(n), subAccountAddressV1(account, index))).sub?.name;
+  }
+  return stage(born, { ...x, subName, gasPrice, typed: JSON.stringify(nativeIntentTypedDataV2(prepared)), canonicalIntent: prepared.canonicalIntent, requestId: prepared.requestId, signingDigest: prepared.signingDigest });
+}
+
+/** 新成员同意加入多签：签 AcceptPolicy，签名存入待签请求。 */
+export async function createPolicyPlan(born: number, x: { n: HydoriaNetwork; acc: { index: number; address: string }; policy: MultisigPolicy; source: RequestSource }) {
+  const { signingDigest, typedData } = policyAcceptance(x.n, x.policy);
+  return stage(born, { ...x, mode: 'cosign', typed: JSON.stringify(typedData), canonicalIntent: '', requestId: signingDigest, signingDigest });
+}
+
+export const policyAcceptance = (n: Pick<HydoriaNetwork, 'evmChainId' | 'chainDomain'>, p: MultisigPolicy) =>
+  preparePolicyAcceptanceV2({ domain: { evmChainId: BigInt(n.evmChainId), chainDomain: n.chainDomain }, account: p.account, nonce: BigInt(p.nonce) }, BigInt(p.revision), { threshold: p.threshold, members: p.members });
+
+async function stage(born: number, x: { n: HydoriaNetwork; acc: { index: number; address: string }; source: RequestSource; note?: string; mode: 'submit' | 'sign' | 'cosign'; typed: string; canonicalIntent: string; requestId: string; signingDigest: string; policy?: MultisigPolicy; subName?: string; returnMove?: ReturnMove; gasPrice?: string; balanceBefore?: string }): Promise<{ planId: string; done: Promise<string> }> {
+  const { n, acc, typed } = x;
+  const core = await loadCore();
+  const info = JSON.parse(core.eip712_info(typed));
+  if (String(info.signingHash).replace(/^0x/, '') !== x.signingDigest) throw new Error('HYDORIA_DIGEST_MISMATCH');
 
   const planId = crypto.randomUUID();
   const expiresAt = nowSec() + PLAN_TTL_SEC;
@@ -381,16 +559,18 @@ async function createPlan(born: number, x: { returnMove?: ReturnMove; n: Hydoria
     payload,
     hydoria: {
       networkId: n.id,
-      gasPrice,
+      gasPrice: x.gasPrice,
       returnMove: x.returnMove,
+      policy: x.policy,
+      subName: x.subName,
       networkName: n.name,
       gateway: n.gateway,
-      canonicalIntent: prepared.canonicalIntent,
-      requestId: prepared.requestId,
-      signingDigest: prepared.signingDigest,
+      canonicalIntent: x.canonicalIntent,
+      requestId: x.requestId,
+      signingDigest: x.signingDigest,
       evmChainId: n.evmChainId,
       chainDomain: n.chainDomain,
-      balanceBefore,
+      balanceBefore: x.balanceBefore,
       mode: x.mode,
     },
   };
@@ -410,6 +590,8 @@ export function proposeDappIntent(x: { canonicalIntent: unknown; allowed: string
     const hex = String(x.canonicalIntent ?? '').toLowerCase().replace(/^0x/, '');
     if (!/^([0-9a-f]{2})+$/.test(hex) || hex.length > MAX_INTENT_HEX) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
     const d = decodeIntent(hex);
+    // 网站不能发起账户管理
+    if (!isFundsOp(d.op)) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
     const n = (await networks()).find((k) => k.chainDomain === d.chainDomain);
     if (!n) throw new Error('HYDORIA_UNKNOWN_NETWORK');
     if (!x.allowed.some((a) => a.toLowerCase() === d.account) || d.signer !== d.account) throw new Error('UNAUTHORIZED_ACCOUNT');
@@ -417,10 +599,7 @@ export function proposeDappIntent(x: { canonicalIntent: unknown; allowed: string
     if (!acc) throw new Error('UNAUTHORIZED_ACCOUNT');
     const domain = await verifiedDomain(n);
     if (d.op.kind === 'ledger-transfer' && d.op.asset !== n.nativeAsset) throw new Error('HYDORIA_UNSUPPORTED_INTENT');
-    const intent = hexToBytes(hex);
-    const inspected = { account: d.account, signer: d.signer, nonce: BigInt(d.nonce), module: d.module, action: d.action };
-    const digest = actionDigestV1(domain, { ...inspected, payload: intent });
-    const prepared: PreparedNativeIntentV2 = { canonicalIntent: hex, requestId: d.requestId, signingDigest: bytesToHex(digest), domain, ...inspected };
+    const prepared = preparedFrom(d, hex, domain);
     let balanceBefore: string | undefined;
     try {
       balanceBefore = (await client(n).balance('native', d.account, n.nativeAsset)).amount.toString();
@@ -431,8 +610,14 @@ export function proposeDappIntent(x: { canonicalIntent: unknown; allowed: string
   });
 }
 
-const MAX_INTENT_HEX = 2 * 4096;
-const bytesToHex = (b: Uint8Array) => Array.from(b, (v) => v.toString(16).padStart(2, '0')).join('');
+/** 由收到的意图原文重建待签材料（请求 ID、摘要）。 */
+export function preparedFrom(d: ReturnType<typeof decodeIntent>, canonicalIntent: string, domain: SigningDomainV1): PreparedNativeIntentV2 {
+  const h = { account: d.account, signer: d.signer, nonce: BigInt(d.nonce), module: d.module, action: d.action };
+  return { canonicalIntent, requestId: d.requestId, signingDigest: bytesToHex(actionDigestV1(domain, { ...h, payload: hexToBytes(canonicalIntent) })), domain, ...h };
+}
+
+export const MAX_INTENT_HEX = 2 * 4096;
+export const bytesToHex = (b: Uint8Array) => Array.from(b, (v) => v.toString(16).padStart(2, '0')).join('');
 
 /** 网站可读取的网络信息（链身份与网关，都是公开信息）。 */
 export async function dappNetworkInfo() {
@@ -442,10 +627,18 @@ export async function dappNetworkInfo() {
 }
 
 export function summarize(p: HydoriaPlan): string {
+  if (p.hydoria.policy) return policyText(p.hydoria.policy);
   return operationText(decodeIntent(p.hydoria.canonicalIntent, p.hydoria.returnMove).op);
 }
 
-function operationText(op: import('../lib/hydoria').HydoriaOp) {
+export const policyText = (p: MultisigPolicy) => tr('同意成为 {account} 的多签成员', { account: p.account });
+
+export function operationText(op: import('../lib/hydoria').HydoriaOp) {
+  if (op.kind === 'set-sub-account') return tr('子账户 {index} 命名为“{name}”', { index: op.index, name: op.name });
+  if (op.kind === 'approve-agent') return tr('授权代理“{name}”（槽位 {slot}）', { name: op.name, slot: op.slot });
+  if (op.kind === 'revoke-agent') return tr('撤销代理（槽位 {slot}）', { slot: op.slot });
+  if (op.kind === 'revoke-all-agents') return tr('撤销全部代理');
+  if (op.kind === 'set-multisig') return tr('设为 {m}/{n} 多签', { m: op.threshold, n: op.members.length });
   const amt = `${formatUnits(BigInt(op.amount), HYDO_DECIMALS)} HYDO`;
   if (op.kind === 'ledger-transfer') return tr('转账 {amt} → {recipient}', { amt, recipient: op.recipient });
   if (op.kind === 'return') return `${amt} ${DOMAIN_LABEL[op.from]} → Native`;
@@ -456,63 +649,38 @@ function operationText(op: import('../lib/hydoria').HydoriaOp) {
 // 批准：签名 → 组装 NUP7 → 提交 → 跟踪状态
 // ---------------------------------------------------------------------------
 
-const hexToBytes = (h: string) => new Uint8Array((h.replace(/^0x/, '').match(/../g) ?? []).map((x) => parseInt(x, 16)));
+export const hexToBytes = (h: string) => new Uint8Array((h.replace(/^0x/, '').match(/../g) ?? []).map((x) => parseInt(x, 16)));
 
 export async function approveHydoria(p: HydoriaPlan, proofJson: unknown): Promise<{ actionId: string; result?: string }> {
   const network = await networkFor(p.hydoria.networkId);
   if (!network || network.gateway !== p.hydoria.gateway || network.chainDomain !== p.hydoria.chainDomain || network.evmChainId !== p.hydoria.evmChainId) throw new Error('HYDORIA_PIN_MISMATCH');
   await verifiedDomain(network);
-  await requireOwner(network, p.from);
+  if (p.hydoria.policy) {
+    if (policyAcceptance(network, p.hydoria.policy).signingDigest !== p.hydoria.signingDigest) throw new Error('HYDORIA_DIGEST_MISMATCH');
+    return cosignPlan(p, proofJson);
+  }
   const move = p.hydoria.returnMove;
   const d = decodeIntent(p.hydoria.canonicalIntent, move);
-  if (move && (move.asset !== network.nativeAsset || move.evmChainId !== network.evmChainId || p.hydoria.mode !== 'submit')) throw new Error('HYDORIA_PIN_MISMATCH');
+  const cosign = p.hydoria.mode === 'cosign';
+  if (cosign) checkMember(await accountView(client(network), d.signer), p.from.toLowerCase());
+  else if (d.signer !== p.from.toLowerCase()) throw new Error('HYDORIA_DIGEST_MISMATCH');
+  else await requireOwner(network, d.signer, d.sub ? d.account : undefined);
+  if (move && (move.asset !== network.nativeAsset || move.evmChainId !== network.evmChainId || p.hydoria.mode === 'sign')) throw new Error('HYDORIA_PIN_MISMATCH');
   if (!move) {
     const balance = await client(network).balance('native', d.account, network.nativeAsset);
     if (await checkBudget(network, d, balance.amount.toString()) !== p.hydoria.gasPrice) throw new Error('HYDORIA_GAS_POLICY');
   }
-  const approval = { planId: p.planId, planRevision: p.revision, planDigest: p.digest, chainId: p.chainId, maxFeeWei: '0', expiresAt: p.expiresAt, proof: proofJson };
-  const plan = { planId: p.planId, revision: p.revision, chainId: p.chainId, accountIndex: p.accountIndex, expiresAt: p.expiresAt, policyVersion: p.policyVersion, kind: 'typedDataV4', payload: p.payload };
-  const r = await signer<{ signature: string; authRecord: string }>({ op: 'signMessage', plan, approval, now: nowSec() });
-  if (r.authRecord) await kvSet(KV.authenticator, r.authRecord);
-  const prepared: PreparedNativeIntentV2 = {
-    canonicalIntent: p.hydoria.canonicalIntent,
-    requestId: p.hydoria.requestId,
-    signingDigest: p.hydoria.signingDigest,
-    domain: { evmChainId: BigInt(p.hydoria.evmChainId), chainDomain: p.hydoria.chainDomain },
-    account: d.account,
-    signer: d.signer,
-    nonce: BigInt(d.nonce),
-    module: d.module,
-    action: d.action,
-  };
+  if (cosign) return cosignPlan(p, proofJson);
+  const r = await signTyped(p, proofJson);
+  const prepared = preparedFrom(d, p.hydoria.canonicalIntent, { evmChainId: BigInt(p.hydoria.evmChainId), chainDomain: p.hydoria.chainDomain });
+  if (prepared.signingDigest !== p.hydoria.signingDigest) throw new Error('HYDORIA_DIGEST_MISMATCH');
   // SDK 从签名恢复公钥并转成低 s；组装时再次核对签名者 = 意图头里的签名者
   const proof = walletProofFromSignatureV1(hexToBytes(p.hydoria.signingDigest), r.signature);
-  const key = { kind: 'key' as const, proof };
-  const signed = move
-    ? (move.from === 'spot' ? assembleSpotOwnerFrameV1 : assemblePerpLanePolicyV2)(
-        prepareReturn(move, prepared.domain, d.account, BigInt(d.nonce)), key)
-    : assembleSignedNativeIntentV2(prepared, key);
-  const canonicalFrame = 'canonicalTransaction' in signed ? signed.canonicalTransaction : signed.canonicalFrame;
-  const frame = hexToBytes(canonicalFrame);
-  const action: HydoriaAction = {
-    planId: p.planId,
-    requestId: d.requestId,
-    lane: move?.from,
-    chainDomain: network.chainDomain,
-    actionId: laneActionIdV3(frame),
-    networkId: p.hydoria.networkId,
-    account: d.account,
-    frame: canonicalFrame,
-    operation: d.op,
-    summary: summarize(p),
-    state: 'pending',
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-  };
+  const action = signedAction(network, d, prepared, move, { kind: 'key', proof }, p.planId);
   if (p.hydoria.mode === 'sign') {
     await finishPlan(p, 'approved');
     await audit(sourceKey(p.requestedBy), 'hydoriaSign', `${p.planId} ${action.actionId}`).catch(() => {});
-    return { actionId: action.actionId, result: JSON.stringify({ requestId: signed.requestId, actionId: action.actionId, signature: r.signature, canonicalFrame }) };
+    return { actionId: action.actionId, result: JSON.stringify({ requestId: d.requestId, actionId: action.actionId, signature: r.signature, canonicalFrame: action.frame }) };
   }
   // 提交前先持久化已签帧：回复丢失后可以原样重发
   await saveAction(action, false, p);
@@ -520,7 +688,66 @@ export async function approveHydoria(p: HydoriaPlan, proofJson: unknown): Promis
   return { actionId: action.actionId };
 }
 
-async function actions(): Promise<HydoriaAction[]> {
+async function signTyped(p: HydoriaPlan, proofJson: unknown) {
+  const approval = { planId: p.planId, planRevision: p.revision, planDigest: p.digest, chainId: p.chainId, maxFeeWei: '0', expiresAt: p.expiresAt, proof: proofJson };
+  const plan = { planId: p.planId, revision: p.revision, chainId: p.chainId, accountIndex: p.accountIndex, expiresAt: p.expiresAt, policyVersion: p.policyVersion, kind: 'typedDataV4', payload: p.payload };
+  const r = await signer<{ signature: string; authRecord: string }>({ op: 'signMessage', plan, approval, now: nowSec() });
+  if (r.authRecord) await kvSet(KV.authenticator, r.authRecord);
+  return r;
+}
+
+/** 多签成员签名：只把签名存入待签请求，不提交。 */
+async function cosignPlan(p: HydoriaPlan, proofJson: unknown): Promise<{ actionId: string }> {
+  const r = await signTyped(p, proofJson);
+  const proof = bytesToHex(encodeKeyProofV1(walletProofFromSignatureV1(hexToBytes(p.hydoria.signingDigest), r.signature)));
+  await finishPlan(p, 'approved', { key: KV.hydoriaCosigns, apply: (rows) => {
+    const { signingDigest: id, networkId, chainDomain, policy, canonicalIntent: intent, returnMove: move } = p.hydoria;
+    const all = (rows as CosignRequest[] | undefined) ?? [];
+    const row = all.find((x) => x.id === id);
+    if (row) {
+      if (!row.proofs.includes(proof)) row.proofs.push(proof);
+      return all;
+    }
+    if (policy) throw new Error('HYDORIA_COSIGN_GONE');
+    // 发起人的第一个签名：建立请求。更改成员的请求取代它用掉的那份同意（两者序号相同）
+    const d = decodeIntent(intent, move);
+    return [{ id, networkId, chainDomain, account: d.account, intent, move: move && { from: move.from, amount: move.amount }, proofs: [proof] },
+      ...all.filter((x) => !(x.networkId === networkId && x.account === d.account && x.policy?.nonce === d.nonce))];
+  } });
+  chrome.runtime.sendMessage({ type: 'event', event: 'hydoria' }).catch(() => {});
+  return { actionId: p.hydoria.requestId };
+}
+
+export function signedAction(network: HydoriaNetwork, d: ReturnType<typeof decodeIntent>, prepared: PreparedNativeIntentV2, move: ReturnMove | undefined, proof: NativeProofV1, planId: string): HydoriaAction {
+  const owner = move && prepareReturn(move, prepared.domain, d.account, BigInt(d.nonce), d.sub);
+  let frame: string;
+  if (proof.kind === 'multisig' && d.sub) frame = assembleJointFrame(owner ?? prepared, proof.proofs);
+  else if (owner) frame = (move.from === 'spot' ? assembleSpotOwnerFrameV1 : assemblePerpLanePolicyV2)(owner, proof).canonicalTransaction;
+  else frame = assembleSignedNativeIntentV2(prepared, proof).canonicalFrame;
+  return {
+    planId,
+    requestId: d.requestId,
+    lane: move?.from,
+    chainDomain: network.chainDomain,
+    actionId: laneActionIdV3(hexToBytes(frame)),
+    networkId: network.id,
+    account: d.account,
+    frame,
+    operation: d.op,
+    summary: operationText(d.op),
+    state: 'pending',
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+}
+
+/** 保存已签请求并提交（联合签名凑齐后使用，不再需要签名）。 */
+export async function submitAction(action: HydoriaAction) {
+  await saveAction(action);
+  void trackAction(action, true).catch(() => {});
+}
+
+export async function actions(): Promise<HydoriaAction[]> {
   return (await kvGet<HydoriaAction[]>(KV.hydoriaActions)) ?? [];
 }
 

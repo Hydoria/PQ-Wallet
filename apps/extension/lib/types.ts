@@ -178,8 +178,12 @@ export interface HydoriaPlan extends PlanBase {
     chainDomain: string;
     /** 后台读到的余额（atoms，显示用） */
     balanceBefore?: string;
-    /** submit：钱包签名并提交；sign：只签名，已签帧交还网站（DApp 的 hydoria_signNativeIntent） */
-    mode?: 'submit' | 'sign';
+    /** cosign：作为多签成员签名，签名存入待签请求；submit：钱包签名并提交；sign：只签名，已签帧交还网站（DApp 的 hydoria_signNativeIntent） */
+    mode?: 'submit' | 'sign' | 'cosign';
+    /** 新成员同意加入多签：此时没有 canonicalIntent，待签数据是 AcceptPolicy */
+    policy?: import('./hydoria').MultisigPolicy;
+    /** 给已有子账户改名时，它在链上现在的名字；开立时没有 */
+    subName?: string;
   };
 }
 
