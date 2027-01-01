@@ -617,6 +617,9 @@ const GENERAL: Record<string, string> = {
   '批准签名': 'Signature approved',
   '添加网络': 'Network added',
   // 网站连接
+  '上限 {gasLimit}，最高单价 {1} gwei': "Limit {gasLimit}, max price {1} gwei",
+  '请先勾选上方的提示': "Check the notices above first",
+  '请填写收款地址的最后 4 位': "Enter the last 4 characters of the recipient address",
   '预计资产变化': "Expected asset changes",
   '模拟没有发现资产变化': "The simulation found no asset changes",
   '未添加过的代币': "Token you have not added",

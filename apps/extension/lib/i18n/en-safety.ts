@@ -204,7 +204,7 @@ export const EN_SAFETY: Record<string, string> = {
   '目标合约': 'Target contract',
   '（新合约）': '(new contract)',
   '最高手续费': 'Maximum fee',
-  '（gas 上限 {gasLimit}，最高单价 {1} gwei）': '(gas limit {gasLimit}, max price {1} gwei)',
+  '详细信息': 'Details',
   '模拟': 'Simulation',
   '模拟通过': 'Simulation passed',
   '模拟失败': 'Simulation failed',
