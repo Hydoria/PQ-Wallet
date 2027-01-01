@@ -15,13 +15,14 @@ import { parseSignIn, signInMatchesOrigin } from '../../lib/siwe';
 import type { DappConnection, SimChanges, Simulation } from '../../lib/types';
 import * as dapp from '../../background/dapp';
 import { setSettings } from '../../background/settings';
+import { anyAccount, permitSpenders, txSpenders } from '../../background/spenders';
 
 const m = vi.hoisted(() => ({ proposeTx: vi.fn(), propose: vi.fn(), vaults: vi.fn(), rpcAny: vi.fn(), getChainId: vi.fn(), meta: vi.fn() }));
 vi.mock('../../background/plans', () => ({ proposeTx: m.proposeTx, proposeMessage: vi.fn(), cancelWaiter: vi.fn() }));
 vi.mock('../../background/safe', () => ({ vaults: m.vaults, propose: m.propose, findVault: vi.fn() }));
 vi.mock('../../background/hydoria', () => ({ dappNetworkInfo: vi.fn(), proposeDappIntent: vi.fn() }));
 vi.mock('../../background/token-meta', () => ({ readTokenMeta: m.meta }));
-vi.mock('../../lib/rpc', async (original) => ({ ...await original<object>(), rpcAny: m.rpcAny, getChainId: m.getChainId }));
+vi.mock('../../lib/rpc', async (original) => ({ ...await original<object>(), rpcAny: m.rpcAny, getCode: (net: unknown, a: string) => m.rpcAny(net, 'eth_getCode', [a]), getChainId: m.getChainId }));
 vi.mock('../../background/settings', async (original) => ({ ...await original<object>(), accounts: async () => [{ index: 0, address: '0x' + '11'.repeat(20), label: 'A' }, { index: 1, address: '0x' + '22'.repeat(20), label: 'B' }] }));
 
 const A = '0x' + '11'.repeat(20);
@@ -282,12 +283,12 @@ describe('登录消息核对', () => {
   ])('%s 对 %s：%s', (domain, at, ok) => {
     expect(signInMatchesOrigin(parseSignIn(text(domain))!, at)).toBe(ok);
   });
-  it('分级：域名不符阻止，账户不符或格式异常为高危，链不同为升高', () => {
+  it('分级：域名不符阻止，账户不符为高危，无法核对或链不同为升高', () => {
     expect(codes(text('site.invalid'))).toEqual([]);
     expect(codes(text('app.other.invalid'))).toEqual(['SIGN_IN_DOMAIN:blocked']);
     expect(codes(text('site.invalid', { a: B }))).toEqual(['SIGN_IN_ACCOUNT:high']);
     expect(codes(text('site.invalid', { c: '5' }))).toEqual(['SIGN_IN_CHAIN:elevated']);
-    expect(codes(` ${text('app.other.invalid')}`)).toEqual(['SIGN_IN_MALFORMED:high']);
+    expect(codes(` ${text('app.other.invalid')}`)).toEqual(['SIGN_IN_MALFORMED:elevated']);
     expect(codes('A'.repeat(4001))).toEqual(['LONG_MESSAGE:elevated']);
   });
 });
@@ -314,16 +315,20 @@ describe('模拟资产变化', () => {
     assessTx({ decoded: { chainId: 1, from: A, to: P, value: '0', data: '0x12345678', nonce: 0 } as never, expectedChainId: 1, toIsContract: true, expiresAt: 2, now: 1, externalSource: false,
       simulation: { status: 'ok', crossCheck: 'consistent', ...over, changes } as Simulation, addressCtx: { recipients: [], ownAccounts: [], history: [] } })
       .findings.find((f) => /UNDECODED|SIMULATED/.test(f.code))?.level;
-  it('只有收到认得的资产、没有授权、节点一致时才从高危降为升高', () => {
-    const got = (known?: boolean) => [{ token: T, amount: '5', known }] as SimChanges['tokens'];
-    expect(level({ ...none, native: '-1', tokens: got(true) })).toBe('elevated');
-    expect(level({ ...none, native: '3' })).toBe('elevated');
-    expect(level({ ...none, native: '-1', tokens: got() })).toBe('high');
-    expect(level({ ...none, native: '-1' })).toBe('high');
-    expect(level(none)).toBe('high');
-    expect(level(undefined)).toBe('high');
-    expect(level({ ...none, native: '3', approvals: [{ token: T, spender: P }] })).toBe('high');
-    expect(level({ ...none, native: '3' }, { crossCheck: 'inconsistent' })).toBe('high');
-    expect(level({ ...none, native: '3' }, { status: 'revert' })).toBe('high');
+  it('看不懂的调用按模拟结果说明，不标高危', () => {
+    const t = (amount: string) => [{ token: T, amount }] as SimChanges['tokens'];
+    for (const c of [{ ...none, native: '-1', tokens: t('5') }, { ...none, native: '-1' }, none, undefined, { ...none, approvals: [{ token: T, spender: P }] }]) expect(level(c)).toBe('elevated');
+  });
+  it('授权对象：撤销不算；普通账户和 EIP-7702 账户算，合约不算；查不到不提示', async () => {
+    const w = (x: string) => x.replace('0x', '').padStart(64, '0');
+    expect(txSpenders('0x095ea7b3' + w(P) + w('5'))).toEqual([P]);
+    expect(txSpenders('0x095ea7b3' + w(P) + w('0'))).toEqual([]);
+    expect(txSpenders('0x12345678', { ...none, approvals: [{ token: T, spender: P }] })).toEqual([P]);
+    expect(permitSpenders(JSON.stringify({ primaryType: 'Permit', message: { spender: P } }))).toEqual([P]);
+    expect(permitSpenders(JSON.stringify({ primaryType: 'Mail', message: { spender: P } }))).toEqual([]);
+    const check = (code: string) => { m.rpcAny.mockResolvedValueOnce(code); return anyAccount(chain(1), [P]); };
+    expect([await anyAccount(chain(1), []), await check('0x'), await check('0xef0100' + 'ab'.repeat(20)), await check('0x6001')]).toEqual([undefined, true, true, undefined]);
+    m.rpcAny.mockRejectedValueOnce(new Error('down'));
+    expect(await anyAccount(chain(1), [P])).toBeUndefined();
   });
 });

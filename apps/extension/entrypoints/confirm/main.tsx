@@ -450,6 +450,7 @@ async function buildViewBase(plan: Plan, accounts: Account[], networks: Network[
       decoded: tx,
       expectedChainId: network?.chainId ?? -1,
       toIsContract: null,
+      spenderIsAccount: plan.spenderIsAccount,
       simulation: plan.simulation,
       addressCtx: ctx,
       expiresAt: plan.expiresAt,
@@ -464,7 +465,7 @@ async function buildViewBase(plan: Plan, accounts: Account[], networks: Network[
     try {
       const info = JSON.parse(core.eip712_info(text)) as TypedDataInfo;
       const json = JSON.parse(text);
-      findings.push(...assessTypedData(info, json, network?.chainId ?? -1, ctx));
+      findings.push(...assessTypedData(info, json, network?.chainId ?? -1, ctx, plan.spenderIsAccount));
       findings.push(...longMessage(typedText(json)));
       v.typed = { info, json };
     } catch (e) {

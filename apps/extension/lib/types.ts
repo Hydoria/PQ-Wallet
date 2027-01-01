@@ -91,6 +91,8 @@ export interface PlanBase {
   createdAt: number;
   status: 'awaiting' | 'approved' | 'rejected' | 'expired';
   simulation?: Simulation;
+  /** 授权对象里有普通账户（不是合约） */
+  spenderIsAccount?: boolean;
 }
 
 export interface TxPlan extends PlanBase {

@@ -65,18 +65,18 @@ describe('风险引擎', () => {
     expect(assessTx({ ...base, decoded: tx({ chainId: 10 }) }).level).toBe('blocked');
     expect(assessTx({ ...base, now: 3000, decoded: tx() }).level).toBe('blocked');
   });
-  it('无限授权高风险，撤销授权标准级', () => {
-    expect(assessTx({ ...base, toIsContract: true, decoded: tx({ to: B, value: '0', data: encodeApprove(A, MAX_UINT256) }) }).level).toBe('high');
+  it('无限授权为升高级，撤销授权标准级', () => {
+    expect(assessTx({ ...base, toIsContract: true, decoded: tx({ to: B, value: '0', data: encodeApprove(A, MAX_UINT256) }) }).level).toBe('elevated');
     expect(assessTx({ ...base, toIsContract: true, decoded: tx({ to: B, value: '0', data: encodeApprove(A, 0n) }) }).findings.map((f) => f.code)).toContain('REVOKE_ALLOWANCE');
   });
-  it('无法解码的调用为高风险', () => {
-    expect(assessTx({ ...base, toIsContract: true, decoded: tx({ data: '0x12345678' }) }).level).toBe('high');
+  it('看不懂的调用为升高级，不当成有问题', () => {
+    expect(assessTx({ ...base, toIsContract: true, decoded: tx({ data: '0x12345678' }) }).level).toBe('elevated');
   });
   it('旧时间锁额度模块的调用不再解码（已移除额度），按无法解码处理', () => {
     const w = (x: string) => x.replace(/^0x/, '').toLowerCase().padStart(64, '0');
     const data = '0x88663a75' + w(B) + w('0x0') + w(A) + w('0x1');
     expect(decodeCall(data).kind).toBe('unknown');
-    expect(assessTx({ ...base, toIsContract: true, decoded: tx({ to: B, value: '0', data }) }).level).toBe('high');
+    expect(assessTx({ ...base, toIsContract: true, decoded: tx({ to: B, value: '0', data }) }).level).toBe('elevated');
   });
   it('内置保险箱工厂的部署调用：认出并按标准级；附带转账或初始化不干净为高风险', () => {
     const adapter = { kind: 'adapter', ecdsa: A, blobLen: 100 } as const;
@@ -92,17 +92,20 @@ describe('风险引擎', () => {
     expect(assessTx({ ...base, vaultDeploy: create, vaultKnown: false, decoded: tx({ to: B, value: '0', data: '0x1688f0b9' }) }).findings.map((f) => f.code)).toContain('VAULT_CREATE_UNKNOWN');
     expect(assessTx({ ...base, externalSource: true, vaultDeploy: create, vaultKnown: true, decoded: tx({ to: B, value: '0', data: '0x1688f0b9' }) }).level).toBe('high');
     // 不是内置工厂：仍按无法解码
-    expect(assessTx({ ...base, vaultDeploy: null, decoded: tx({ to: B, value: '0', data: '0xe97fac05' }) }).level).toBe('high');
+    expect(assessTx({ ...base, vaultDeploy: null, decoded: tx({ to: B, value: '0', data: '0xe97fac05' }) }).level).toBe('elevated');
   });
   it('余额不足提示', () => {
     expect(assessTx({ ...base, nativeBalance: 10n, decoded: tx() }).findings.map((f) => f.code)).toContain('INSUFFICIENT_BALANCE');
   });
-  it('盲签名与 Permit 为高风险', () => {
-    expect(assessPersonal('0x' + 'ff'.repeat(32)).findings[0]!.level).toBe('high');
+  it('盲签名与 Permit 为升高级；授权给普通账户才是高危', () => {
+    expect(assessPersonal('0x' + 'ff'.repeat(32)).findings[0]!.level).toBe('elevated');
     expect(assessPersonal(utf8ToHex('Sign in to example.com')).text).toBe('Sign in to example.com');
     const permit = { primaryType: 'Permit', domain: { chainId: 1, verifyingContract: B }, message: { spender: A, value: '1' } };
     const f = assessTypedData({ primaryType: 'Permit', domainChainId: 1, verifyingContract: B } as any, permit, 1, ctx);
-    expect(f.some((x) => x.level === 'high')).toBe(true);
+    expect(f.every((x) => x.level !== 'high')).toBe(true);
+    const bad = assessTypedData({ primaryType: 'Permit', domainChainId: 1, verifyingContract: B } as any, permit, 1, ctx, true);
+    expect(bad.find((x) => x.level === 'high')?.code).toBe('SPENDER_NOT_CONTRACT');
+    expect(assessTx({ ...base, spenderIsAccount: true, decoded: tx({ to: B, value: '0', data: encodeApprove(A, 5n) }) }).level).toBe('high');
   });
   it('确认模式：阻止级不能批准，高风险需确认与冷却', () => {
     expect(confirmMode('blocked').canApprove).toBe(false);

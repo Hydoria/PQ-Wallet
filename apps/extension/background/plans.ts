@@ -14,6 +14,7 @@ import type { DappConnection, Execution, MessagePlan, Plan, RequestSource, Simul
 import { accounts, getNetwork } from './settings';
 import { signer } from './signer-host';
 import { simulateChanges } from './simulate';
+import { anyAccount, permitSpenders, txSpenders } from './spenders';
 import { submitExecution } from './executor';
 import { approveBtc } from './btc';
 import { approveSafe, validateSafePayment } from './safe';
@@ -120,6 +121,7 @@ async function buildTx(p: TxProposal): Promise<{ planId: string; done: Promise<s
   }
   const changes = sim.status === 'ok' ? await simulating : undefined;
   if (changes) sim.changes = changes;
+  const spenderIsAccount = await anyAccount(net, p.to === null ? [] : txSpenders(p.data, changes));
   // 上限只防异常估算。EIP-8037（Glamsterdam）把状态创建 gas 单独计量、可超过 EIP-7825 的 1677 万单笔上限：
   // 部署 ML-DSA 适配器（公钥块写成合约代码）一笔就要 3000 万以上。
   if (gas > 150_000_000n) gas = 150_000_000n;
@@ -162,6 +164,7 @@ async function buildTx(p: TxProposal): Promise<{ planId: string; done: Promise<s
     tokenHint: p.tokenHint,
     safeProposalId: p.safeProposalId,
     siteFeeIgnored: p.siteFeeIgnored,
+    spenderIsAccount,
   };
   await stagePlan(plan, born);
   await audit(sourceKey(p.source), 'proposeTx', `${planId} to=${p.to}`);
@@ -218,6 +221,7 @@ async function buildMessage(p: MessageProposal): Promise<{ planId: string; done:
     status: 'awaiting',
     messageKind: p.messageKind,
     payload,
+    spenderIsAccount: p.messageKind === 'typedDataV4' ? await anyAccount(net, permitSpenders(p.payload)) : undefined,
   };
   await stagePlan(plan, born);
   await audit(sourceKey(p.source), 'proposeMessage', `${planId} ${p.messageKind}`);
