@@ -247,7 +247,7 @@ export async function overview(accountIndex: unknown, networkId?: string, sub?: 
     }
   }
   const tokens = !n.evmNetworkId || address !== acc.address ? [] : await networkById(n.evmNetworkId).then((net) => tokenBalances(net, acc.address))
-    .then((list) => list.map(({ address, symbol, decimals, balance }) => ({ address, symbol, decimals, balance }))).catch(() => []);
+    .then((list) => list.map(({ address, symbol, decimals, balance }) => ({ address, symbol, decimals, balance }))).catch((e) => { errors.tokens = String(e); return []; });
   const maxGas = await gasPolicy(c).then(p => (p.pricePerUnit * MAX_NATIVE_UNITS).toString()).catch(() => undefined);
   return { maxGas, mode, joint, network: n, address, height: head.height, timeMs: head.timeMs, balances, errors, tokens };
 }
@@ -516,7 +516,15 @@ export async function createPlan(born: number, x: { returnMove?: ReturnMove; n: 
     const { index } = decoded.op;
     if ((await accountView(client(n), account)).subAccounts.includes(index)) subName = (await accountView(client(n), subAccountAddressV1(account, index))).sub?.name;
   }
-  return stage(born, { ...x, subName, gasPrice, typed: JSON.stringify(nativeIntentTypedDataV2(prepared)), canonicalIntent: prepared.canonicalIntent, requestId: prepared.requestId, signingDigest: prepared.signingDigest });
+  let revokedAgent: HydoriaPlan['hydoria']['revokedAgent'];
+  if (decoded.op.kind === 'revoke-agent') {
+    const { slot } = decoded.op;
+    const { value } = await client(n).read('native', nativeAgentSlotKeyV1(account, slot)).catch((e) => { throw gatewayError(e); });
+    const row = value && decodeNativeAgentSlotV1(value);
+    if (!row || row.account !== account || row.slot !== slot || !row.agent) throw new Error('HYDORIA_ACCOUNT_VIEW');
+    revokedAgent = { name: row.agent.name, address: schemeKeyAddressV1(row.agent.key) };
+  }
+  return stage(born, { ...x, subName, revokedAgent, gasPrice, typed: JSON.stringify(nativeIntentTypedDataV2(prepared)), canonicalIntent: prepared.canonicalIntent, requestId: prepared.requestId, signingDigest: prepared.signingDigest });
 }
 
 /** 新成员同意加入多签：签 AcceptPolicy，签名存入待签请求。 */
@@ -528,7 +536,7 @@ export async function createPolicyPlan(born: number, x: { n: HydoriaNetwork; acc
 export const policyAcceptance = (n: Pick<HydoriaNetwork, 'evmChainId' | 'chainDomain'>, p: MultisigPolicy) =>
   preparePolicyAcceptanceV2({ domain: { evmChainId: BigInt(n.evmChainId), chainDomain: n.chainDomain }, account: p.account, nonce: BigInt(p.nonce) }, BigInt(p.revision), { threshold: p.threshold, members: p.members });
 
-async function stage(born: number, x: { n: HydoriaNetwork; acc: { index: number; address: string }; source: RequestSource; note?: string; mode: 'submit' | 'sign' | 'cosign'; typed: string; canonicalIntent: string; requestId: string; signingDigest: string; policy?: MultisigPolicy; subName?: string; returnMove?: ReturnMove; gasPrice?: string; balanceBefore?: string }): Promise<{ planId: string; done: Promise<string> }> {
+async function stage(born: number, x: { n: HydoriaNetwork; acc: { index: number; address: string }; source: RequestSource; note?: string; mode: 'submit' | 'sign' | 'cosign'; typed: string; canonicalIntent: string; requestId: string; signingDigest: string; policy?: MultisigPolicy; subName?: string; revokedAgent?: HydoriaPlan['hydoria']['revokedAgent']; returnMove?: ReturnMove; gasPrice?: string; balanceBefore?: string }): Promise<{ planId: string; done: Promise<string> }> {
   const { n, acc, typed } = x;
   const core = await loadCore();
   const info = JSON.parse(core.eip712_info(typed));
@@ -563,6 +571,7 @@ async function stage(born: number, x: { n: HydoriaNetwork; acc: { index: number;
       returnMove: x.returnMove,
       policy: x.policy,
       subName: x.subName,
+      revokedAgent: x.revokedAgent,
       networkName: n.name,
       gateway: n.gateway,
       canonicalIntent: x.canonicalIntent,

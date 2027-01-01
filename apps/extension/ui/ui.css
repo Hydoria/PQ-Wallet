@@ -530,6 +530,16 @@ input.amount-input { font-size: 22px; font-weight: 650; padding: 12px 70px 12px 
 .list-row.compact { padding: 10px 16px; }
 .ic-circle.sm { width: 28px; height: 28px; }
 .page-lead { margin: 0 0 14px; }
+.connection-row { flex-wrap: wrap; }
+.connection-row .meta { flex: 1 0 min(180px, 100%); overflow-wrap: anywhere; }
+@media (max-width: 820px) {
+  .connection-row .meta { flex-basis: calc(100% - 48px); }
+  .connection-row select { flex: 1 1 155px; min-width: 0; }
+}
+@media (max-width: 520px) {
+  .topbar[data-tab="connections"] { flex-wrap: wrap; }
+  .topbar[data-tab="connections"] h1 { flex-basis: 100%; }
+}
 .site-ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-3); color: var(--text-2); font-weight: 750; flex-shrink: 0; }
 .search-box { display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--muted); width: 200px; }
 .search-box input { border: none; padding: 7px 0; background: transparent; box-shadow: none !important; }

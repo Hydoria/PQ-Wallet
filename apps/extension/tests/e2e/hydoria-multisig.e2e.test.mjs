@@ -114,12 +114,19 @@ test('M1 单钥账户改为 2/3 多签：新成员同意后才能提交，高风
   [O, B, C] = [await open(PHRASES[0]), await open(PHRASES[1]), await open(PHRASES[2])];
   assert.equal(O.address, M);
   await click(O, tid('ms-setup'));
+  assert.match(await O.page.innerText(tid('ms-evm-unknown')), /未能完整核实 EVM 余额/);
   await O.page.fill(tid('ms-members'), [A, B.address, C.address].join('\n'));
   await O.page.fill(tid('ms-threshold'), '2');
   assert.ok(await O.page.isDisabled(tid('ms-ok')));
   await O.page.check(tid('ms-ack'));
   if (process.env.SHOTS) await O.page.screenshot({ path: `${process.env.SHOTS}/ms-setup.png` });
   await O.page.click(tid('ms-ok'));
+  const members = O.page.locator(tid('cs-members'));
+  assert.match(await members.locator('summary').innerText(), /拟议多签 2\/3/);
+  for (const a of [A, B.address, C.address]) assert.ok((await members.innerText()).includes(a.slice(0, 6)));
+  await members.locator('summary').click();
+  for (const a of [A, B.address, C.address]) assert.ok((await members.innerText()).includes(a));
+  if (process.env.SHOTS) await O.page.screenshot({ path: `${process.env.SHOTS}/ms-members.png` });
   await sign(O, async (p) => assert.match(await p.textContent(tid('hydoria-manage')), /2\/3/));
   await signedCount(O, 1);
   assert.equal(await O.page.locator(tid('cs-submit')).count(), 0);
@@ -130,8 +137,12 @@ test('M1 单钥账户改为 2/3 多签：新成员同意后才能提交，高风
   });
   await signedCount(B, 2);
   assert.equal(await B.page.locator(tid('cs-submit')).count(), 0); // B 不控制这个账户，不能代为提交
+  assert.match(await B.page.innerText('[data-cs]'), /签名已齐，请复制请求交给当前控制者/);
+  assert.doesNotMatch(await B.page.innerText('[data-cs]'), /还差 0/);
+  if (process.env.SHOTS) await B.page.screenshot({ path: `${process.env.SHOTS}/ms-return.png` });
   await pass(B, O);
   await signedCount(O, 2);
+  assert.match(await O.page.innerText('[data-cs]'), /签名已够/);
   assert.equal(gw.state.multisigs.size, 0);
   await approve(await nextConfirm(O.ctx, () => O.page.click(tid('cs-submit')), O.page), async (p) => {
     assert.ok(await p.locator('[data-testid^="ack-"]').count());
@@ -260,7 +271,9 @@ test('M4 多签账户划到 Spot 再划回、撤销代理', async () => {
     await O.page.click(tid('ha-agents'));
     assert.equal(await O.page.locator(tid('agent-new')).count(), 1); // 多签账户也能新建代理
     await O.page.waitForSelector(tid('agent-revoke'));
-    await approve(await nextConfirm(O.ctx, () => O.page.click(tid('agent-revoke')), O.page));
+    await approve(await nextConfirm(O.ctx, () => O.page.click(tid('agent-revoke')), O.page), async p => {
+      assert.match(await p.innerText(tid('hydoria-manage')), /bot.*槽位 0.*\s0x[0-9a-f]{40}/i);
+    });
     await click(O, tid('ha-multisig'));
   });
   await waitFor(() => gw.state.agents.get(M).get(0).revokedMs > 0n);

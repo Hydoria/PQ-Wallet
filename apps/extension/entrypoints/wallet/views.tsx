@@ -393,7 +393,7 @@ export function Connections({ state }: { state: WalletState }) {
       {data && data.length > 0 && (
         <div className="list">
           {data.map((c) => (
-            <div className="list-row" key={c.origin}>
+            <div className="list-row connection-row" key={c.origin}>
               <span className="site-ic">{faviconOf(c.origin)}</span>
               <div className="meta">
                 <div className="title mono">{c.origin.replace(/^https:\/\//, '')}</div>
@@ -406,7 +406,7 @@ export function Connections({ state }: { state: WalletState }) {
                   setErr(undefined);
                   try {
                     await call('switchConnection', x.startsWith('v:') ? { origin: c.origin, vault: x.slice(2) } : { origin: c.origin, accountIndex: Number(x.slice(2)) });
-                    toast(tr('网站已收到新地址'));
+                    toast(tr('已更新该网站的授权地址'));
                     reload();
                   } catch (er) { setErr(er); }
                 }}
@@ -429,7 +429,7 @@ export function Connections({ state }: { state: WalletState }) {
                   setErr(undefined);
                   try {
                     await call('switchConnectionNetwork', { origin: c.origin, networkId: e.target.value });
-                    toast(tr('网站已收到新网络'));
+                    toast(tr('已更新该网站的授权网络'));
                     reload();
                   } catch (er) { setErr(er); }
                 }}

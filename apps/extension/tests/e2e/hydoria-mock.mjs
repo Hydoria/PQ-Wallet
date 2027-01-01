@@ -233,6 +233,7 @@ export async function startHydoriaMock({ pins = hydoriaPins(), cors = true, fund
         if (m.method === 'eth_chainId') return { jsonrpc: '2.0', id: m.id, result: '0x' + pins.evmChainId.toString(16) };
         if (m.method === 'net_version') return { jsonrpc: '2.0', id: m.id, result: String(pins.evmChainId) };
         if (m.method === 'eth_blockNumber') return { jsonrpc: '2.0', id: m.id, result: '0x' + state.height.toString(16) };
+        if (m.method === 'eth_getBalance' && state.failBalance === 'evm') return { jsonrpc: '2.0', id: m.id, error: { code: -32000, message: 'unavailable' } };
         if (m.method === 'eth_getBalance') return { jsonrpc: '2.0', id: m.id, result: '0x' + bal('evm', String(m.params[0]).toLowerCase()).toString(16) };
         return { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'method not found' } };
       };

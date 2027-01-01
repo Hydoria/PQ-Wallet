@@ -358,6 +358,8 @@ test('H9 网络与开发页显示链身份并可切换到 EVM 域', async () => 
 });
 
 test('H10 DApp：hydoria_signNativeIntent 解码显示后签名，已签帧通过网关核对；hydoria_sendNativeIntent 由钱包提交；盲签 Action 提示看不到内容', async () => {
+  await pickNetwork(wallet, 'hyd:hydoria:' + gw.pins.evmChainId);
+  await wallet.waitForSelector(tid('tab-hassets'));
   const d = await ctx.newPage();
   await d.goto(`${gw.url}/dapp.html`);
   await d.waitForFunction(() => !!window.ethereum);
@@ -367,6 +369,9 @@ test('H10 DApp：hydoria_signNativeIntent 解码显示后签名，已签帧通�
   const cw = await ctx.waitForEvent('page', { predicate: (p) => p.url().includes('connect=') });
   await cw.bringToFront();
   await cw.waitForSelector(`${tid('approve')}:not([disabled])`);
+  assert.match(await cw.innerText(tid('connect-network')), /EVM 网络/);
+  assert.match(await cw.innerText(tid('connect-hydoria')), /Hydoria 网络.*Test Hydoria/);
+  if (process.env.SHOTS) await cw.screenshot({ path: `${process.env.SHOTS}/connect-hydoria.png` });
   await cw.click(tid('approve'));
   assert.deepEqual((await pending).r.map((a) => a.toLowerCase()), [a0]);
   const info = (await req('hydoria_getNetwork')).r;
@@ -434,8 +439,19 @@ test('A1 开立子账户、改名、转入 HYDO，再由主账户签名从子账
   await wallet.click(tid('ha-multisig'));
   await wallet.click(tid('ms-setup'));
   assert.match(await wallet.textContent(tid('ms-evm')), /1 HYDO/);
+  assert.equal(await wallet.locator(tid('ms-evm-unknown')).count(), 0);
   if (process.env.SHOTS) await wallet.screenshot({ path: `${process.env.SHOTS}/setup-evm.png` });
   await wallet.keyboard.press('Escape');
+  gw.state.failBalance = 'evm';
+  try {
+    await wallet.click(tid('ms-setup'));
+    assert.match(await wallet.innerText(tid('ms-evm-unknown')), /未能完整核实 EVM 余额/);
+    assert.equal(await wallet.locator(tid('ms-evm')).count(), 0);
+    if (process.env.SHOTS) await wallet.screenshot({ path: `${process.env.SHOTS}/setup-evm-unknown.png` });
+    await wallet.keyboard.press('Escape');
+  } finally {
+    delete gw.state.failBalance;
+  }
   await wallet.click(tid('ha-subs'));
   await wallet.click(tid('sub-new'));
   await wallet.fill(tid('sub-name'), '超过三十二个字节的名称一定不能提交');
@@ -531,6 +547,11 @@ test('A2 给子账户新建代理：私钥只在页面显示，链上授权地�
   if (process.env.SHOTS) await wallet.screenshot({ path: `${process.env.SHOTS}/accounts.png`, fullPage: true });
   assert.equal(gw.state.agents.get(a0), undefined);
   let page = await nextConfirm(ctx, () => wallet.click(`[data-agent="0"] ${tid('agent-revoke')}`), wallet);
+  const target = await page.innerText(tid('hydoria-manage'));
+  assert.match(target, /做市.*槽位 0/);
+  assert.ok(target.toLowerCase().includes(sdk.secp256k1SignerV1(Buffer.from(seen[0].slice(2), 'hex')).address.toLowerCase()));
+  assert.doesNotMatch(target, /套利/);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/revoke-agent.png` });
   await approveWithPassword(page);
   await wallet.bringToFront();
   await wallet.waitForSelector('[data-agent="0"][data-state="revoked"]');

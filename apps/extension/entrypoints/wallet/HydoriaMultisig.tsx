@@ -49,13 +49,18 @@ export function Requests({ x: { rows, err, busy, act }, onImport }: { x: ReturnT
       <ErrorText error={err ?? rows.error} />
       {rows.data?.map((r) => {
         const open = !r.error && !r.stale && !r.submitted;
+        const remaining = r.threshold - r.signed.length;
         return (
           <div className="list-row" key={r.id} data-cs={r.id} data-kind={r.kind} data-signed={r.signed.length}>
             <span className={`ic-circle ${r.error || r.stale ? 'bad' : r.ready || r.submitted ? 'ok' : 'accent'}`}>{r.error ? <Icon name="alert" size={17} /> : <b className="small">{r.signed.length}/{r.threshold}</b>}</span>
             <div className="meta">
               <div className="title">{r.error ? describeError(new Error(r.error)) : r.summary}</div>
+              {!r.error && r.kind === 'policy' && <details className="small" data-testid="cs-members">
+                <summary>{tr('拟议多签 {m}/{n}', { m: r.threshold, n: r.members.length })} · {r.members.map((a) => short(a)).join(', ')}</summary>
+                {r.members.map((a) => <div key={a} className="mono">{a}</div>)}
+              </details>}
               {!r.error && <div className="sub">
-                {tr('多签')} <span className="mono">{short(r.signer)}</span>{r.sub !== undefined && <> · {tr('子账户 {index}', { index: r.sub })}</>} · {r.stale ? <span className="err">{tr('已失效，请重新发起')}</span> : r.submitted ? tr('已提交') : r.ready ? tr('签名已够') : tr('还差 {n} 人签名', { n: Math.max(0, r.threshold - r.signed.length) })}
+                {tr('多签')} <span className="mono">{short(r.signer)}</span>{r.sub !== undefined && <> · {tr('子账户 {index}', { index: r.sub })}</>} · {r.stale ? <span className="err">{tr('已失效，请重新发起')}</span> : r.submitted ? tr('已提交') : remaining > 0 ? tr('还差 {n} 人签名', { n: remaining }) : r.ready ? tr('签名已够') : tr('签名已齐，请复制请求交给当前控制者')}
                 {open && <> · {tr('{t} 前有效', { t: new Date(r.expiresAt).toLocaleString(locale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) })}</>}
               </div>}
             </div>
@@ -105,10 +110,14 @@ export function Setup({ account, networkId, own, current, onClose, onSubmit }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>();
   // 改为多签后本钱包不能再从 EVM 域转出，先提醒还有多少资产在里面
-  const evm = useAsync<string[]>(async () => {
-    if (current) return [];
-    const o = await call<{ balances: { evm: string | null }; tokens: { symbol: string; decimals: number; balance: string | null }[] }>('hydoriaOverview', { accountIndex: account, networkId });
-    return [{ symbol: 'HYDO', decimals: 18, balance: o.balances.evm }, ...o.tokens].filter((t) => BigInt(t.balance ?? 0) > 0n).map((t) => `${formatBalance(t.balance!, t.decimals)} ${t.symbol}`);
+  const evm = useAsync(async () => {
+    if (current) return;
+    const o = await call<{ balances: { evm: string | null }; errors: Record<string, string>; tokens: { symbol: string; decimals: number; balance: string | null }[] }>('hydoriaOverview', { accountIndex: account, networkId });
+    const assets = [{ symbol: 'HYDO', decimals: 18, balance: o.balances.evm }, ...o.tokens];
+    return {
+      incomplete: !!o.errors.tokens || assets.some((t) => t.balance === null),
+      held: assets.flatMap((t) => t.balance !== null && BigInt(t.balance) > 0n ? [`${formatBalance(t.balance, t.decimals)} ${t.symbol}`] : []),
+    };
   }, [account, networkId, !!current]);
   const members = text.split(/[\s,，]+/).filter(Boolean);
   return (
@@ -121,14 +130,17 @@ export function Setup({ account, networkId, own, current, onClose, onSubmit }: {
       {!current && (
         <Callout kind="warn" title={tr('改为多签后不能变回单钥账户')}>
           {tr('子账户和代理照常使用，普通 EVM 交易会停用。请先把 EVM 域里的资产转出，否则本钱包动不了它们。同一地址在其他链上仍由原私钥控制。')}
-          {!!evm.data?.length && <p className="err" style={{ margin: '8px 0 0' }} data-testid="ms-evm">{tr('EVM 域里还有：{list}', { list: evm.data.join('、') })}</p>}
+          {evm.loading ? <p>{tr('正在核对 EVM 余额…')}</p> : (evm.error || evm.data?.incomplete) && (
+            <p className="err" data-testid="ms-evm-unknown">{tr('未能完整核实 EVM 余额，请先自行核对。')}</p>
+          )}
+          {!!evm.data?.held.length && <p className="err" style={{ margin: '8px 0 0' }} data-testid="ms-evm">{tr('EVM 域里还有：{list}', { list: evm.data.held.join('、') })}</p>}
           <label className="row" style={{ marginTop: 8 }}><input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} data-testid="ms-ack" style={{ width: 'auto' }} />{tr('我已了解')}</label>
         </Callout>
       )}
       <ErrorText error={err} />
       <div className="row" style={{ marginTop: 16, justifyContent: 'flex-end' }}>
         <button className="ghost" onClick={onClose}>{tr('取消')}</button>
-        <button className="primary" disabled={busy || !ack || !members.length || threshold < 1 || threshold > members.length} data-testid="ms-ok" onClick={async () => {
+        <button className="primary" disabled={busy || (!current && evm.loading) || !ack || !members.length || threshold < 1 || threshold > members.length} data-testid="ms-ok" onClick={async () => {
           setBusy(true);
           setErr(undefined);
           try { await onSubmit(threshold, members); } catch (e) { setErr(e); setBusy(false); }

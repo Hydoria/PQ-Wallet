@@ -397,7 +397,11 @@ function HydoriaDetails({ v }: { v: View }) {
       {op.kind === 'revoke-agent' && (
         <>
           <dt>{tr('代理')}</dt>
-          <dd data-testid="hydoria-manage">{tr('槽位 {slot}', { slot: op.slot })}</dd>
+          <dd data-testid="hydoria-manage">
+            {p.hydoria.revokedAgent && <><b>{sanitizeText(p.hydoria.revokedAgent.name, 32)}</b> · </>}
+            {tr('槽位 {slot}', { slot: op.slot })}
+            {p.hydoria.revokedAgent?.address && <><br /><Address value={p.hydoria.revokedAgent.address} /></>}
+          </dd>
         </>
       )}
       {d.op.kind === 'ledger-transfer' && (
@@ -1132,7 +1136,8 @@ function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavai
   const [info, setInfo] = useState<SiteRequest>();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [vaults, setVaults] = useState<Vault[]>([]);
-  const [sel, setSel] = useState('a:0');
+  const [sel, setSel] = useState('');
+  const [hydoria, setHydoria] = useState<HydoriaNetwork>();
   const [ready, setReady] = useState(false);
   const [err, setErr] = useState<string>();
   const [network, setNetwork] = useState<Network>();
@@ -1144,20 +1149,25 @@ function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavai
       const st = await call('state').catch(unavailable);
       if (!st) return;
       if (syncPrefs(st.settings)) return;
-      setInfo(r.connect);
       setAccounts(st.accounts);
       const target = r.connect.kind === 'addNetwork' ? undefined : r.connect.networkId;
       const net = st.networks.find((n: Network) => n.id === target);
       setNetwork(net);
-      if (r.connect.kind !== 'connect') return;
+      if (r.connect.kind !== 'connect') return setInfo(r.connect);
       const { current } = r.connect;
-      const own = st.accounts.find((a: Account) => a.address.toLowerCase() === current?.toLowerCase());
-      if (own) setSel(`a:${own.index}`);
-      const list = await call<{ vaults: Vault[] }>('safeList').catch(() => ({ vaults: [] as Vault[] }));
+      const own = st.accounts.find((a: Account) => current
+        ? a.address.toLowerCase() === current.toLowerCase()
+        : a.index === st.selectedAccount) ?? st.accounts[0];
+      const [list, hyd] = await Promise.all([
+        call<{ vaults: Vault[] }>('safeList').catch(() => ({ vaults: [] as Vault[] })),
+        call<{ networks: HydoriaNetwork[]; selected: string | null }>('hydoriaNetworks').catch(() => undefined),
+      ]);
+      setHydoria(hyd?.networks.find((n) => n.id === hyd.selected));
       const here = list.vaults.filter((x) => x.chainId === net?.chainId);
       setVaults(here);
       const vault = here.find((x) => x.address.toLowerCase() === current?.toLowerCase());
-      if (vault) setSel(`v:${vault.address}`);
+      setSel(vault ? `v:${vault.address}` : own ? `a:${own.index}` : '');
+      setInfo(r.connect);
       if (!st.unlocked) setErr(tr('钱包已锁定：连接只授权读取地址，无需解锁'));
     })().catch((e) => setErr(describeError(e)));
     const t = setTimeout(() => setReady(true), 1000);
@@ -1183,8 +1193,9 @@ function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavai
     <div className="page">
       <header className="confirm-head"><h1>{tr('连接请求')}</h1></header>
       <p>{tr('网站')}{' '}{site}{' '}{tr('请求读取你的账户地址。')}</p>
-      <p className="small" data-testid="connect-network">{tr('网络')}{' '}<b>{network?.name ?? tr('未知')}</b>{network?.testnet && <span className="badge test">{tr('测试网')}</span>}</p>
-      <p className="muted small">{tr('网站只能读取地址，每笔交易仍需单独确认。')}</p>
+      <p className="small" data-testid="connect-network">{tr('EVM 网络')}{' '}<b>{network?.name ?? tr('未知')}</b>{network?.testnet && <span className="badge test">{tr('测试网')}</span>}</p>
+      {hydoria && <p className="small" data-testid="connect-hydoria">{tr('Hydoria 网络')}{' '}<b>{hydoria.name}</b>{hydoria.kind !== 'mainnet' && <span className="badge test">{hydoria.kind === 'local' ? tr('本地链') : tr('测试网')}</span>}</p>}
+      <p className="muted small">{tr('网站可以读取所选地址和网络信息，签名和交易仍需单独确认。')}</p>
       <label>{tr('选择向网站暴露的地址')}</label>
       <select value={sel} onChange={(e) => setSel(e.target.value)} data-testid="connect-account">
         <optgroup label={tr('普通账户')}>
@@ -1201,7 +1212,7 @@ function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavai
       <div className="row actions">
         <button onClick={refuse} data-testid="reject">{tr('拒绝')}</button>
         <span className="spacer" />
-        <button className="primary" disabled={!ready || busy} data-testid="approve" onClick={(ev) => {
+        <button className="primary" disabled={!ready || busy || !sel} data-testid="approve" onClick={(ev) => {
           if (ev.isTrusted) void answer(sel.startsWith('v:') ? { vault: sel.slice(2) } : { accountIndex: Number(sel.slice(2)) });
         }}>{tr('连接')}</button>
       </div>

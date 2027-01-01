@@ -196,6 +196,62 @@ test('安全：确认窗口拒绝合成点击与篡改摘要', async () => {
   await closed;
 });
 
+test('X6 网站连接：首次跟随当前账户，重新授权保留网站选择，窄屏能管理授权', async () => {
+  await wallet.bringToFront();
+  await wallet.click(tid('account'));
+  await wallet.click(tid('menu-add-account'));
+  await wallet.waitForSelector('[data-testid="account"][data-value="a:1"]');
+  const d = await ctx.newPage();
+  await d.goto(server.url + '/dapp.html');
+  await d.waitForFunction(() => !!window.ethereum);
+  const connect = async (again) => {
+    const win = ctx.waitForEvent('page', { predicate: (p) => p.url().includes('connect=') });
+    const pending = d.evaluate((again) => window.ethereum.request(again
+      ? { method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] }
+      : { method: 'eth_requestAccounts' }), again);
+    const c = await win;
+    await c.bringToFront();
+    await c.waitForSelector(tid('approve') + ':not([disabled])');
+    assert.equal(await c.inputValue(tid('connect-account')), 'a:1');
+    assert.match(await c.innerText(tid('connect-network')), /EVM 网络.*Anvil/);
+    assert.equal(await c.locator(tid('connect-hydoria')).count(), 0);
+    await c.click(tid('approve'));
+    await pending;
+    const addresses = await d.evaluate(() => window.ethereum.request({ method: 'eth_accounts' }));
+    assert.deepEqual(addresses.map(a => a.toLowerCase()), [ACC1.toLowerCase()]);
+  };
+  await connect(false);
+  await wallet.bringToFront();
+  await wallet.click(tid('account'));
+  await wallet.click('[data-acct="a:0"]');
+  await wallet.waitForSelector('[data-testid="account"][data-value="a:0"]');
+  await connect(true);
+  await d.close();
+  await tab('connections');
+  await wallet.waitForSelector(tid('connection-address'));
+  const original = wallet.viewportSize();
+  for (const width of [1280, 800, 640, 480, 380]) {
+    await wallet.setViewportSize({ width, height: 760 });
+    const fits = await wallet.locator(tid('connection-address')).evaluate((el) => {
+      const row = el.closest('.list-row');
+      const title = row.querySelector('.title');
+      const right = Math.min(innerWidth, row.getBoundingClientRect().right);
+      const heading = document.querySelector('.topbar h1');
+      return heading.clientHeight < 36 && title.clientWidth >= 140 && title.scrollWidth <= title.clientWidth + 1 &&
+        [...row.querySelectorAll('select, button')].every(x => x.getBoundingClientRect().right <= right + 1);
+    });
+    assert.ok(fits, '站点名称和授权控件应可见 ' + width);
+    if (process.env.SHOTS) await wallet.screenshot({ path: process.env.SHOTS + '/connections-' + width + '.png' });
+  }
+  await wallet.setViewportSize(original);
+  await wallet.selectOption(tid('connection-address'), 'a:0');
+  await wallet.getByText('已更新该网站的授权地址', { exact: true }).waitFor();
+  await wallet.selectOption(tid('connection-network'), 'eip155:1');
+  await wallet.getByText('已更新该网站的授权网络', { exact: true }).waitFor();
+  await wallet.click(tid('revoke'));
+  await wallet.waitForSelector(tid('connection-address'), { state: 'detached' });
+});
+
 test('X6 DApp：未连接拒绝、连接授权、交易与 personal_sign、拒绝 eth_sign', async () => {
   const d = await ctx.newPage();
   await d.goto(`${server.url}/dapp.html`);

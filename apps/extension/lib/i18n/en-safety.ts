@@ -278,7 +278,7 @@ export const EN_SAFETY: Record<string, string> = {
   '钱包已锁定：连接只授权读取地址，无需解锁': 'Wallet is locked. Connecting only shares addresses, so no unlock is needed',
   '连接请求': 'Connection request',
   '请求读取你的账户地址。': 'wants to read your account address.',
-  '网站只能读取地址，每笔交易仍需单独确认。': 'The site can only read addresses. Every transaction still needs its own confirmation.',
+  '网站可以读取所选地址和网络信息，签名和交易仍需单独确认。': 'The site can read the selected address and network information. Signatures and transactions still require your approval.',
   '选择向网站暴露的地址': 'Choose the address to share with the site',
   '普通账户': 'Regular accounts',
   '抗量子保险箱': 'Post-quantum vaults',

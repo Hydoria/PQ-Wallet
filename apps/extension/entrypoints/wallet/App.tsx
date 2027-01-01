@@ -581,7 +581,7 @@ export function App({ compact = false, initialDraft, agentDraft }: { compact?: b
       </aside>
 
       <main className="main">
-        <header className="topbar">
+        <header className="topbar" data-tab={tab}>
           <h1>{title}</h1>
           <span className="spacer" />
           <NetworkSwitcher options={netOptions} value={netValue} onPick={pickNetwork} />
