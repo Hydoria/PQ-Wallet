@@ -1,5 +1,6 @@
 // 内置 EVM 网络（以太坊、BNB Smart Chain 与主流 L2）。RPC 为公共端点，用户可在设置中替换。
 import type { Network } from './types';
+import type { HydoriaNetwork } from './hydoria';
 import { tr } from '@/lib/i18n';
 
 export const BUILTIN_NETWORKS: Network[] = [
@@ -90,6 +91,13 @@ export const BUILTIN_NETWORKS: Network[] = [
 ];
 
 export const DEFAULT_NETWORK_ID = 'eip155:1';
+
+/** 自定义 RPC 可以覆盖同一链 ID。仅在仍使用关联的 Hydoria EVM 配置时显示其标志。 */
+export function evmLogoId(net: Network, hydoria: HydoriaNetwork[] = []): string {
+  const linked = net.custom && net.nativeSymbol === 'HYDO' && net.rpcUrls.length === 1 &&
+    hydoria.some(h => h.evmNetworkId === net.id && h.evmChainId === net.chainId && h.evmRpc === net.rpcUrls[0]);
+  return linked ? 'hyd:' : net.id;
+}
 
 /** 自定义网络的 RPC 只允许 https，或本机开发地址。 */
 export function rpcUrlAllowed(u: string): boolean {

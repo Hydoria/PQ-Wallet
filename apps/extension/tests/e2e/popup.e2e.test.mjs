@@ -79,6 +79,27 @@ test('P3 布局不溢出 380×600，只有日常页签', async () => {
   for (const t of ['settings', 'pq', 'audit', 'recipients', 'connections']) assert.equal(await popup.$(tid(`tab-${t}`)), null, t);
 });
 
+test('网络菜单使用打包的链标志，保留测试网标签和添加入口', async () => {
+  await popup.click(tid('network'));
+  const icons = {
+    'hyd:offline': 'hydoria', 'eip155:1': 'ethereum', 'eip155:11155111': 'ethereum',
+    'eip155:56': 'binance-smart-chain', 'eip155:97': 'binance-smart-chain',
+    'eip155:8453': 'base', 'eip155:84532': 'base', 'eip155:42161': 'arbitrum-one',
+    'eip155:10': 'optimism', 'eip155:31337': 'local',
+    'btc:bitcoin': 'bitcoin', 'btc:testnet': 'bitcoin', 'btc:signet': 'bitcoin', 'btc:regtest': 'bitcoin',
+  };
+  try {
+    for (const [id, logo] of Object.entries(icons)) {
+      const image = popup.locator(`[data-net="${id}"] img`);
+      assert.equal(await image.getAttribute('src'), `/networks/${logo}.svg`);
+      await image.evaluate(img => img.decode());
+    }
+    assert.equal(await popup.locator('[data-net="hyd:add"] .net-dot.add').count(), 1);
+    assert.equal(await popup.locator('[data-net="eip155:97"] .badge.test').count(), 1);
+    await shot(popup, 'network-logos');
+  } finally { await popup.keyboard.press('Escape'); }
+});
+
 test('P4 收款：显示完整地址', async () => {
   await popup.click(tid('tab-receive'));
   await popup.waitForFunction((a) => document.body.innerText.replace(/\s/g, '').includes(a), ACC0);

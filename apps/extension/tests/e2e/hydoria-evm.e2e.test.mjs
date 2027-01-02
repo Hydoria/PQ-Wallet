@@ -37,6 +37,9 @@ test('Hydoria EVM sends HYDO and ERC-20 on the linked chain without switching th
     await rpc(anvil.url, 'eth_sendTransaction', [{from: ACC0, to: token, data: '0x40c10f19'+ACC0.slice(2).padStart(64,'0')+word(123456789), gas:'0x30d40'}]);
     await rpc(anvil.url, 'evm_mine');
     await page.reload();
+    await ui('network').click();
+    assert.equal(await page.getAttribute(`[data-net="${networkId}"] img`, 'src'), '/networks/hydoria.svg');
+    await page.keyboard.press('Escape');
     await pickNetwork(page, 'hyd:' + network.id);
     // Import from Hydoria while a different global EVM network remains selected.
     await ui('tab-hassets').click();
@@ -45,6 +48,7 @@ test('Hydoria EVM sends HYDO and ERC-20 on the linked chain without switching th
     await ui('add-token').click();
     const tokenAsset = page.locator('[data-asset^="0x"]');
     await tokenAsset.waitFor();
+    assert.equal(await tokenAsset.locator('img.network-mark').count(), 0);
     const tokenAddress = await tokenAsset.getAttribute('data-asset');
     assert.equal(tokenAddress.toLowerCase(), token.toLowerCase());
     assert.match(await tokenAsset.innerText(), /123\.456789/);
@@ -155,6 +159,33 @@ test('Hydoria EVM sends HYDO and ERC-20 on the linked chain without switching th
     await ui('hydoria-op-transfer').click();
     await ui('hydoria-src-evm').click();
     await page.waitForFunction(() => /<0\.000001 HYDO/.test(document.querySelector('[data-testid="hydoria-available"]').textContent));
+
+    // 钱包与对话菜单都应识别关联的 EVM 域；同链 ID 的另一条 RPC 不沿用标志。
+    await bg('setAiConfig', {config: {baseUrl: 'https://model.invalid/v1', model: 'test', disclosureAccepted: true}});
+    const chat = await ctx.newPage();
+    await chat.goto('chrome-extension://' + extId + '/chat.html');
+    const checkLogos = async (linked) => {
+      await page.bringToFront();
+      await ui('network').click();
+      const walletRow = page.locator(`[data-net="${networkId}"]`);
+      await walletRow.waitFor();
+      await chat.bringToFront();
+      await chat.getByTestId('scope-picker').click();
+      const chatRow = chat.locator(`[data-scope-opt="evm|${networkId}|a0"]`);
+      await chatRow.waitFor();
+      for (const row of [walletRow, chatRow]) {
+        assert.deepEqual(await row.locator('img').evaluateAll(images => images.map(i => i.getAttribute('src'))), linked ? ['/networks/hydoria.svg'] : []);
+      }
+    };
+    await checkLogos(true);
+    const other = await startAnvil(['--chain-id', String(chain)]);
+    try {
+      const override = await bg('addNetwork', {network: {name: 'Hydoria EVM', nativeSymbol: 'HYDO', chainId: chain, rpcUrl: other.url}});
+      assert.equal(override.result.id, networkId);
+      await page.reload();
+      await chat.reload();
+      await checkLogos(false);
+    } finally { other.stop(); }
   } finally {
     await ctx.close();
     gw.stop();

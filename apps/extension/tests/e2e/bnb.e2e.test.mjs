@@ -28,6 +28,9 @@ test('BSC: popup, receive, maximum, confirmed BNB transfer and chain isolation',
     await pickNetwork(page, 'eip155:56');
     await page.waitForFunction(() => document.querySelector('[data-testid="native-balance"]')?.textContent?.includes('10000'));
     assert.equal((await bg('balances')).result.native.symbol, 'BNB');
+    for (const selector of ['[data-testid="network"]', '.hero-top', '.list-row']) {
+      assert.equal(await page.getAttribute(selector + ' img', 'src'), '/networks/binance-smart-chain.svg');
+    }
     await page.getByTestId('tab-receive').click();
     assert.match(await page.getByTestId('receive-address').innerText(), new RegExp(ACC0));
     await page.getByTestId('tab-send').click();
@@ -130,5 +133,14 @@ test('BSC: popup, receive, maximum, confirmed BNB transfer and chain isolation',
     const popup = await ctx.newPage();
     await popup.goto(`chrome-extension://${launched.extId}/popup.html`);
     await popup.waitForFunction(() => document.body.innerText.includes('BNB'));
+    // A custom symbol is not the built-in native asset, even when the chain ID matches.
+    const custom = await bg('addNetwork', {network: {name: 'BNB Smart Chain', rpcUrl: anvil.url, chainId: 56, nativeSymbol: 'DEV'}});
+    assert.equal(custom.result.nativeSymbol, 'DEV');
+    await popup.reload();
+    await popup.getByTestId('tab-assets').click();
+    await popup.getByTestId('native-balance').filter({hasText: 'DEV'}).waitFor({timeout: 8000});
+    assert.equal(await popup.getAttribute('[data-testid="network"] img', 'src'), '/networks/binance-smart-chain.svg');
+    assert.equal(await popup.locator('.list-row .network-mark').count(), 0);
+    assert.equal(await popup.locator('.list-row .token-ic').first().innerText(), 'DEV');
   } finally { await ctx?.close(); anvil.stop(); server?.stop(); }
 });

@@ -3,7 +3,7 @@ import { call, onEvent } from '@/lib/client';
 import { formatUnits } from '@/lib/units';
 import { ErrorText, useAsync } from '@/ui/components';
 import { Icon } from '@/ui/icons';
-import { CopyButton, QrCode, Skeleton, short } from '@/ui/kit';
+import { CopyButton, NetDot, QrCode, Skeleton, short } from '@/ui/kit';
 import { originsOf } from './HydoriaView';
 import { tr } from '@/lib/i18n';
 
@@ -67,7 +67,7 @@ export function BtcAssets({ account, config, onConfig, compact }: { account: num
     <>
       <section className="hero btc">
         <div className="hero-top">
-          <span className="token-ic" style={{ width: 30, height: 30, background: 'rgba(255,255,255,.2)' }}><Icon name="bitcoin" size={16} /></span>
+          <NetDot name="Bitcoin" networkId={`btc:${config.network}`} size={30} />
           <div style={{ flex: 1 }}><div style={{ fontWeight: 620 }}>{tr('比特币 {0}', { 0: NETS.find(([k]) => k === config.network)?.[1] })}</div><div className="label">{tr('原生隔离见证 · BIP-84')}</div></div>
           <button className="icon-btn on-dark" onClick={ov.reload} title={tr('刷新')}><Icon name="refresh" size={17} className={ov.loading ? 'spin' : ''} /></button>
         </div>

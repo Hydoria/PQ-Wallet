@@ -335,6 +335,7 @@ export interface ScopeInfo {
   chain: Scope['chain'];
   network: string;
   networkKey: string;
+  logoId?: string;
   subject: string;
   address: string;
   testnet: boolean;

@@ -97,6 +97,9 @@ test('H1 网络搜索过滤、离线草稿交接、切链清空及配置页往�
   for (const page of [wallet, popup]) {
     await page.click(tid('tab-hassets'));
     await page.waitForSelector(tid('hydoria-balances'), {timeout: 5000});
+    for (const selector of [tid('network'), '.hero-top', '[data-asset="HYDO"]']) {
+      assert.equal(await page.getAttribute(selector + ' img', 'src'), '/networks/hydoria.svg');
+    }
     assert.equal(await page.locator(tid('hydoria-config')).count(), 0);
     assert.equal(await page.textContent(tid('hydoria-total-HYDO')), '0');
     assert.equal(await page.textContent(tid('hydoria-total')), '0 HYDO');

@@ -22,7 +22,8 @@ const CHAIN_NAME: Record<Scope['chain'], string> = { evm: 'EVM', vault: tr('保�
 
 function ScopeIcon({ s, size = 30 }: { s: ScopeInfo; size?: number }) {
   if (s.chain === 'vault') return <span className="scope-ic vault" style={{ width: size, height: size }}><Icon name="vault" size={size * 0.5} /></span>;
-  return <span style={{ display: 'inline-flex', transform: `scale(${size / 26})` }}><NetDot name={s.chain === 'btc' ? 'Bitcoin' : s.chain === 'hydoria' ? `Hydoria ${s.network}` : s.network} seed={s.networkKey} testnet={s.testnet} /></span>;
+  const networkId = s.chain === 'btc' ? 'btc:' : s.chain === 'hydoria' ? 'hyd:' : s.logoId ?? String(s.scope.networkId);
+  return <NetDot name={s.network} networkId={networkId} testnet={s.testnet} size={size} />;
 }
 
 /** 顶部：当前对话绑定的对象，可切换到别的网络、账户或保险箱。 */
@@ -39,7 +40,7 @@ function ScopeBar({ info, options, onPick, locked }: { info: ScopeInfo; options:
     <div className="scopebar" data-testid="scope-bar" data-scope={info.key} data-chain={info.chain}>
       <Popover open={open} setOpen={setOpen} align="left" trigger={
         <button className="scope-chip" onClick={() => setOpen(!open)} data-testid="scope-picker" title={locked ? tr('这个对话已绑定，切换会进入对应对象的对话') : tr('切换对象')}>
-          <ScopeIcon s={info} />
+          <ScopeIcon s={options.find(o => o.key === info.key) ?? info} />
           <span className="meta">
             <span className="t" data-testid="scope-label">{info.network} · {info.subject}</span>
             <span className="s">{CHAIN_NAME[info.chain]}{info.address ? ` · ${info.address}` : ''}{info.testnet ? tr(' · 测试网') : ''}</span>

@@ -5,7 +5,7 @@ import type { Account, DappConnection, Execution, Recipient } from '@/lib/types'
 import { formatBalance, formatUnits } from '@/lib/units';
 import { Address, ErrorText, describeError, useAsync, useLive } from '@/ui/components';
 import { Icon, type IconName } from '@/ui/icons';
-import { Avatar, Callout, CopyButton, Empty, Modal, QrCode, Skeleton, SkeletonRows, TokenIcon, short, toast } from '@/ui/kit';
+import { Avatar, Callout, CopyButton, Empty, Modal, NetDot, QrCode, Skeleton, SkeletonRows, TokenIcon, short, toast } from '@/ui/kit';
 import type { WalletState } from './App';
 import { locale, tr } from '@/lib/i18n';
 
@@ -15,7 +15,7 @@ export const fmtTime = (t: number) => {
   return d.toDateString() === today.toDateString() ? d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString(locale(), { month: 'numeric', day: 'numeric' }) + ' ' + d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
 };
 
-export function Assets({ account, state, hasVault, onVault, onNav, onChat }: { account: number; state: WalletState; hasVault?: boolean; onVault?: () => void; onNav: (t: string) => void; onChat: () => void }) {
+export function Assets({ account, state, logoId, hasVault, onVault, onNav, onChat }: { account: number; state: WalletState; logoId: string; hasVault?: boolean; onVault?: () => void; onNav: (t: string) => void; onChat: () => void }) {
   const { data, error, reload, loading } = useAsync(() => call('balances', { accountIndex: account }), [account, state.settings.networkId]);
   useLive(reload, 15_000);
   const [adding, setAdding] = useState(false);
@@ -25,7 +25,7 @@ export function Assets({ account, state, hasVault, onVault, onNav, onChat }: { a
     <>
       <section className="hero">
         <div className="hero-top">
-          {acc && <Avatar seed={acc.address} size={30} />}
+          {net && <NetDot name={net.name} networkId={logoId} size={30} />}
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 620 }}>{acc?.label}</div>
             <div className="label">{net?.name}{net?.testnet ? tr(' · 测试网，无真实价值') : ''}</div>
@@ -61,7 +61,7 @@ export function Assets({ account, state, hasVault, onVault, onNav, onChat }: { a
       {!data && loading ? <SkeletonRows n={2} /> : data && (
         <div className="list">
           <div className="list-row">
-            <TokenIcon symbol={data.native.symbol} />
+            <TokenIcon symbol={data.native.symbol} nativeNetwork={logoId} />
             <div className="meta"><div className="title">{data.native.symbol}</div><div className="sub">{tr('{name} 原生币', { name: net?.name })}</div></div>
             <div className="end"><div className="title">{formatUnits(BigInt(data.native.balance), 18, 6)}</div></div>
           </div>

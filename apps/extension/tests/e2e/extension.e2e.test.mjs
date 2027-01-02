@@ -718,6 +718,7 @@ test('AI 按网络与账户分对话：跟随钱包切换、各自保留历史�
     // 2) 切到 Sepolia：对话页跟随，进入新对话（空），系统提示是 Sepolia
     await chain('eip155:11155111');
     const kSep = await waitScope(/^evm\|eip155:11155111\|a0$/);
+    assert.equal(await chat.getAttribute(tid('scope-picker') + ' img', 'src'), '/networks/ethereum.svg');
     assert.notEqual(kSep, kEvm);
     await chat.waitForSelector(tid('chat-empty'));
     r = await ask('这里是哪');
@@ -727,6 +728,7 @@ test('AI 按网络与账户分对话：跟随钱包切换、各自保留历史�
     // 3) 切到比特币：只开放比特币工具
     await chain('btc:regtest');
     await waitScope(/^btc\|regtest\|a0$/);
+    assert.equal(await chat.getAttribute(tid('scope-picker') + ' img', 'src'), '/networks/bitcoin.svg');
     r = await ask('我的比特币余额');
     assert.match(r.sys, /比特币，比特币 Regtest/);
     const btcNames = r.tools.map((t) => t.name).sort();

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import qrcode from 'qrcode-generator';
 import { Icon, type IconName } from './icons';
 import { tr } from '@/lib/i18n';
+import { BUILTIN_NETWORKS } from '@/lib/networks';
 
 /** 由字符串稳定生成的两色渐变（地址头像、代币图标）。 */
 function hues(seed: string): [number, number] {
@@ -37,7 +38,33 @@ const KNOWN: Record<string, string> = {
   ETH: 'linear-gradient(135deg,#8c8cf7,#4f5bd5)', BTC: 'linear-gradient(135deg,#f7b733,#f7931a)', HYDO: 'linear-gradient(135deg,#4338ca,#06b6d4)',
   USDC: 'linear-gradient(135deg,#4f8ff7,#2775ca)', USDT: 'linear-gradient(135deg,#3fd6a5,#26a17b)',
 };
-export function TokenIcon({ symbol, seed, size = 38 }: { symbol: string; seed?: string; size?: number }) {
+// 仅匹配钱包的网络标识。自定义网络名和合约代币符号不能决定品牌图标。
+function networkLogo(id: string, native = false) {
+  if (id.startsWith('hyd:')) return 'hydoria';
+  if (id.startsWith('btc:')) return 'bitcoin';
+  switch (id) {
+    case 'eip155:1':
+    case 'eip155:11155111': return 'ethereum';
+    case 'eip155:56':
+    case 'eip155:97': return 'binance-smart-chain';
+    case 'eip155:8453':
+    case 'eip155:84532': return native ? 'ethereum' : 'base';
+    case 'eip155:42161': return native ? 'ethereum' : 'arbitrum-one';
+    case 'eip155:10': return native ? 'ethereum' : 'optimism';
+    case 'eip155:31337': return native ? undefined : 'local';
+  }
+}
+
+function NetworkMark({ logo, size }: { logo: string; size: number }) {
+  return <img className="network-mark" src={`/networks/${logo}.svg`} width={size} height={size} alt="" draggable={false} />;
+}
+
+export function TokenIcon({ symbol, seed, size = 38, nativeNetwork }: { symbol: string; seed?: string; size?: number; nativeNetwork?: string }) {
+  const logo = nativeNetwork && networkLogo(nativeNetwork, true);
+  // 允许自定义 RPC 覆盖原生币符号，符号不匹配时保留文字图标。
+  if (logo && (logo === 'hydoria' ? symbol === 'HYDO' : BUILTIN_NETWORKS.some(n => n.id === nativeNetwork && n.nativeSymbol === symbol))) {
+    return <NetworkMark logo={logo} size={size} />;
+  }
   const s = (symbol || '?').toUpperCase();
   return (
     <span className="token-ic" style={{ width: size, height: size, background: KNOWN[s] ?? gradientOf(seed ?? s), fontSize: s.length > 3 ? size * 0.26 : size * 0.32 }}>
@@ -46,10 +73,13 @@ export function TokenIcon({ symbol, seed, size = 38 }: { symbol: string; seed?: 
   );
 }
 
-export function NetDot({ name, seed, testnet }: { name: string; seed: string; testnet?: boolean }) {
-  const bg = /bitcoin|比特币/i.test(name) ? KNOWN.BTC : /bnb|bsc/i.test(name) ? KNOWN.BNB : /hydoria/i.test(name) ? KNOWN.HYDO : /ethereum|sepolia/i.test(name) ? KNOWN.ETH : gradientOf(seed);
-  const ch = /bitcoin|比特币/i.test(name) ? '₿' : name.replace(/^Hydoria\s*/, '').slice(0, 1).toUpperCase();
-  return <span className="net-dot" style={{ background: bg, filter: testnet ? 'saturate(.55)' : undefined }}>{ch}</span>;
+export function NetDot({ name, networkId, testnet, size = 20 }: { name: string; networkId: string; testnet?: boolean; size?: number }) {
+  const logo = networkLogo(networkId);
+  return (
+    <span className="net-dot" aria-hidden="true" style={{ width: size, height: size, background: logo ? undefined : gradientOf(networkId), filter: testnet ? 'saturate(.55)' : undefined }}>
+      {logo ? <NetworkMark logo={logo} size={size} /> : name.slice(0, 1).toUpperCase()}
+    </span>
+  );
 }
 
 // ---------- 提示 ----------

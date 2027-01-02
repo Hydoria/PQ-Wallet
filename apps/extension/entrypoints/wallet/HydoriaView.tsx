@@ -9,7 +9,7 @@ import { decodeSignedEip1559 } from '@/lib/signed-evm';
 import { formatBalance, formatUnits, parseUnits } from '@/lib/units';
 import { ErrorText, describeError, useAsync, useLive } from '@/ui/components';
 import { Icon } from '@/ui/icons';
-import { CopyButton, Callout, Empty, Skeleton, SkeletonRows, TokenIcon, short, toast } from '@/ui/kit';
+import { CopyButton, Callout, Empty, NetDot, Skeleton, SkeletonRows, TokenIcon, short, toast } from '@/ui/kit';
 import type { WalletState } from './App';
 import { Panel } from './HydoriaMultisig';
 import { AddToken, ExecutionRow, RecipientInput, fmtTime, isAddr } from './views';
@@ -117,7 +117,7 @@ function AssetRow({ asset, onRemove }: { asset: AssetBalances; onRemove?: () => 
   const domains = (Object.entries(asset.balances) as [HydoriaDomain, string | null][]).filter(([, v]) => BigInt(v ?? 0) !== 0n);
   return (
     <div className="list-row" data-asset={asset.address ?? asset.symbol}>
-      <TokenIcon symbol={asset.symbol} seed={asset.address} />
+      <TokenIcon symbol={asset.symbol} seed={asset.address} nativeNetwork={asset.address ? undefined : 'hyd:'} />
       <div className="meta">
         <div className="asset-line">
           <div className="title">{asset.symbol}</div>
@@ -155,7 +155,7 @@ export function HydoriaAssets({ address, account, sub, net, retryAccounts, onNav
     <>
       <section className="hero hyd">
         <div className="hero-top">
-          <span className="token-ic" style={{ width: 30, height: 30, background: 'rgba(255,255,255,.18)', fontSize: 11 }}>H</span>
+          <NetDot name="Hydoria" networkId="hyd:" size={30} />
           <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 620 }}>{net ? (/^Hydoria\b/i.test(net.name) ? net.name : 'Hydoria · ' + net.name) : 'Hydoria'}</div>{net && <div className="label">{net.kind === 'mainnet' ? tr('主网') : net.kind === 'local' ? tr('本地链') : tr('测试网，无真实价值')}{info ? tr(' · 区块 {height}', { height: info.height }) : ''}</div>}</div>
           {net && <button className="icon-btn on-dark" onClick={ov.reload} title={tr('刷新')} aria-label={tr('刷新')}><Icon name="refresh" size={17} className={ov.loading ? 'spin' : ''} /></button>}
         </div>

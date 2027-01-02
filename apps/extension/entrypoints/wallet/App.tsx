@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { call, onEvent } from '@/lib/client';
 import type { Account, Network } from '@/lib/types';
+import { evmLogoId } from '@/lib/networks';
 import { describeError, ErrorText, useAsync, useLive } from '@/ui/components';
 import { Icon, type IconName } from '@/ui/icons';
 import { Avatar, Callout, LogoMark, NetDot, Popover, Toasts, short, toast } from '@/ui/kit';
@@ -162,7 +163,7 @@ function Unlock({ onDone, compact }: { onDone: () => void; compact?: boolean }) 
   );
 }
 
-interface NetOption { value: string; name: string; group: string; testnet?: boolean; sub?: string }
+interface NetOption { value: string; logoId?: string; name: string; group: string; testnet?: boolean; sub?: string }
 
 function NetworkSwitcher({ options, value, onPick }: { options: NetOption[]; value: string; onPick: (v: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -173,7 +174,7 @@ function NetworkSwitcher({ options, value, onPick }: { options: NetOption[]; val
   return (
     <Popover open={open} setOpen={(v) => { setOpen(v); if (!v) setQ(''); }} trigger={
       <button className="pill-btn" onClick={() => setOpen(!open)} data-testid="network" data-value={value} aria-haspopup="menu" aria-expanded={open}>
-        {cur ? <NetDot name={cur.name} seed={cur.value} testnet={cur.testnet} /> : <Icon name="globe" size={16} />}
+        {cur ? <NetDot name={cur.name} networkId={cur.logoId ?? cur.value} testnet={cur.testnet} /> : <Icon name="globe" size={16} />}
         <span>{cur?.name ?? tr('选择网络')}</span>
         {cur?.testnet && <span className="badge test">{tr('测试网')}</span>}
         <Icon name="chevronDown" size={15} />
@@ -185,7 +186,7 @@ function NetworkSwitcher({ options, value, onPick }: { options: NetOption[]; val
           <div className="menu-section">{g}</div>
           {shown.filter((o) => o.group === g).map((o) => (
             <button key={o.value} className={`menu-item ${o.value === value ? 'on' : ''}`} data-net={o.value} onClick={() => { setOpen(false); setQ(''); onPick(o.value); }}>
-              {o.value === 'hyd:add' ? <span className="net-dot add"><Icon name="plus" size={12} /></span> : <NetDot name={o.name} seed={o.value} testnet={o.testnet} />}
+              {o.value === 'hyd:add' ? <span className="net-dot add"><Icon name="plus" size={12} /></span> : <NetDot name={o.name} networkId={o.logoId ?? o.value} testnet={o.testnet} />}
               <span className="meta">{o.name}{o.sub && <span className="muted small"> · {o.sub}</span>}</span>
               {o.testnet && <span className="badge test">{tr('测试')}</span>}
               {o.value === value && <Icon name="check" size={16} className="check" />}
@@ -357,10 +358,11 @@ export function App({ compact = false, initialDraft, agentDraft }: { compact?: b
     ...(!hydNet ? [{ value: 'hyd:offline', name: 'Hydoria', group: tr('Hydoria 公链'), sub: tr('未连接网络') }] : []),
     { value: 'hyd:add', name: tr('添加 Hydoria 网络'), group: tr('Hydoria 公链') },
     ...st.networks.filter((n) => !n.testnet && !n.custom).map((n) => ({ value: n.id, name: n.name, group: tr('EVM 主网') })),
-    ...st.networks.filter((n) => n.testnet || n.custom).map((n) => ({ value: n.id, name: n.name, group: tr('EVM 测试网（无真实价值）'), testnet: true, sub: n.custom ? tr('自定义') : undefined })),
+    ...st.networks.filter((n) => n.testnet || n.custom).map((n) => ({ value: n.id, logoId: evmLogoId(n, hyd.data?.networks), name: n.name, group: tr('EVM 测试网（无真实价值）'), testnet: true, sub: n.custom ? tr('自定义') : undefined })),
     ...BTC_NETS.map(([k, l]) => ({ value: `btc:${k}`, name: tr('比特币 {l}', { l }), group: tr('比特币'), testnet: k !== 'bitcoin' })),
   ];
   const netValue = chain === 'btc' && btc.data ? `btc:${btc.data.network}` : chain === 'hydoria' ? (hydNet ? `hyd:${hydNet.id}` : 'hyd:offline') : st.settings.networkId;
+  const logoId = netOptions.find(o => o.value === netValue)?.logoId ?? netValue;
   const configureHydoria = () => {
     if (!compact) { setAddingNet(true); return setTab('hdev'); }
     if (!ownDraft || hydNet || tab !== 'hsend') return openFull('hdev?add');
@@ -508,7 +510,7 @@ export function App({ compact = false, initialDraft, agentDraft }: { compact?: b
           {vaultMode === 'vault' && vault && tab === 'vsend' && <VaultSend address={vault} state={st} account={account} onNav={go} />}
           {vaultMode === 'vault' && vault && tab === 'pending' && <VaultPending address={vault} state={st} />}
           {vaultMode === 'vault' && vault && tab === 'members' && <VaultMembers address={vault} state={st} account={account} onNav={go} />}
-          {chain === 'evm' && !vaultMode && tab === 'assets' && <Assets key={`${st.settings.networkId}:${account}`} account={account} state={st} hasVault={netVaults.length > 0} onVault={() => { setVault('new'); if (compact) return openFull('vsetup'); leaveGlobal(); }} onNav={go} onChat={openChat} />}
+          {chain === 'evm' && !vaultMode && tab === 'assets' && <Assets logoId={logoId} key={`${st.settings.networkId}:${account}`} account={account} state={st} hasVault={netVaults.length > 0} onVault={() => { setVault('new'); if (compact) return openFull('vsetup'); leaveGlobal(); }} onNav={go} onChat={openChat} />}
           {chain === 'evm' && !vaultMode && tab === 'send' && <Send key={`${st.settings.networkId}:${account}`} account={account} state={st} onNav={go} />}
           {chain === 'evm' && !vaultMode && tab === 'receive' && <Receive account={acc} state={st} />}
           {chain === 'btc' && tab === 'assets' && btc.data && <BtcAssets key={`${account}/${btc.data.network}/${btc.data.esploraUrl}`} account={account} config={btc.data} onConfig={btc.reload} compact={compact} />}

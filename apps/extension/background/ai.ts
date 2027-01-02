@@ -9,7 +9,7 @@ import { getLang, lazyTr, tr, trKey } from '../lib/i18n';
 import { SCOPE_ABILITIES, SCOPE_SUGGESTIONS, SCOPE_TOOLS, parseScope, scopeKey, type AiScope } from '../lib/ai-scope';
 import { KV, STORES, audit, del, clear, openDb, get, getAll, kvGet, kvSet, put } from '../lib/db';
 import { b64, fromB64, bytesToHex } from '../lib/hex';
-import { rpcUrlAllowed } from '../lib/networks';
+import { evmLogoId, rpcUrlAllowed } from '../lib/networks';
 import { sanitizeText, untrustedBlock } from '../lib/text-safety';
 import { validatePage } from '../lib/page-dsl';
 import type { PostTradeReport } from '../lib/types';
@@ -64,6 +64,7 @@ export interface ScopeInfo {
   /** 网络名（会话列表按它分组） */
   network: string;
   networkKey: string;
+  logoId?: string;
   /** 账户或保险箱名 */
   subject: string;
   /** 短地址 */
@@ -102,12 +103,17 @@ export async function describeScope(scope: AiScope): Promise<ScopeInfo> {
 export async function scopeOptions(): Promise<ScopeInfo[]> {
   const accs = await accounts();
   const out: AiScope[] = [];
-  for (const n of await allNetworks()) for (const a of accs) out.push({ chain: 'evm', networkId: n.id, accountIndex: a.index });
+  const networks = await allNetworks();
+  const hydoria = await hydoriaNetworks();
+  for (const n of networks) for (const a of accs) out.push({ chain: 'evm', networkId: n.id, accountIndex: a.index });
   for (const v of (await safeList()).vaults) out.push({ chain: 'vault', networkId: v.networkId, vault: v.address });
-  for (const h of await hydoriaNetworks()) for (const a of accs) out.push({ chain: 'hydoria', networkId: h.id, accountIndex: a.index });
+  for (const h of hydoria) for (const a of accs) out.push({ chain: 'hydoria', networkId: h.id, accountIndex: a.index });
   const btc = (await btcConfig()).network;
   for (const a of accs) out.push({ chain: 'btc', network: btc, accountIndex: a.index });
-  return (await Promise.all(out.map(describeScope))).filter((x) => !x.unavailable);
+  const logos = new Map(networks.map(n => [n.id, evmLogoId(n, hydoria)]));
+  const options = (await Promise.all(out.map(describeScope))).filter((x) => !x.unavailable);
+  for (const o of options) if (o.scope.chain === 'evm') o.logoId = logos.get(o.scope.networkId);
+  return options;
 }
 
 export async function aiScope() {
