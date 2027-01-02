@@ -279,6 +279,7 @@ export const EN_SAFETY: Record<string, string> = {
   '连接请求': 'Connection request',
   'Hydoria 网络已变更，请核对后重新确认。': 'The Hydoria network changed. Review it and confirm again.',
   '原授权地址在本机不可用，请重新选择。': 'The connected address is unavailable on this device. Choose another address.',
+  '所选地址在本机不可用，请重新选择。': 'The selected address is unavailable on this device. Choose another address.',
   '请选择地址': 'Select an address',
   '请求读取你的账户地址。': 'wants to read your account address.',
   '网站可以读取所选地址和网络信息，签名和交易仍需单独确认。': 'The site can read the selected address and network information. Signatures and transactions still require your approval.',

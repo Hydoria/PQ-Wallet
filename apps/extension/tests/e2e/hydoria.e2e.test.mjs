@@ -828,6 +828,44 @@ test('H15 切换账户后收款地址与本地记录隔离，冻结账户不能�
   } finally { delete gw.state.mode; }
 });
 
+test('网关恢复时刷新资产即可重新选择子账户，无需进入账户管理', async () => {
+  const pins = { ...hydoriaPins(3), evmChainId: gw.pins.evmChainId + 3 };
+  const mock = await startHydoriaMock({ pins });
+  const id = 'hydoria:' + pins.evmChainId;
+  mock.state.subs.set(a0, new Map([[0, 'Alpha']]));
+  let live;
+  try {
+    await tab('hassets');
+    await pickAccount(wallet, 'a:0');
+    const add = await wallet.evaluate(config => chrome.runtime.sendMessage({ type: 'hydoriaAddNetwork', config }), mock.config({ evmRpc: undefined }));
+    assert.equal(add.error, undefined);
+    await wallet.waitForSelector('[data-value="hyd:' + id + '"]');
+    await pick(0);
+    await pickAccount(wallet, 'a:1');
+    await wallet.waitForSelector(tid('hydoria-balances'));
+    mock.stop();
+    await pickAccount(wallet, 'a:0');
+    await wallet.waitForSelector(tid('hydoria-down'), { timeout: 6000, state: 'attached' });
+    assert.equal(await wallet.locator(tid('hydoria-picker')).count(), 0);
+    live = await startHydoriaMock({ pins, port: Number(new URL(mock.url).port), funded: { [a0]: 10n * E18 } });
+    live.state.subs = mock.state.subs;
+    await wallet.click('.hero button[aria-label="刷新"]');
+    await wallet.locator(tid('hydoria-total-HYDO')).filter({ hasText: /^10$/ }).waitFor({ timeout: 5000 });
+    await wallet.waitForSelector(tid('hydoria-picker'), { timeout: 5000 });
+    assert.equal(await wallet.inputValue(tid('hydoria-picker')), 'main');
+    await tab('hreceive');
+    assert.equal((await wallet.innerText(tid('receive-address'))).toLowerCase(), a0);
+    await pick(0);
+    assert.equal((await wallet.innerText(tid('receive-address'))).toLowerCase(), sub0);
+    if (process.env.SHOTS) await wallet.screenshot({ path: process.env.SHOTS + '/recovered-sub.png' });
+  } finally {
+    await pickNetwork(wallet, 'hyd:hydoria:' + gw.pins.evmChainId);
+    await wallet.evaluate(id => chrome.runtime.sendMessage({ type: 'hydoriaRemoveNetwork', id }), id);
+    live?.stop();
+    mock.stop();
+  }
+});
+
 test('H16 English compact wallet translates existing activity, clears recipients and fits 380px', async () => {
   await wallet.evaluate(() => chrome.runtime.sendMessage({ type: 'setSettings', patch: { language: 'en', theme: 'dark' } }));
   const pop = await ctx.newPage();

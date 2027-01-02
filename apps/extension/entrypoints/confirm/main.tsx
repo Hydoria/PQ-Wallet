@@ -1134,16 +1134,15 @@ function SiteAdd({ info, site, network, ready, err, onApprove, onReject }: {
 
 function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavailable }) {
   const [info, setInfo] = useState<SiteRequest>();
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [choice, setChoice] = useState<string>();
-  const [preferred, setPreferred] = useState<{ account: string; vault?: string }>();
+  const [choice, setChoice] = useState('');
   const options = useAsync(async () => {
     if (info?.kind !== 'connect') return;
-    const [list, hyd] = await Promise.all([
+    const [state, list, hyd] = await Promise.all([
+      call<{ accounts: Account[] }>('state'),
       call<{ vaults: Vault[] }>('safeList'),
       call<{ networks: HydoriaNetwork[]; selected: string | null }>('hydoriaNetworks'),
     ]);
-    return { vaults: list.vaults, hydoria: hyd.networks.find(n => n.id === hyd.selected) };
+    return { accounts: state.accounts, vaults: list.vaults, hydoria: hyd.networks.find(n => n.id === hyd.selected) };
   }, [], info?.kind);
   useLive(options.reload);
   const hydoria = options.data?.hydoria;
@@ -1158,16 +1157,16 @@ function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavai
       const st = await call('state').catch(unavailable);
       if (!st) return;
       if (syncPrefs(st.settings)) return;
-      setAccounts(st.accounts);
       const target = r.connect.kind === 'addNetwork' ? undefined : r.connect.networkId;
       const net = st.networks.find((n: Network) => n.id === target);
       setNetwork(net);
       if (r.connect.kind !== 'connect') return setInfo(r.connect);
-      const { current } = r.connect;
-      const own = current
-        ? st.accounts.find((a: Account) => a.address.toLowerCase() === current.toLowerCase())
+      // 只在打开时预选一次。刷新可选项时不能把已移除的保险箱换成普通账户。
+      const address = r.connect.current ?? st.selectedVault;
+      const own = address
+        ? st.accounts.find((a: Account) => a.address.toLowerCase() === address.toLowerCase())
         : st.accounts.find((a: Account) => a.index === st.selectedAccount) ?? st.accounts[0];
-      setPreferred({ account: own ? `a:${own.index}` : '', vault: current ?? st.selectedVault });
+      setChoice(own ? `a:${own.index}` : address ? `v:${address}` : '');
       setInfo(r.connect);
       if (!st.unlocked) setErr(tr('钱包已锁定：连接只授权读取地址，无需解锁'));
     })().catch((e) => setErr(describeError(e)));
@@ -1191,10 +1190,10 @@ function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavai
   };
   const refuse = async () => { await call('reject', { connect: id }).catch(() => {}); window.close(); };
   if (info.kind !== 'connect') return <SiteAdd info={info} site={site} network={network} ready={ready && !busy} err={err} onApprove={() => answer({})} onReject={refuse} />;
+  const accounts = options.data?.accounts ?? [];
   const vaults = (options.data?.vaults ?? []).filter(v => v.chainId === network?.chainId);
-  const vault = vaults.find(v => v.address.toLowerCase() === preferred?.vault?.toLowerCase());
-  const selected = choice ?? (vault ? `v:${vault.address}` : preferred?.account ?? '');
-  const sel = selected.startsWith('v:') && !vaults.some(v => `v:${v.address}` === selected) ? '' : selected;
+  const vault = vaults.find(v => `v:${v.address}`.toLowerCase() === choice.toLowerCase());
+  const sel = vault ? `v:${vault.address}` : accounts.some(a => `a:${a.index}` === choice) ? choice : '';
   return (
     <div className="page">
       <header className="confirm-head"><h1>{tr('连接请求')}</h1></header>
@@ -1203,8 +1202,8 @@ function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavai
       {hydoria && <p className="small" data-testid="connect-hydoria">{tr('Hydoria 网络')}{' '}<b>{hydoria.name}</b>{hydoria.kind !== 'mainnet' && <span className="badge test">{hydoria.kind === 'local' ? tr('本地链') : tr('测试网')}</span>}</p>}
       <p className="muted small">{tr('网站可以读取所选地址和网络信息，签名和交易仍需单独确认。')}</p>
       {!!options.error && <p role="alert" className="err small">{describeError(options.error)}</p>}
-      {!sel && info.current && <p className="warnc small" data-testid="connection-unavailable">
-        {tr('原授权地址在本机不可用，请重新选择。')}<br /><Address value={info.current} />
+      {!sel && choice.startsWith('v:') && options.data && <p className="warnc small" data-testid="connection-unavailable">
+        {tr('所选地址在本机不可用，请重新选择。')}<br /><Address value={choice.slice(2)} />
       </p>}
       <label>{tr('选择向网站暴露的地址')}</label>
       <select value={sel} onChange={(e) => setChoice(e.target.value)} data-testid="connect-account">
@@ -1219,7 +1218,7 @@ function ConnectConfirm({ id, unavailable }: { id: string; unavailable: OnUnavai
         )}
       </select>
       {vaults.length > 0 && !sel.startsWith('v:') && <p className="muted small" data-testid="connect-vault-hint">{tr('也可选择 {length} 个保险箱。', { length: vaults.length })}</p>}
-      {sel.startsWith('v:') && <p className="warnc small">{tr('网站发起的交易会转为待签提案，需 {0} 人签名。不支持消息签名。', { 0: vaults.find((x) => `v:${x.address}` === sel)?.threshold ?? 2 })}</p>}
+      {vault && <p className="warnc small">{tr('网站发起的交易会转为待签提案，需 {0} 人签名。不支持消息签名。', { 0: vault.threshold })}</p>}
       <div className="row actions">
         <button onClick={refuse} data-testid="reject">{tr('拒绝')}</button>
         <span className="spacer" />

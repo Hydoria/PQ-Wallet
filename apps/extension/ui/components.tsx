@@ -255,8 +255,9 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], scope?: strin
  * 让视图保持新鲜：后台事件（批准、拒绝、连接等）、窗口重新获得焦点、页面重新可见时重新加载；
  * 可选定时刷新。确认窗口关闭后回到钱包页时，数据不会停留在旧值。
  */
-export function useLive(reload: () => void, intervalMs?: number) {
+export function useLive(reload: (() => void) | undefined, intervalMs?: number) {
   useEffect(() => {
+    if (!reload) return;
     const off = onEvent(() => reload());
     const onVis = () => { if (document.visibilityState === 'visible') reload(); };
     window.addEventListener('focus', reload);

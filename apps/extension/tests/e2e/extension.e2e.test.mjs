@@ -196,11 +196,32 @@ test('安全：确认窗口拒绝合成点击与篡改摘要', async () => {
   await closed;
 });
 
-test('X6 网站连接：首次跟随当前账户，重新授权保留网站选择，窄屏能管理授权', async () => {
+test('连接窗口重新聚焦后可选新建的账户，保留原选择', async () => {
+  const d = await ctx.newPage();
+  await d.goto(server.url + '/dapp.html');
+  await d.waitForFunction(() => !!window.ethereum);
+  const opened = ctx.waitForEvent('page', { predicate: p => p.url().includes('connect=') });
+  const pending = d.evaluate(() => window.ethereum.request({ method: 'eth_requestAccounts' }).catch(e => e.code));
+  const c = await opened;
+  assert.equal(await c.inputValue(tid('connect-account')), 'a:0');
   await wallet.bringToFront();
   await wallet.click(tid('account'));
   await wallet.click(tid('menu-add-account'));
   await wallet.waitForSelector('[data-testid="account"][data-value="a:1"]');
+  await c.bringToFront();
+  await c.waitForSelector(tid('connect-account') + ' option[value="a:1"]', { state: 'attached', timeout: 5000 });
+  assert.equal(await c.inputValue(tid('connect-account')), 'a:0');
+  await c.selectOption(tid('connect-account'), 'a:1');
+  await c.click(tid('approve'));
+  assert.deepEqual(await pending, [ACC1]);
+  await tab('connections');
+  await wallet.click(tid('revoke'));
+  await wallet.waitForSelector(tid('connection-address'), { state: 'detached' });
+  await d.close();
+});
+
+test('X6 网站连接：首次跟随当前账户，重新授权保留网站选择，窄屏能管理授权', async () => {
+  await wallet.bringToFront();
   // 弹窗切到账户 1，返回完整页后直接查看账户 2 的收款页。
   const popup = await ctx.newPage();
   await popup.goto(ext('popup.html'));

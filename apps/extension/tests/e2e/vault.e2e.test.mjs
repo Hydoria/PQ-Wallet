@@ -600,6 +600,54 @@ test('DApp 首次连接默认选中当前保险箱：交易进入待签队列，
   assert.equal(sig, '4200', '保险箱地址不支持消息签名');
 });
 
+test('首次连接时移除预选保险箱，确认页须重选，完整页和弹窗均退出该保险箱', async () => {
+  const backup = (await send(B, { type: 'safeExportVault', vault: vaultAddr })).result.text;
+  const w = B.wallet;
+  const popup = await B.ctx.newPage();
+  const d = await B.ctx.newPage();
+  try {
+    await w.bringToFront();
+    await pickAccount(w, 'v:' + vaultAddr);
+    await tab(B, 'members');
+    await popup.goto(B.ext('popup.html'));
+    await popup.waitForSelector(tid('account') + '[data-value="v:' + vaultAddr + '"]');
+    await waitFor(async () => (await send(B, { type: 'state' })).result.selectedVault === vaultAddr, '选中保险箱', 5000);
+    await d.goto(server.url);
+    await d.waitForFunction(() => !!window.ethereum);
+    const pending = d.evaluate(() => window.ethereum.request({ method: 'eth_requestAccounts' }).catch(e => e.code));
+    const c = await B.nextConfirm();
+    await c.waitForSelector(tid('approve') + ':enabled');
+    assert.equal(await c.inputValue(tid('connect-account')), 'v:' + vaultAddr);
+    await w.bringToFront();
+    w.once('dialog', dialog => dialog.accept());
+    await w.getByRole('button', { name: '从本机移除' }).click();
+    await c.bringToFront();
+    await c.waitForSelector(tid('connection-unavailable'), { timeout: 5000 });
+    assert.ok((await c.innerText(tid('connection-unavailable'))).includes(vaultAddr));
+    assert.equal(await c.inputValue(tid('connect-account')), '');
+    assert.ok(await c.isDisabled(tid('approve')));
+    assert.deepEqual(await d.evaluate(() => window.ethereum.request({ method: 'eth_accounts' })), []);
+    if (process.env.SHOTS) await c.screenshot({ path: process.env.SHOTS + '/initial-vault-removed.png' });
+    for (const page of [w, popup]) {
+      await page.bringToFront();
+      await page.waitForSelector(tid('tab-assets'), { timeout: 5000 });
+      assert.equal(await page.getAttribute(tid('account'), 'data-value'), 'a:0');
+      await page.click(tid('account'));
+      assert.equal(await page.locator('[data-acct="v:' + vaultAddr + '"]').count(), 0);
+      await page.keyboard.press('Escape');
+    }
+    await c.bringToFront();
+    await c.selectOption(tid('connect-account'), 'a:0');
+    await c.click(tid('approve'));
+    assert.deepEqual(await pending, [(await send(B, { type: 'state' })).result.accounts[0].address]);
+  } finally {
+    await send(B, { type: 'revokeConnection', origin: server.url });
+    await popup.close();
+    await d.close();
+    assert.ok((await send(B, { type: 'safeImport', text: backup })).result.mine);
+  }
+});
+
 test('移除已连接的保险箱后仍显示原地址，重新授权须主动选址', async () => {
   const d = await B.ctx.newPage();
   await d.goto(server.url);
