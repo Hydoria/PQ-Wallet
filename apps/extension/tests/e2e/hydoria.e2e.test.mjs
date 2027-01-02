@@ -866,6 +866,77 @@ test('网关恢复时刷新资产即可重新选择子账户，无需进入账�
   }
 });
 
+test('切链后网关恢复，收款地址和二维码保持主账户，同时恢复多签列表和提示', async () => {
+  const pins = { ...hydoriaPins(4), evmChainId: gw.pins.evmChainId + 4 };
+  const mock = await startHydoriaMock({ pins });
+  const id = 'hydoria:' + pins.evmChainId;
+  const joint = '0x' + '56'.repeat(20);
+  mock.state.subs.set(a0, new Map([[0, 'Alpha']]));
+  for (const addr of [a0, joint]) mock.state.multisigs.set(addr, { revision: 1, threshold: 2, members: [a0, a1].sort() });
+  let live;
+  const restore = async () => {
+    live = await startHydoriaMock({ pins, port: Number(new URL(mock.url).port) });
+    live.state.subs = mock.state.subs;
+    live.state.multisigs = mock.state.multisigs;
+  };
+  try {
+    const add = await wallet.evaluate(config => chrome.runtime.sendMessage({ type: 'hydoriaAddNetwork', config }), mock.config({ evmRpc: undefined }));
+    assert.equal(add.error, undefined);
+    await wallet.waitForSelector('[data-value="hyd:' + id + '"]');
+    await tab('haccounts');
+    await wallet.click(tid('ha-multisig'));
+    await wallet.click(tid('ms-add'));
+    await wallet.fill(tid('ms-text'), joint);
+    await wallet.click(tid('ms-ok'));
+    await wallet.waitForSelector('[data-ms="' + joint + '"]');
+    await tab('hreceive');
+    await pick(0);
+    const address = async () => (await wallet.innerText(tid('receive-address'))).toLowerCase();
+    const qr = () => wallet.getAttribute(tid('qr') + ' path', 'd');
+    assert.equal(await address(), sub0);
+    const subQr = await qr();
+    await pickNetwork(wallet, 'eip155:1');
+    await wallet.waitForSelector(tid('tab-receive'));
+    mock.stop();
+    await pickNetwork(wallet, 'hyd:' + id);
+    await wallet.waitForSelector(tid('hydoria-down'), { timeout: 8000 });
+    await tab('hreceive');
+    assert.equal(await address(), a0);
+    const mainQr = await qr();
+    assert.notEqual(mainQr, subQr);
+    await wallet.locator('.hyd-receive p.small').filter({ hasText: '无法核实账户状态' }).waitFor({ timeout: 5000 });
+    await restore();
+    // 停留在收款页，让定时刷新自行恢复两类账户。
+    const picker = tid('hydoria-picker');
+    for (const value of ['0', joint]) await wallet.waitForSelector(picker + ' option[value="' + value + '"]', { state: 'attached', timeout: 21000 });
+    assert.equal(await wallet.inputValue(picker), 'main');
+    assert.equal(await address(), a0);
+    assert.equal(await qr(), mainQr);
+    assert.match(await wallet.innerText('.hyd-receive p.small'), /多签/);
+    if (process.env.SHOTS) await wallet.screenshot({ path: process.env.SHOTS + '/recovered-multisig.png' });
+    await tab('haccounts');
+    assert.match(await wallet.innerText(tid('ha-main')), /2\/2 多签/);
+
+    // 离线重开后，资产页重试也要恢复多签，无需再进账户管理触发刷新。
+    live.stop();
+    await wallet.reload();
+    await tab('haccounts');
+    await wallet.locator(tid('ha-main')).filter({ hasText: '无法核实账户状态' }).waitFor({ timeout: 6000 });
+    await tab('hassets');
+    await wallet.waitForSelector(tid('hydoria-down'), { timeout: 6000 });
+    await restore();
+    await wallet.click(tid('hydoria-retry'));
+    await wallet.waitForSelector(picker + ' option[value="' + joint + '"]', { state: 'attached', timeout: 6000 });
+    await tab('hreceive');
+    assert.match(await wallet.innerText('.hyd-receive p.small'), /多签/);
+  } finally {
+    await pickNetwork(wallet, 'hyd:hydoria:' + gw.pins.evmChainId);
+    await wallet.evaluate(id => chrome.runtime.sendMessage({ type: 'hydoriaRemoveNetwork', id }), id);
+    live?.stop();
+    mock.stop();
+  }
+});
+
 test('H16 English compact wallet translates existing activity, clears recipients and fits 380px', async () => {
   await wallet.evaluate(() => chrome.runtime.sendMessage({ type: 'setSettings', patch: { language: 'en', theme: 'dark' } }));
   const pop = await ctx.newPage();

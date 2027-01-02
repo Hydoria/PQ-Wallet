@@ -77,7 +77,7 @@ export function HydoriaAccounts({ account, main, address, label, sub, net, subs,
           <Avatar seed={main.address} size={38} />
           <div className="meta">
             <h3>{main.label}{' '}{multisigs.data && <span className="badge">{mainMultisig ? tr('{m}/{n} 多签', { m: mainMultisig.threshold, n: mainMultisig.members.length }) : tr('单钥')}</span>}</h3>
-            <div className="desc">{mainMultisig ? tr('主账户，由多签成员共同控制。它的子账户和代理也由成员签名管理。') : tr('主账户，由你的一把钥匙控制，也用它管理下面的子账户和代理。')}</div>
+            <div className="desc">{!multisigs.data ? (multisigs.error ? tr('无法核实账户状态') : tr('加载中…')) : mainMultisig ? tr('主账户，由多签成员共同控制。它的子账户和代理也由成员签名管理。') : tr('主账户，由你的一把钥匙控制，也用它管理下面的子账户和代理。')}</div>
           </div>
         </header>
       </section>

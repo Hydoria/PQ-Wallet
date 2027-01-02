@@ -137,13 +137,13 @@ function AssetRow({ asset, onRemove }: { asset: AssetBalances; onRemove?: () => 
   );
 }
 
-export function HydoriaAssets({ address, account, sub, net, retrySubs, onNav }: { address: string; account: number; sub?: HydoriaTarget; net?: HydoriaNetwork; retrySubs?: () => void; onNav: (t: string, preset?: Partial<SendPreset>) => void }) {
+export function HydoriaAssets({ address, account, sub, net, retryAccounts, onNav }: { address: string; account: number; sub?: HydoriaTarget; net?: HydoriaNetwork; retryAccounts?: () => void; onNav: (t: string, preset?: Partial<SendPreset>) => void }) {
   const ov = useAsync<Overview | undefined>(() => net ? call('hydoriaOverview', { accountIndex: account, sub, networkId: net.id }) : Promise.resolve(undefined), [account, sub, net?.id]);
   useLive(ov.reload, 15000);
   // 读取失败后不沿用旧数据
   const info = ov.error ? undefined : ov.data;
-  // 手动刷新、网关重试和自动刷新共用此处。正常读取时不重复查询子账户。
-  useEffect(() => { if (info) retrySubs?.(); }, [info, retrySubs]);
+  // 手动刷新、网关重试和自动刷新共用此处。正常读取时不重复查询子账户和多签账户。
+  useEffect(() => { if (info) retryAccounts?.(); }, [info, retryAccounts]);
   const [adding, setAdding] = useState(false);
   const starting = !!net && ov.loading && !ov.data && !ov.error;
   const assets: AssetBalances[] = [

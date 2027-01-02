@@ -217,6 +217,12 @@ export async function switchConnectionNetwork(origin: unknown, networkId: unknow
 export async function removeNetwork(id: unknown): Promise<void> {
   await dropNetwork(id);
   if (typeof id !== 'string' || (await getNetwork(id))) return; // 内置网络只是恢复默认 RPC
+  // 首次连接还没有授权记录，不能只靠下面的 changeGrant 结束请求。
+  for (const request of connectRequests.values()) {
+    if (request.detail.kind === 'addNetwork' || request.detail.networkId !== id) continue;
+    connectRequests.delete(request.id);
+    request.reject(new ProviderError(4901, 'Network removed.'));
+  }
   if ((await getSettings()).networkId === id) await setSettings({ networkId: DEFAULT_NETWORK_ID });
   const { networkId } = await getSettings();
   for (const c of await connections()) {

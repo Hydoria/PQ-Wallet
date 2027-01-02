@@ -166,6 +166,19 @@ describe('状态与通知', () => {
     expect((await conn())?.networkId).toBe('eip155:31337');
     expect(sendTab).toHaveBeenCalled();
   });
+  it('删除自定义网络仅结束该网络的待连接请求，恢复内置 RPC 不误取消', async () => {
+    const keep = await open('eth_requestAccounts', [], 'https://keep.invalid');
+    await setSettings({ networkId: 'eip155:31338' });
+    const pending = await open('eth_requestAccounts');
+    await dapp.removeNetwork('eip155:31338');
+    expect(() => dapp.getConnectRequest(pending.id)).toThrow('UNKNOWN_REQUEST');
+    await expect(pending.result).rejects.toMatchObject({ code: 4901 });
+    await expect(dapp.answerConnect(pending.id, true, 0)).rejects.toThrow('UNKNOWN_REQUEST');
+    expect(await conn()).toBeUndefined();
+    await dapp.removeNetwork('eip155:31337');
+    await dapp.answerConnect(keep.id, true, 1);
+    await expect(keep.result).resolves.toEqual([B]);
+  });
 });
 
 describe('切换和添加网络', () => {

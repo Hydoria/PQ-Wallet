@@ -295,6 +295,38 @@ test('X6 网站连接：首次跟随当前账户，重新授权保留网站选�
   await wallet.waitForSelector(tid('connection-address'), { state: 'detached' });
 });
 
+test('首次连接期间删除自定义网络，窗口立即结束且网站未获得地址', async () => {
+  const local = await startAnvil(['--chain-id', '39871']);
+  const d = await ctx.newPage();
+  try {
+    await tab('settings');
+    await wallet.fill(tid('net-name'), 'Temporary chain');
+    await wallet.fill(tid('net-rpc'), local.url);
+    await wallet.fill(tid('net-chainid'), '39871');
+    await wallet.click(tid('net-add'));
+    await wallet.waitForSelector(tid('network') + '[data-value="eip155:39871"]');
+    await d.goto(server.url + '/dapp.html');
+    await d.waitForFunction(() => !!window.ethereum);
+    const opened = ctx.waitForEvent('page', { predicate: p => p.url().includes('connect=') });
+    const pending = d.evaluate(() => window.ethereum.request({ method: 'eth_requestAccounts' }).catch(e => e.code));
+    const c = await opened;
+    await c.waitForSelector(tid('approve') + ':enabled');
+    assert.match(await c.innerText(tid('connect-network')), /Temporary chain/);
+    await wallet.bringToFront();
+    await wallet.locator('.list-row').filter({ hasText: 'Temporary chain' }).locator('[title="删除网络"]').click();
+    await c.waitForSelector(tid('request-ended'), { timeout: 5000 });
+    assert.equal(await c.locator(tid('approve')).count(), 0);
+    assert.equal(await pending, 4901);
+    assert.deepEqual(await d.evaluate(() => window.ethereum.request({ method: 'eth_accounts' })), []);
+    if (process.env.SHOTS) await c.screenshot({ path: process.env.SHOTS + '/network-removed.png' });
+    await c.close();
+  } finally {
+    await d.close();
+    local.stop();
+    await chain('eip155:31337');
+  }
+});
+
 test('X6 DApp：未连接拒绝、连接授权、交易与 personal_sign、拒绝 eth_sign', async () => {
   const d = await ctx.newPage();
   await d.goto(`${server.url}/dapp.html`);

@@ -640,11 +640,24 @@ test('首次连接时移除预选保险箱，确认页须重选，完整页和�
     await c.selectOption(tid('connect-account'), 'a:0');
     await c.click(tid('approve'));
     assert.deepEqual(await pending, [(await send(B, { type: 'state' })).result.accounts[0].address]);
+    // 完整页重新导入后，已打开的弹窗同步菜单，但保留自己的选择。
+    await w.bringToFront();
+    await pickAccount(w, 'new');
+    await w.click(tid('vault-choose-join'));
+    await w.fill(tid('vault-import-text'), backup);
+    await w.click(tid('vault-import'));
+    await w.waitForSelector(tid('tab-members'), { timeout: 7000 });
+    await popup.bringToFront();
+    await popup.click(tid('account'));
+    await popup.waitForSelector('[data-acct="v:' + vaultAddr + '"]', { timeout: 5000 });
+    assert.equal(await popup.getAttribute(tid('account'), 'data-value'), 'a:0');
+    if (process.env.SHOTS) await popup.screenshot({ path: process.env.SHOTS + '/vault-reimport.png', animations: 'disabled' });
+    await w.bringToFront();
+    await pickAccount(w, 'a:0');
   } finally {
     await send(B, { type: 'revokeConnection', origin: server.url });
     await popup.close();
     await d.close();
-    assert.ok((await send(B, { type: 'safeImport', text: backup })).result.mine);
   }
 });
 

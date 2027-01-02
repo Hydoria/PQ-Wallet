@@ -31,8 +31,8 @@ export default defineBackground(() => {
   const extOrigin = extBase.replace(/\/$/, '');
 
   /** 通知已打开的钱包页面重新加载（批准、拒绝、连接之后）。 */
-  function changed(forgottenVault?: string) {
-    chrome.runtime.sendMessage({ type: 'event', event: 'changed', forgottenVault }).catch(() => {});
+  function changed(detail: { forgottenVault?: string; vaultImported?: boolean } = {}) {
+    chrome.runtime.sendMessage({ type: 'event', event: 'changed', ...detail }).catch(() => {});
   }
 
   async function handle(msg: any, caller: Caller): Promise<unknown> {
@@ -209,8 +209,9 @@ export default defineBackground(() => {
     handle(msg, caller).then(
       (result) => {
         if (AFFECTS_SITES.has(msg.type)) void dapp.notifySites();
-        if (msg.type === 'safeForget') changed(msg.vault);
-        else if (['hydoriaSelect', 'hydoriaAddNetwork', 'hydoriaRemoveNetwork', 'switchConnection', 'switchConnectionNetwork'].includes(msg.type)) changed();
+        if (msg.type === 'safeForget') changed({ forgottenVault: msg.vault });
+        else if (msg.type === 'safeImport') changed({ vaultImported: true });
+        else if (['removeNetwork', 'hydoriaSelect', 'hydoriaAddNetwork', 'hydoriaRemoveNetwork', 'switchConnection', 'switchConnectionNetwork'].includes(msg.type)) changed();
         sendResponse({ result });
       },
       (err) => {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { call, onEvent } from '@/lib/client';
 import type { Account, Network } from '@/lib/types';
 import { describeError, ErrorText, useAsync, useLive } from '@/ui/components';
@@ -222,7 +222,7 @@ export function App({ compact = false, initialDraft, agentDraft }: { compact?: b
     else setHydSub(current => current?.of === hydKey ? current : undefined);
   }, [agentDraft, account, hydKey]);
   const subs = useAsync<HydoriaSub[]>(() => (st?.unlocked && chain === 'hydoria' && hydNet ? call('hydoriaSubs', { accountIndex: account, networkId: hydNet.id }) : Promise.resolve([])), [st?.unlocked, chain], hydKey);
-  const multisigs = useAsync<HydoriaMultisig[]>(() => (st?.unlocked && !compact && chain === 'hydoria' && hydNet ? call('hydoriaMultisigs', { networkId: hydNet.id }) : Promise.resolve([])), [st?.unlocked, chain], hydNet?.chainDomain);
+  const multisigs = useAsync<HydoriaMultisig[]>(() => (st?.unlocked && !compact && chain === 'hydoria' && hydNet ? call('hydoriaMultisigs', { networkId: hydNet.id }) : Promise.resolve([])), [st?.unlocked], `${chain}/${hydNet?.chainDomain}`);
   const target = hydSub?.of === hydKey ? hydSub.target : undefined;
   const curSub = subs.data?.find((x) => x.index === target);
   // 账户自己已改为多签时仍按主账户操作，由后台改走联合签名；这里只找别人建的多签
@@ -233,7 +233,13 @@ export function App({ compact = false, initialDraft, agentDraft }: { compact?: b
   const [hydPreset, setHydPreset] = useState<Partial<HydoriaDraft>>();
   const [tab, setTab] = useState<Tab>(() => (location.hash.slice(1).split('?')[0] as Tab) || 'assets');
   // 资产页随余额恢复，账户管理页已有刷新。其他有选择器的页面只在查询失败时重试。
-  useLive(subs.error && ['hreceive', 'hsend', 'hhistory'].includes(tab) ? subs.reload : undefined, 15000);
+  const retrySubs = subs.error ? subs.reload : undefined;
+  const retryMultisigs = multisigs.error ? multisigs.reload : undefined;
+  const retryAccounts = useCallback(() => {
+    retrySubs?.();
+    retryMultisigs?.();
+  }, [retrySubs, retryMultisigs]);
+  useLive((retrySubs || retryMultisigs) && ['hreceive', 'hsend', 'hhistory'].includes(tab) ? retryAccounts : undefined, 15000);
   const [addingNet, setAddingNet] = useState(location.hash === '#hdev?add');
   const [draft, setDraft] = useState(initialDraft);
   const [resumeId, setResumeId] = useState<string>();
@@ -278,6 +284,7 @@ export function App({ compact = false, initialDraft, agentDraft }: { compact?: b
     : vaultMode === 'vault' ? VAULT_TABS : vaultMode === 'setup' ? SETUP_TABS : CHAIN_TABS[chain];
   const isGlobal = !compact && GLOBAL_TABS.some(([k]) => k === tab);
   const setChain = (c: Chain) => {
+    if (c !== 'hydoria') setHydSub(undefined);
     localStorage.setItem(CHAIN_KEY, c);
     setChainState(c);
   };
@@ -289,10 +296,10 @@ export function App({ compact = false, initialDraft, agentDraft }: { compact?: b
   const leaveGlobal = () => {
     if (isGlobal) setTab(tabs[0]![0] as Tab);
   };
-  useEffect(() => onEvent(({ forgottenVault }) => {
+  useEffect(() => onEvent(({ forgottenVault, vaultImported }) => {
     reload();
+    if (vaultImported || typeof forgottenVault === 'string') safe.reload();
     if (typeof forgottenVault !== 'string') return;
-    safe.reload();
     const removed = forgottenVault.toLowerCase();
     // 每个窗口独立选择，不能清掉另一个窗口刚选中的保险箱。
     setVaultState(current => current?.toLowerCase() === removed ? null : current);
@@ -509,8 +516,8 @@ export function App({ compact = false, initialDraft, agentDraft }: { compact?: b
           {chain === 'hydoria' && !hydNet && hyd.data && ['hassets', 'hsend', 'hhistory'].includes(tab) &&
             <Callout title={tr('未连接网络')} action={<button className="small" data-testid="hydoria-configure" onClick={configureHydoria}>{tr('添加 Hydoria 网络')}</button>} />}
           {chain === 'hydoria' && hydNet && ['hassets', 'hsend', 'hreceive', 'hhistory'].includes(tab) && <HydoriaAccountPicker label={tr('操作账户')} subs={subs.data ?? []} multisigs={multisigs.data ?? []} own={ownAddress} value={hydTarget} onPick={pickSub} />}
-          {chain === 'hydoria' && hyd.data && tab === 'hassets' && <HydoriaAssets key={JSON.stringify([account, hydNet?.id, hydTarget])} address={hydAcc.address} account={account} sub={hydTarget} net={hydNet} retrySubs={subs.error ? subs.reload : undefined} onNav={(t, p) => { setHydPreset(p); go(t); }} />}
-          {chain === 'hydoria' && tab === 'hreceive' && <Receive account={hydAcc} state={st} hydoriaName={hydNet?.name ?? 'Hydoria'} sub={curSub ? 'sub' : (curMultisig || multisigs.data?.some((x) => x.address === ownAddress)) ? 'multisig' : undefined} />}
+          {chain === 'hydoria' && hyd.data && tab === 'hassets' && <HydoriaAssets key={JSON.stringify([account, hydNet?.id, hydTarget])} address={hydAcc.address} account={account} sub={hydTarget} net={hydNet} retryAccounts={retryAccounts} onNav={(t, p) => { setHydPreset(p); go(t); }} />}
+          {chain === 'hydoria' && tab === 'hreceive' && <Receive account={hydAcc} state={st} hydoriaName={hydNet?.name ?? 'Hydoria'} sub={curSub ? 'sub' : (curMultisig || multisigs.data?.some((x) => x.address === ownAddress)) ? 'multisig' : hydNet && !compact && !multisigs.data ? 'unknown' : undefined} />}
           {chain === 'hydoria' && hyd.data && tab === 'hsend' && <HydoriaSend key={`${account}/${hydNet?.id}/${hydTarget}/${JSON.stringify(hydPreset)}`} account={account} sub={hydTarget} address={acc.address} net={hydNet} preset={sendPreset} onDraft={setDraft} onNav={go} />}
           {chain === 'hydoria' && hyd.data && tab === 'hhistory' && <HydoriaHistory key={JSON.stringify([account, hydNet?.id, hydTarget])} address={hydAcc.address} net={hydNet} state={st} />}
           {!compact && chain === 'hydoria' && tab === 'haccounts' && (hydNet
